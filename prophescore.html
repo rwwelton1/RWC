@@ -4964,7 +4964,8 @@ function pmRunOne(e, cb){
         var fit = pxFit(w, e.o), bf = {};
         var fitFor = function(L){ if(!e.bands || !L || !isFinite(L.c)) return fit; var b = pbcBand(-L.c), bo = e.bands[b]; if(!bo) return fit; return bf[b] || (bf[b] = pxFit(w, Object.assign({}, e.o, bo))); };
         pxGames().forEach(function(x){ if(x.W.w !== w || !x.g.c) return; var g = x.g, L = x.W.lines[g.id], p = pxPredict(fitFor(L), g.a, g.h, g.n, pxCtx(g));
-          G[g.id] = { pred: p.home - p.away, act: g.hs - g.as, pt: p.home + p.away, at: g.hs + g.as, w: w, vh: (L && isFinite(L.c)) ? -L.c : null, vt: (L && L.t !== null && isFinite(L.t)) ? L.t : null }; });
+          G[g.id] = { pred: p.home - p.away, act: g.hs - g.as, pt: p.home + p.away, at: g.hs + g.as, w: w, vh: (L && isFinite(L.c)) ? -L.c : null, vt: (L && L.t !== null && isFinite(L.t)) ? L.t : null,
+                      vo: (L && L.o !== null && L.o !== undefined && isFinite(L.o)) ? -L.o : null }; });
       }catch(err){ PM.err = "Test failed: " + (err.message || err); PM.busy = false; PM.prog = ""; pmRefresh(); return; }
       step();
     }, 30);
@@ -5371,7 +5372,8 @@ function pbEval(o, cb){
       try{
         var fit = pxFit(w, o);
         pxGames().forEach(function(x){ if(x.W.w !== w || !x.g.c) return; var g = x.g, L = x.W.lines[g.id], p = pxPredict(fit, g.a, g.h, g.n, pxCtx(g));
-          G[g.id] = { pred: p.home - p.away, act: g.hs - g.as, pt: p.home + p.away, at: g.hs + g.as, w: w, vh: (L && isFinite(L.c)) ? -L.c : null, vt: (L && L.t !== null && isFinite(L.t)) ? L.t : null }; });
+          G[g.id] = { pred: p.home - p.away, act: g.hs - g.as, pt: p.home + p.away, at: g.hs + g.as, w: w, vh: (L && isFinite(L.c)) ? -L.c : null, vt: (L && L.t !== null && isFinite(L.t)) ? L.t : null,
+                      vo: (L && L.o !== null && L.o !== undefined && isFinite(L.o)) ? -L.o : null }; });
       }catch(err){ cb(null); return; }
       step();
     }, 0);
@@ -5382,8 +5384,28 @@ function pbEval(o, cb){
 // wins with miss as a real check (the original). Smallest miss: lands closest to the final score, record ignored.
 var PB_GOALS = [{ id: "wins", lab: "Wins vs Vegas", sub: "more right picks; miss only breaks ties", mw: 3 },
                 { id: "bal", lab: "Balanced", sub: "right picks, with miss as a check", mw: 12 },
-                { id: "miss", lab: "Smallest miss", sub: "closest to the final score", mw: null }];
-function pbGoal(){ var g = PB.goal; if(!g){ try{ g = localStorage.getItem("ps_bgoal"); }catch(_){} } if(!PB_GOALS.some(function(z){ return z.id === g; })) g = "bal"; return (PB.goal = g); }
+                { id: "miss", lab: "Smallest miss", sub: "closest to the final score", mw: null },
+                { id: "pool", lab: "Pool lines", sub: "wins vs the opening line, using the line move", mw: 3, spreadOnly: true }];
+// Pool-style grading: your pool's line sits near the opener, so each game is graded against its OPENING line, picked
+// the way pool picks are — the model's edge over the opener plus the market's move from open to close (closing line
+// value), with the pool formula's weights (PX_PICK). Tuning here finds what the model adds on top of the move.
+function pbOpenPick(q){
+  if(q.vo === null || q.vo === undefined || q.vh === null || q.vh === undefined) return 0;
+  var cl = function(v, m){ return Math.max(-m, Math.min(m, v)); };
+  return PX_PICK.pbp * cl(q.pred - q.vo, 10) + PX_PICK.mv * cl(q.vh - q.vo, 4);
+}
+function pbOpenSum(G){
+  var s = { w: 0, l: 0, n: 0, e: 0, mw: 0, ml: 0, nw: 0, nl: 0 };
+  Object.keys(G || {}).forEach(function(id){ var q = G[id]; if(q.vo === null || q.vo === undefined || q.vh === null || q.vh === undefined) return;
+    s.n++; s.e += Math.abs(q.pred - q.act); if(q.act === q.vo) return;
+    var hc = q.act > q.vo, z = pbOpenPick(q);
+    if(Math.abs(z) > 1e-6){ if((z > 0) === hc) s.w++; else s.l++; }
+    if(Math.abs(q.vh - q.vo) >= 0.5){ if((q.vh > q.vo) === hc) s.mw++; else s.ml++; }                 // the line move alone
+    if(Math.abs(q.pred - q.vo) >= 0.05){ if((q.pred > q.vo) === hc) s.nw++; else s.nl++; } });      // the model alone
+  return s;
+}
+function pbGoal(){ var g = PB.goal; if(!g){ try{ g = localStorage.getItem("ps_bgoal"); }catch(_){} } if(!PB_GOALS.some(function(z){ return z.id === g; })) g = "bal"; PB.goal = g;
+  return (g === "pool" && typeof psView === "function" && psView() === "t") ? "wins" : g; }
 function pbGoalObj(){ var g = pbGoal(), o = PB_GOALS[1]; PB_GOALS.forEach(function(z){ if(z.id === g) o = z; }); return o; }
 // One scale for every goal: a score gain of 1.5 is what a change must clear (about one more right pick, or 0.04 of miss).
 function pbGoalScore(net, miss){ var o = pbGoalObj(); return o.mw === null ? -40 * miss : net - o.mw * miss; }
@@ -5391,6 +5413,7 @@ function pbScore(G, tot, part){
   var ids = Object.keys(G).sort(function(a, b){ return G[a].w - G[b].w || (a < b ? -1 : 1); }), h = Math.floor(ids.length / 2);
   if(part === 1) ids = ids.slice(0, h); else if(part === 2) ids = ids.slice(h);
   var sub = {}; ids.forEach(function(id){ sub[id] = G[id]; });
+  if(!tot && pbGoal() === "pool"){ var O = pbOpenSum(sub); return O.n ? (O.w - O.l) - 3 * O.e / O.n : 0; }
   var S = pxUTSummary(sub);
   if(tot) return S.tn ? pbGoalScore(S.ow - S.ol, S.te / S.tn) : 0;
   return S.n ? pbGoalScore(S.w - S.l, S.e / S.n) : 0;
@@ -5434,7 +5457,7 @@ function pbPoolSum(G, map){ var L = pbPoolList(G, map), r = { w: 0, l: 0, pts: 0
 function pbRowHtml(){
   var tv = psView() === "t";
   if(PB.run) return '<div class="pb-run"><div class="pb-t"><b>' + (PB.view === "pool" ? 'Tuning for your pool' : 'Building the best ' + (PB.view === "t" ? 'over/under' : 'spread') + ' model') + '</b><span>' + x(PB.txt) + '</span></div><span class="pb-bar"><i style="width:' + Math.round(PB.pct || 0) + '%"></i></span><button class="pg-b" data-ps-act="pbstop">Stop and keep what it found</button></div>';
-  var h = '<button class="pg-b best" data-ps-act="pbgo" data-id="m">' + PB_WAND + '<span>Build the best ' + (tv ? 'over/under' : 'spread') + ' model<em>tests every ' + (tv ? 'over/under' : 'spread') + ' panel, keeps what ' + (pbGoal() === 'miss' ? 'lands closer to the final score' : pbGoal() === 'wins' ? 'wins more ' + (tv ? 'O/U' : 'ATS') + ' picks' : 'improves your ' + (tv ? 'O/U' : 'ATS') + ' record') + ' · a few minutes</em></span></button>' +
+  var h = '<button class="pg-b best" data-ps-act="pbgo" data-id="m">' + PB_WAND + '<span>Build the best ' + (tv ? 'over/under' : 'spread') + ' model<em>tests every ' + (tv ? 'over/under' : 'spread') + ' panel, keeps what ' + (pbGoal() === 'pool' ? 'wins more picks against opening lines' : pbGoal() === 'miss' ? 'lands closer to the final score' : pbGoal() === 'wins' ? 'wins more ' + (tv ? 'O/U' : 'ATS') + ' picks' : 'improves your ' + (tv ? 'O/U' : 'ATS') + ' record') + ' · a few minutes</em></span></button>' +
     '<div class="pg-two"><button class="pg-b dice" data-ps-act="pgdice">' + PG_DICE + '<span>Surprise me<em>try a random panel</em></span></button>' +
     (tv ? '' : '<button class="pg-b pool" data-ps-act="pbgo" data-id="pool">' + PB_TROPHY + '<span>Tune for my pool<em>best pool points</em></span></button>') + '</div>';
   var L = PB.last && (PB.last.view === psView() || (PB.last.view === "pool" && !tv)) ? PB.last : null;
@@ -5442,7 +5465,9 @@ function pbRowHtml(){
     (L.changes.length ? '<div class="pb-ch">' + L.changes.slice(0, 10).map(function(c){ return '<i>' + x(c) + '</i>'; }).join('') + (L.changes.length > 10 ? '<i>+' + (L.changes.length - 10) + ' more</i>' : '') + '</div>' : '') +
     '<small>Judged on ' + L.after.n + ' of your pool games, scored with confidence points (your biggest edges earn the most). That is a small sample, so each change had to clear a higher bar and help both halves. The whole-season scoreboard may move the other way.</small></div>';
   else
-  if(L) h += '<div class="pb-res"><b>' + (L.changes.length ? 'Best build found' : 'Nothing beat your build') + '</b><span>' + (L.changes.length ? L.after.w + '-' + L.after.l + (tv ? ' on over/unders' : ' vs Vegas') + ' (was ' + L.before.w + '-' + L.before.l + ') · ' + (tv ? 'total' : 'spread') + ' miss ' + L.after.e.toFixed(2) + ' (was ' + L.before.e.toFixed(2) + ')' : 'It is already the best of everything tried.') + '</span>' +
+  if(L && L.open) h += '<div class="pb-res"><b>' + (L.changes.length ? 'Best build for pool lines' : 'Nothing beat your build against opening lines') + '</b><span>Model + line move vs opening lines: ' + L.open.a.w + '-' + L.open.a.l + ' (was ' + L.open.b.w + '-' + L.open.b.l + ') \u00b7 vs the close ' + L.after.w + '-' + L.after.l + ' (was ' + L.before.w + '-' + L.before.l + ')</span>' +
+    (L.changes.length ? '<div class="pb-ch">' + L.changes.map(function(c){ return '<i>' + x(c) + '</i>'; }).join('') + '</div>' : '') + '<small>Tuned and graded on the same games, so treat it as a best case. Pool picks use the same mix of model and line move.</small></div>';
+  else if(L) h += '<div class="pb-res"><b>' + (L.changes.length ? 'Best build found' : 'Nothing beat your build') + '</b><span>' + (L.changes.length ? L.after.w + '-' + L.after.l + (tv ? ' on over/unders' : ' vs Vegas') + ' (was ' + L.before.w + '-' + L.before.l + ') · ' + (tv ? 'total' : 'spread') + ' miss ' + L.after.e.toFixed(2) + ' (was ' + L.before.e.toFixed(2) + ')' : 'It is already the best of everything tried.') + '</span>' +
     (L.changes.length ? '<div class="pb-ch">' + L.changes.slice(0, 10).map(function(c){ return '<i>' + x(c) + '</i>'; }).join('') + (L.changes.length > 10 ? '<i>+' + (L.changes.length - 10) + ' more</i>' : '') + '</div>' : '') +
     '<small>It was tuned on the same games it is graded on, so treat the record as a best case. Each change had to help both halves of the season' + (tv ? ', with a stricter bar because totals are noisier' : '') + '.</small></div>';
   return h;
@@ -5514,8 +5539,12 @@ function pbTgtNow(V, T){
 }
 function pbGoalHtml(){
   var g = pbGoalObj();
+  var ex = '';
+  if(g.id === "pool" && PX.ut.res && PX.ut.res.games){ var O = pbOpenSum(PX.ut.res.games), r = function(w, l){ return w + '\u2013' + l + (w + l ? ' (' + (100 * w / (w + l)).toFixed(1) + '%)' : ''); };
+    ex = O.n >= 80 ? '<div class="pt-now">Against opening lines, ' + O.n + ' games: <b>' + r(O.w, O.l) + '</b> model + move \u00b7 move alone ' + r(O.mw, O.ml) + ' \u00b7 model alone ' + r(O.nw, O.nl) + '</div>'
+                   : '<div class="pt-now">Only ' + O.n + ' graded games have an opening line \u2014 needs 80 to tune on.</div>'; }
   return '<div class="pt-box"><div class="pt-top"><b>Build toward</b><span>' + x(g.sub) + '</span></div><div class="pt-chips">' +
-    PB_GOALS.map(function(z){ return '<button class="' + (z.id === g.id ? 'on' : '') + '" data-ps-act="pbgoal" data-id="' + z.id + '">' + x(z.lab) + '</button>'; }).join('') + '</div></div>';
+    PB_GOALS.filter(function(z){ return !(z.spreadOnly && psView() === "t"); }).map(function(z){ return '<button class="' + (z.id === g.id ? 'on' : '') + '" data-ps-act="pbgoal" data-id="' + z.id + '">' + x(z.lab) + '</button>'; }).join('') + '</div>' + ex + '</div>';
 }
 function pbTgtHtml(){
   var V = psView(), tv = V === "t", T = pbTgt(V), L = PB_TG[tv ? "t" : "s"], now = T.id !== "all" ? pbTgtNow(V, T) : null;
@@ -5567,6 +5596,7 @@ function pbGo(mode){
     var names = Object.keys(changes).map(function(id){ var p = psPById(id); return p.name + " " + pmPanelVal(p, cur); });
     var after = pxUTSummary(curG), bef = before, pk = function(A){ return tv ? { w: A.ow, l: A.ol, e: A.tn ? A.te / A.tn : 0 } : { w: A.w, l: A.l, e: A.e / A.n }; };
     PB.last = { view: pool ? "pool" : V, changes: names, before: pool ? pbPoolSum(poolG0, pmap) : pk(bef), after: pool ? pbPoolSum(curG, pmap) : pk(after) };
+    if(!pool && !tv && pbGoal() === "pool" && poolG0){ PB.last.open = { b: pbOpenSum(poolG0), a: pbOpenSum(curG) }; }
     if(sliced){
       var sk = function(G){ if(TG.strong){ var A = pxUTSummary(G); return { w: A.sw, l: A.sl, n: A.sw + A.sl }; } var B = pxUTSummary(pbSlice(G, TG, tv)); return tv ? { w: B.ow, l: B.ol, n: B.tn } : { w: B.w, l: B.l, n: B.n }; };
       var sb = sk(poolG0), sa = sk(curG);
@@ -9039,7 +9069,8 @@ function pxUTTest(){
         pxGames().forEach(function(x){ if(x.W.w !== w || !x.g.c) return; var g = x.g, L = x.W.lines[g.id];
           var p = pxPredict(fit, g.a, g.h, g.n, pxCtx(g));
           G[g.id] = { pred: p.home - p.away, act: g.hs - g.as, pt: p.home + p.away, at: g.hs + g.as, w: w,
-                      vh: (L && isFinite(L.c)) ? -L.c : null, vt: (L && L.t !== null && isFinite(L.t)) ? L.t : null }; });
+                      vh: (L && isFinite(L.c)) ? -L.c : null, vt: (L && L.t !== null && isFinite(L.t)) ? L.t : null,
+                      vo: (L && L.o !== null && L.o !== undefined && isFinite(L.o)) ? -L.o : null }; });
       }catch(e){ PX.ut.busy = false; PX.ut.msg = "Test failed: " + (e.message || e); pxUTStatus(); return; }
       step();
     }, 30);
