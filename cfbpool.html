@@ -2832,6 +2832,12 @@ function calendarCurrentWeek(){
   var GRACE_MS=60*60*60*1000;   // keep a finished week on screen for 60h
 
   var nums=keys.map(Number).filter(function(n){return !isNaN(n);}).sort(function(a,b){return a-b;});
+  // The pool ends with conference championships (ESPN week 14). Ignore any calendar
+  // weeks past that (e.g. a week 15 / bowls entry) so the page never points at a
+  // week the pool doesn't have.
+  if(ST.weekIds&&ST.weekIds.length){
+    nums=nums.filter(function(n){ return ST.weekIds.indexOf(_calWeekToId(n))!==-1; });
+  }
   if(!nums.length) return currentWeekId();
   function startOf(n){ var w=CFB_CALENDAR[n]||{}; return w.start?new Date(w.start).getTime():null; }
   function endOf(n){ var w=CFB_CALENDAR[n]||{}; return w.end?new Date(w.end).getTime():null; }
@@ -3305,6 +3311,7 @@ function loadData(){
         ST.weekIds=meta.weekIds||[];
         ST.weekLabels=meta.weekLabels||{};
         ST._weekMeta=meta.weekMeta||{};
+        fixConfChampWeekMeta();
         if(!ST._weekInit&&ST.weekIds.length){
           ST.curWeek=displayWeekId(); ST._weekInit=true;
           // Pre-populate from cache for instant render
@@ -3347,12 +3354,28 @@ var SEASON_WEEK_DEFS = [
   {label:"Week 11",           espnWeek:11, seasontype:2},
   {label:"Week 12",           espnWeek:12, seasontype:2},
   {label:"Week 13",           espnWeek:13, seasontype:2},
-  // 13 numbered weeks, then the title games. espnWeek stays 15 because that is
-  // where ESPN actually files conference championships — the pool simply skips
-  // their week 14, it doesn't renumber the calendar. Score import matches on
-  // this number, so changing it would pull the wrong slate.
-  {label:"Conf Championships",espnWeek:15, seasontype:2}
+  // 13 numbered weeks, then the title games. ESPN files conference championships
+  // as regular-season week 14, and that is the pool's final week. Score import
+  // matches on this number. Seasons set up earlier stored 15; fixConfChampWeekMeta()
+  // corrects that on load.
+  {label:"Conf Championships",espnWeek:14, seasontype:2}
 ];
+
+// Seasons set up before the fix stored espnWeek:15 for the title games. Rewrite it
+// to the current definition so imports, auto-results and the calendar all hit
+// ESPN week 14. Fixes the in-memory copy for everyone; the DB write only succeeds
+// for clients allowed to write meta (admins), which is enough to make it stick.
+function fixConfChampWeekMeta(){
+  var def=SEASON_WEEK_DEFS[SEASON_WEEK_DEFS.length-1];
+  (ST.weekIds||[]).forEach(function(wid){
+    var label=String((ST.weekLabels&&ST.weekLabels[wid])||wid).toLowerCase();
+    if(label.indexOf("conf")===-1||label.indexOf("champ")===-1) return;
+    var m=ST._weekMeta&&ST._weekMeta[wid];
+    if(!m||m.espnWeek===def.espnWeek) return;
+    m.espnWeek=def.espnWeek;
+    if(DB){ try{ DB.ref(BASE+"/meta/weekMeta/"+wid+"/espnWeek").set(def.espnWeek).catch(function(){}); }catch(e){} }
+  });
+}
 
 function setupSeason(year){
   if(!DB||!year) return;
