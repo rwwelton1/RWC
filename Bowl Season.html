@@ -846,6 +846,28 @@ input,select,textarea{font-size:16px}
 .conf-chip{min-width:40px;min-height:40px}
 
 /* ── Bracket ── */
+
+.br-swipe{margin:6px 12px 0;font-size:11px;font-weight:800;color:var(--muted);text-align:right}
+.br-scroll{overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;padding:6px 12px 10px;margin-top:2px}
+.br-bk{position:relative}
+.br-lines{position:absolute;left:0;top:0;pointer-events:none}
+.br-ch{position:absolute;top:0;font-size:11px;font-weight:900;text-transform:uppercase;letter-spacing:.05em;text-align:center;white-space:nowrap}
+.br-ch small{display:block;font-size:10px;font-weight:800;color:var(--muted);text-transform:none;letter-spacing:0}
+.br-bc{position:absolute;display:flex;flex-direction:column;background:#fff;border:2px solid var(--border);border-radius:10px;overflow:hidden;box-shadow:2px 2px 0 var(--border)}
+.br-bc .br-team,.br-champ .br-team{flex:1;min-height:0;margin:0;border:0;border-radius:0;padding:0 6px;gap:5px;font-size:12px;position:relative}
+.br-bc .br-team+.br-team{border-top:1.5px solid var(--border2)}
+.br-bc .br-team.empty{background:#faf6ec;font-size:10.5px}
+.br-bc .br-team.on,.br-champ .br-team.on{box-shadow:none}
+.br-bc .br-team.out.on{border-style:solid}
+.br-logo{width:20px;height:20px;object-fit:contain;flex-shrink:0}
+.br-bc .br-seed{min-width:18px;height:18px;font-size:10px;border-radius:5px}
+.br-pp{font-size:10px;font-weight:900;color:var(--green);margin-left:auto}
+.br-champ{position:absolute}
+.br-champ small{display:block;font-size:10px;font-weight:900;text-transform:uppercase;letter-spacing:.05em;text-align:center;margin-bottom:3px}
+.br-champ .br-team{height:40px;flex:none;border:2px solid var(--border);border-radius:10px;box-shadow:2px 2px 0 var(--border);padding:0 8px}
+.br-champ .br-team.empty{border:2px dashed var(--border2);box-shadow:none;background:#fff}
+.br-resl{padding:0 12px;display:flex;flex-direction:column;gap:6px}
+.br-resl .br-adm{margin:0}
 .br-wrap{padding:0 0 24px}
 .br-top{padding:10px 12px 4px}
 .br-sum{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
@@ -9578,7 +9600,7 @@ function brAutoResults(force){
 // ── Rendering ──
 function brTeamInner(seed){
   var t=brSeeds()[seed]; if(!t) return '';
-  var logo=t.l?eraImg(t.n,t.l,'style="width:22px;height:22px;object-fit:contain;flex-shrink:0"'):'';
+  var logo=eraImg(t.n,brLogoUrl(t),'class="br-logo"');
   return '<i class="br-seed">'+seed+'</i>'+logo+'<span class="br-name">'+x(t.n)+'</span>';
 }
 function brCard(g,picks,results,canPick){
@@ -9653,9 +9675,101 @@ function brBoard(){
   });
   return h+'</div>';
 }
+// ── Team logos: saved with the seed, else looked up from ESPN's team list ──
+function brLogoUrl(t){
+  if(!t) return "";
+  if(t.l) return t.l;
+  var m=ST._brLogos||{};
+  if(t.id && m["id:"+t.id]) return m["id:"+t.id];
+  var k=normalizeTeamName(t.n||""); if(k && m[k]) return m[k];
+  return t.id?("https://a.espncdn.com/i/teamlogos/ncaa/500/"+t.id+".png"):"";
+}
+function brEnsureLogos(){
+  if(ST._brLogosTried) return; ST._brLogosTried=true;
+  fetch("https://site.api.espn.com/apis/site/v2/sports/football/college-football/teams?limit=500&groups=80")
+    .then(function(r){ return r.json(); }).then(function(d){
+      var m={}, tl=(((d.sports||[])[0]||{}).leagues||[]); tl=((tl[0]||{}).teams)||[];
+      tl.forEach(function(w){
+        var t=w.team||{}, lg=t.logos&&t.logos[0]&&t.logos[0].href; if(!lg) return;
+        m["id:"+t.id]=lg;
+        [t.displayName,t.shortDisplayName,t.location,t.name,t.abbreviation].filter(Boolean).forEach(function(n){ var k=normalizeTeamName(n); if(k&&!m[k]) m[k]=lg; });
+      });
+      ST._brLogos=m; if(ST.page==="bracket") scheduleDraw();
+    }).catch(function(){});
+}
+
+// ── True bracket layout: four columns, cards lined up with the game they feed ──
+var BR_CW=150, BR_GAP=24, BR_CH=80, BR_G=30, BR_HD=34;
+function brLayout(){
+  var pos={}, pitch=BR_CH+BR_G;
+  function feeds(id){ return BR_GAMES.filter(function(h){ return h.af===id||h.bf===id; })[0]; }
+  BR_GAMES.filter(function(g){ return g.rd===2; }).forEach(function(g,k){ pos[g.id]={x:BR_CW+BR_GAP, y:BR_HD+k*pitch}; });
+  BR_GAMES.filter(function(g){ return g.rd===1; }).forEach(function(g){ pos[g.id]={x:0, y:pos[feeds(g.id).id].y+BR_CH*0.25}; });
+  [3,4].forEach(function(rd){
+    BR_GAMES.filter(function(g){ return g.rd===rd; }).forEach(function(g){
+      var ca=pos[g.af].y+BR_CH/2, cb=pos[g.bf].y+BR_CH/2;
+      pos[g.id]={x:(rd-1)*(BR_CW+BR_GAP), y:(ca+cb)/2-BR_CH/2};
+    });
+  });
+  return pos;
+}
+function brSrcLabel(id){
+  var g=brGame(id); if(!g) return "?";
+  if(g.rd===1) return g.a+"/"+g.b;
+  return (g.rd===2?"QF ":g.rd===3?"SF ":"")+id.slice(1);
+}
+function brTeamRow(g,i,picks,results,canPick){
+  var sl=brSlots(g,picks), sd=sl[i], mine=Number(picks[g.id])||0, res=Number(results[g.id])||0, cls='br-team';
+  if(!sd){
+    var fid=i===0?g.af:g.bf;
+    return '<div class="br-team empty"><span class="br-name">Winner '+x(brSrcLabel(fid))+'</span></div>';
+  }
+  if(mine===sd) cls+=res?(res===sd?' win':' loss'):' on';
+  else if(res&&res===sd) cls+=' actual';
+  if(!res&&brLost(sd,results)) cls+=' out';
+  var badge=(mine===sd&&res===sd)?'<b class="br-pp">+'+BR_WT[g.rd]+'</b>':'';
+  var inner=brTeamInner(sd)+badge;
+  return canPick?'<button class="'+cls+'" data-br-pick="'+g.id+':'+sd+'">'+inner+'</button>':'<div class="'+cls+'">'+inner+'</div>';
+}
+function brBracketView(picks,results,canPick){
+  var pos=brLayout(), W=4*BR_CW+3*BR_GAP, H=BR_HD+4*BR_CH+3*BR_G+4;
+  var h='<div class="br-scroll"><div class="br-bk" style="width:'+W+'px;height:'+H+'px">';
+  // connector lines
+  var svg='<svg class="br-lines" width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'">';
+  BR_GAMES.forEach(function(g){
+    [["af",0.25],["bf",0.75]].forEach(function(e){
+      var src=g[e[0]]; if(!src) return;
+      var x0=pos[src].x+BR_CW, y0=pos[src].y+BR_CH/2, x1=pos[g.id].x, y1=pos[g.id].y+BR_CH*e[1], xm=x0+BR_GAP/2;
+      var on=!!Number(picks[src]);
+      svg+='<path d="M'+x0+' '+y0+'H'+xm+'V'+y1+'H'+x1+'" fill="none" stroke="'+(on?'#1a1a1a':'#c9bfa8')+'" stroke-width="'+(on?2.5:2)+'" stroke-linejoin="round"/>';
+    });
+  });
+  h+=svg+'</svg>';
+  for(var rd=1;rd<=4;rd++) h+='<div class="br-ch" style="left:'+((rd-1)*(BR_CW+BR_GAP))+'px;width:'+BR_CW+'px">'+BR_RD[rd]+'<small>'+BR_WT[rd]+' pts</small></div>';
+  BR_GAMES.forEach(function(g){
+    h+='<div class="br-bc" style="left:'+pos[g.id].x+'px;top:'+pos[g.id].y+'px;width:'+BR_CW+'px;height:'+BR_CH+'px">'+brTeamRow(g,0,picks,results,canPick)+brTeamRow(g,1,picks,results,canPick)+'</div>';
+  });
+  var ch=Number(picks.c1)||0, ct=brSeeds()[ch], fp=pos.c1;
+  h+='<div class="br-champ" style="left:'+fp.x+'px;top:'+(fp.y+BR_CH+14)+'px;width:'+BR_CW+'px"><small>&#127942; Champion</small>'+(ct?'<div class="br-team on">'+brTeamInner(ch)+'</div>':'<div class="br-team empty"><span class="br-name">Pick the final</span></div>')+'</div>';
+  return h+'</div></div>';
+}
+function brResultsAdmin(results){
+  if(!(isGroupAdminByUid()&&!PUBLIC_VIEW&&ST._brAdmin)) return '';
+  var h='<div class="br-sec">Set results</div><div class="br-resl">';
+  BR_GAMES.forEach(function(g){
+    var act=brSlots(g,results), res=Number(results[g.id])||0;
+    if(!(act[0]&&act[1])) return;
+    h+='<div class="br-adm"><b>'+x(g.name)+'</b>';
+    act.forEach(function(sd){ h+=' <button class="br-abtn'+(res===sd?' on':'')+'" data-br-win="'+g.id+':'+sd+'">'+x(brSeeds()[sd].n)+'</button>'; });
+    if(res) h+=' <button class="br-abtn" data-br-win="'+g.id+':0">clear</button>';
+    h+='</div>';
+  });
+  return h+'</div>';
+}
 function renderBracket(){
   var b=brNode(), results=b.results||{}, admin=isGroupAdminByUid()&&!PUBLIC_VIEW;
   var h='<div class="br-wrap">';
+  brEnsureLogos();
   if(!brReady()){
     h+='<div class="lb-note">'+(admin?'The playoff bracket isn\'t set up yet. Open Bracket admin below and enter the 12 seeds.':'The playoff bracket opens once the 12-team field is set &mdash; check back soon.')+'</div>';
     if(admin) h+=brAdminPanel();
@@ -9672,17 +9786,15 @@ function renderBracket(){
   else if(!me) h+='<div class="br-lock open">Pick your name to fill out the bracket.</div>';
   else h+='<div class="br-lock open">Tap a team to advance it. Rounds are worth 2 / 3 / 5 / 6 points.'+(cfg.lockTs?' Locks <b>'+x(new Date(Number(cfg.lockTs)).toLocaleString(undefined,{weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}))+'</b>.':'')+'</div>';
   h+='</div>';
-  for(var rd=1;rd<=4;rd++){
-    var gs=BR_GAMES.filter(function(g){ return g.rd===rd; });
-    h+='<div class="br-sec">'+BR_RD[rd]+' <small>'+BR_WT[rd]+' pts each</small></div><div class="br-round">';
-    gs.forEach(function(g){ h+=brCard(g,picks,results,canPick); });
-    h+='</div>';
-  }
+  h+='<div class="br-swipe">Swipe sideways to see the whole bracket &rarr;</div>';
+  h+=brBracketView(picks,results,canPick)+brResultsAdmin(results);
+  setTimeout(function(){ var sc2=document.querySelector(".br-scroll"); if(sc2&&ST._brSx) sc2.scrollLeft=ST._brSx; },0);
   h+=brBoard();
   if(admin) h+=brAdminPanel();
   return h+'</div>';
 }
 // One delegated set of handlers: the page is redrawn constantly.
+document.addEventListener("scroll",function(e){ var el=e.target; if(el&&el.classList&&el.classList.contains("br-scroll")) ST._brSx=el.scrollLeft; },true);
 document.addEventListener("click",function(e){
   var t=e.target&&e.target.closest?e.target.closest("[data-br-pick],[data-br-win],[data-br-view],#b-br-admin,#b-br-save,#b-br-teams,#b-br-results,#b-br-lock,#b-br-back"):null;
   if(!t) return;
