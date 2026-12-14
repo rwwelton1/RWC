@@ -1,0 +1,303 @@
+// Scorecery notification sender. Runs every 15 minutes from GitHub Actions
+// (.github/workflows/notify.yml). Reads Firebase, works out who needs a nudge,
+// and sends web push notifications to the phones players turned them on for.
+//
+// Players choose categories in the Me tab (users/<uid>/notify/<category> = false to mute):
+//   lock      ⏰ picks closing soon, game-day digests, brackets about to lock
+//   slate     🏈 a new week / round / matchweek was loaded
+//   results   ✅ week finished (your record, who won it, your rank and moves), bowl-day recaps, brackets revealed
+//   standings 🏆 pool winners and podium finishes
+//   pools     🆕 an event pool opens or locks today
+//
+// Everything sent is logged under notifyLog/<group>/<pool>/ so nothing repeats.
+// The first time a group (or a pool in it) is seen, events are logged silently.
+// Secrets: FIREBASE_SERVICE_ACCOUNT (JSON), VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY.
+// DRY_RUN=1 prints instead of sending.  NOW_MS overrides the clock (testing).
+import admin from "firebase-admin";
+import webpush from "web-push";
+
+const DB_URL = "https://rwc-picks-default-rtdb.firebaseio.com";
+const SITE = process.env.SITE_URL || "https://scorecery.net";
+const DRY = !!process.env.DRY_RUN;
+const NOW = Number(process.env.NOW_MS) || Date.now();
+const H = 3600e3, D = 24 * H;
+
+// Every pool in the hub's library (name, page, icon, default open/lock dates).
+const LIBRARY = {"rwc": {"name": "Conf Tourney", "url": "rwc-bracket-challenge.html", "icon": "🏀", "kind": "event", "openDate": "2027-03-18", "lockDate": "2027-03-20"}, "masters": {"name": "Masters", "url": "masters.html", "icon": "⛳", "kind": "event", "openDate": "2027-04-06", "lockDate": "2027-04-10"}, "wc": {"name": "World Cup", "url": "worldcup.html", "icon": "⚽", "kind": "event", "openDate": "2026-06-10", "lockDate": "2026-06-11"}, "cws": {"name": "CWS", "url": "cws.html", "icon": "⚾", "kind": "event", "openDate": "2026-06-13", "lockDate": "2026-06-14"}, "nhl": {"name": "NHL Playoffs", "url": "nhl.html", "icon": "🏒", "kind": "event", "openDate": "2027-04-19", "lockDate": "2027-04-20"}, "cfb": {"name": "CFB Pickem", "url": "cfbpool.html", "icon": "🏈", "kind": "season", "openDate": "2026-08-28", "lockDate": "2026-08-29"}, "cfbpicks": {"name": "CFB Picks", "url": "cfbpicks.html", "icon": "🏈", "kind": "single", "openDate": "2026-09-02", "lockDate": "2026-12-12"}, "bowl": {"name": "Bowl Season", "url": "Bowl Season.html", "icon": "🏈", "kind": "single", "openDate": "2026-12-07", "lockDate": "2026-12-12"}, "nfl": {"name": "NFL Pickem", "url": "nflpool.html", "icon": "🏈", "kind": "season", "openDate": "2026-09-02", "lockDate": "2026-09-09"}, "epl": {"name": "EPL Pickem", "url": "eplpool.html", "icon": "⚽", "kind": "season", "openDate": "2026-08-20", "lockDate": "2026-08-21"}, "pgatour": {"name": "PGA Tour", "url": "pgatour.html", "icon": "⛳", "kind": "series", "openDate": "2026-08-01", "lockDate": "2026-08-06"}, "usopen": {"name": "US Open", "url": "usopen.html", "icon": "⛳", "kind": "event", "openDate": "2026-06-15", "lockDate": "2026-06-18"}, "nhldraft": {"name": "NHL Draft", "url": "nhldraft.html", "icon": "🏒", "kind": "event", "openDate": "2026-06-24", "lockDate": "2026-06-26"}, "nbadraft": {"name": "NBA Draft", "url": "nbadraft.html", "icon": "🏀", "kind": "event", "openDate": "2026-06-22", "lockDate": "2026-06-23"}, "wimbledon": {"name": "Wimbledon", "url": "wimbledon.html", "icon": "🎾", "kind": "event", "openDate": "2026-06-28", "lockDate": "2026-07-07"}, "nbasummer": {"name": "Summer League", "url": "nbasummer.html", "icon": "🏀", "kind": "event", "openDate": "2026-07-10", "lockDate": "2026-07-20"}, "hrderby": {"name": "HR Derby", "url": "hrderby.html", "icon": "⚾", "kind": "event", "openDate": "2026-07-06", "lockDate": "2026-07-13"}};
+// Pools with weeks of games, and how each one stores and scores picks.
+const WEEKLY = {
+  nfl:  { node: "nflpool",  hub: "nfl",  name: "NFL",            icon: "🏈", unit: "week",      conf: false },
+  cfb:  { node: "cfbpool",  hub: "cfb",  name: "CFB Pick'em",    icon: "🏈", unit: "week",      conf: true  },
+  epl:  { node: "eplpool",  hub: "epl",  name: "Premier League", icon: "⚽", unit: "matchweek", conf: false },
+  bowl: { node: "bowlpool", hub: "bowl", name: "Bowl Season",    icon: "🏈", unit: "bowl season", conf: false, bowl: true },
+};
+const BRACKET_GAMES = 11;   // 12-team CFP
+
+const sa = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT || "{}");
+admin.initializeApp({ credential: admin.credential.cert(sa), databaseURL: DB_URL });
+const db = admin.database();
+webpush.setVapidDetails(process.env.VAPID_SUBJECT || "mailto:admin@scorecery.net", process.env.VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY);
+
+// ── helpers ────────────────────────────────────────────────────────────────
+const val = async (p) => (await db.ref(p).once("value")).val();
+async function keys(p) {
+  const tok = (await admin.app().options.credential.getAccessToken()).access_token;
+  const r = await fetch(`${DB_URL}/${p.split("/").map(encodeURIComponent).join("/")}.json?shallow=true&access_token=${tok}`);
+  if (!r.ok) throw new Error(`shallow ${p}: ${r.status}`);
+  return Object.keys((await r.json()) || {});
+}
+const ET = "America/New_York";
+const fmt = (ts, o) => new Date(ts).toLocaleString("en-US", { timeZone: ET, ...o });
+const etTime = (ts) => fmt(ts, { hour: "numeric", minute: "2-digit" }).replace(":00", "") + " ET";
+const etDay = (ts) => fmt(ts, { weekday: "short" });
+const etDayTime = (ts) => `${etDay(ts)} ${etTime(ts)}`;
+const etDate = (ts) => { const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: ET, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(ts)).map((x) => [x.type, x.value])); return `${p.year}-${p.month}-${p.day}`; };
+const etHour = (ts) => Number(fmt(ts, { hour: "numeric", hour12: false })) % 24;
+function etAt(dateStr, hour) {                 // "2026-12-20", 10 → that moment in New York
+  const [y, m, d] = dateStr.split("-").map(Number); let t = Date.UTC(y, m - 1, d, hour + 5);
+  if (etHour(t) !== hour) t -= H; return t;
+}
+const until = (ms) => { const m = Math.max(1, Math.round(ms / 60e3)); if (m < 60) return `${m} min`; const h = Math.round(m / 30) / 2; return `${h} hr`; };
+const ord = (n) => n + (["th", "st", "nd", "rd"][(n % 100 - 20) % 10] || ["th", "st", "nd", "rd"][n % 100] || "th");
+const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
+const safe = (k) => String(k).replace(/[.#$\[\]/]/g, "_");
+const done = (p, cfg) => !!(p && p.side && (!cfg.conf || Number(p.conf)));
+const ranksOf = (scores) => {           // {uid: points} → {uid: rank} (ties share a rank)
+  const arr = Object.entries(scores || {}).map(([u, s]) => [u, Number(s) || 0]).sort((a, b) => b[1] - a[1]);
+  const r = {}; arr.forEach(([u, s], i) => { r[u] = i && s === arr[i - 1][1] ? r[arr[i - 1][0]] : i + 1; }); return r;
+};
+const names = {};
+async function nameOf(uid) { if (!(uid in names)) names[uid] = (await val(`users/${uid}/username`)) || "Someone"; return names[uid]; }
+function matchup(x, cfg) {
+  if (x.nick) return x.nick;
+  const a = x.awayAbbrev || x.away, h = x.homeAbbrev || x.home;
+  return cfg && cfg.hub === "epl" ? `${h} vs ${a}` : `${a} @ ${h}`;
+}
+
+// ── sending ────────────────────────────────────────────────────────────────
+const users = {};
+async function userOf(uid) {
+  if (!users[uid]) users[uid] = Promise.all([val(`users/${uid}/push`), val(`users/${uid}/notify`)]).then(([p, n]) => ({ push: p || {}, prefs: n || {} }));
+  return users[uid];
+}
+let sent = 0, skipped = 0;
+async function send(uid, cat, payload) {
+  const u = await userOf(uid);
+  if (u.prefs[cat] === false || !Object.keys(u.push).length) { skipped++; return; }
+  for (const [id, s] of Object.entries(u.push)) {
+    if (DRY) { console.log(`[dry] ${cat} → ${uid}: ${payload.title} — ${payload.body}`); sent++; continue; }
+    try { await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, JSON.stringify(payload), { TTL: 6 * H / 1000, urgency: "high" }); sent++; }
+    catch (e) {
+      if (e.statusCode === 404 || e.statusCode === 410) await db.ref(`users/${uid}/push/${id}`).remove();
+      else console.warn("push failed", uid, e.statusCode || e.message);
+    }
+  }
+}
+
+// ── weekly pools: NFL, CFB, Premier League, Bowl Season ─────────────────────
+async function weekly(ctx, pid) {
+  const cfg = WEEKLY[pid], { gid, gname, players, log, quiet, link } = ctx;
+  let base = `groups/${gid}/data/${cfg.node}`;
+  const top = await keys(base).catch(() => []);
+  if (!top.length) return;
+  if (top.includes("seasons")) { const ys = (await keys(`${base}/seasons`)).sort(); if (ys.length) base += `/seasons/${ys.at(-1)}`; }
+  const [games, results, locked, labels, bracket, scores] = await Promise.all(
+    ["games", "results", "locked", "meta/weekLabels", "bracket/cfg"].map((k) => val(`${base}/${k}`)).concat(val(`groups/${gid}/data/${cfg.hub}/playerscores`)));
+  const picksCache = {};
+  const picksOf = async (w) => (picksCache[w] ??= (await val(`${base}/picks/${w}`)) || {});
+  const once = async (key, fn) => { if (log[key]) return; log[key] = NOW; if (!quiet) await fn(); };
+
+  for (const [w, gs] of Object.entries(games || {})) {
+    const list = Object.entries(gs || {}).filter(([, x]) => x && x.away && x.home)
+      .map(([id, x]) => ({ id, ...x, ts: Number(x.kickoffTs) || 0 })).filter((x) => x.ts).sort((a, b) => a.ts - b.ts);
+    if (!list.length) continue;
+    const first = list[0].ts, last = list.at(-1).ts, wk = safe(w);
+    const label = (labels && labels[w]) || (cfg.bowl ? "Bowl games" : w);
+    const res = (results && results[w]) || {};
+    const wkLocked = !!(locked && locked[w]);
+
+    // 🏈 New slate
+    if (first > NOW && first - NOW < 8 * D) await once(`${wk}~slate`, async () => {
+      let title, body;
+      const opener = `${matchup(list[0], cfg)}, ${etDayTime(first)}`;
+      if (pid === "nfl") { title = `🏈 ${label} is set`; body = `${plural(list.length, "game", "games")} with lines. Kicks off with ${opener}.`; }
+      else if (pid === "cfb") { title = `🏈 ${label} slate is in`; body = `${plural(list.length, "game", "games")} — make your picks and set your confidence points. First kickoff ${etDayTime(first)}.`; }
+      else if (pid === "epl") {
+        const mid = ["Tue", "Wed", "Thu"].includes(etDay(first));
+        title = `⚽ ${mid ? "Midweek round: " : ""}${label} fixtures are in`; body = `${plural(list.length, "match", "matches")}, starting with ${opener}. Call the draws for bonus points.`;
+      } else { title = `🏈 Bowl picks are open`; body = `${plural(list.length, "bowl game", "bowl games")} to pick. First up: ${opener}.`; }
+      for (const uid of players) await send(uid, "slate", { title, body: `${gname}: ${body}`, url: link(uid), tag: `slate-${gid}-${pid}-${wk}` });
+    });
+
+    if (wkLocked && NOW > last) { /* week closed */ } else {
+      // ⏰ Games you haven't picked that kick off within 2 hours
+      const soon = list.filter((x) => x.ts > NOW && x.ts - NOW <= 2 * H);
+      if (soon.length) {
+        const picks = await picksOf(w), t0 = soon[0].ts;
+        for (const uid of players) {
+          const mine = picks[uid] || {};
+          const open = soon.filter((x) => !done(mine[x.id], cfg));
+          if (!open.length) continue;
+          const key = `${wk}~lock~${t0}~${uid}`; if (log[key]) continue; log[key] = NOW; if (quiet) continue;
+          const noConf = cfg.conf && open.every((x) => mine[x.id] && mine[x.id].side);
+          let title, body;
+          if (noConf) { title = `⏰ Set your confidence points`; body = `You picked ${open.length === 1 ? matchup(open[0], cfg) : plural(open.length, "game", "games")} but haven't set confidence — it locks in ${until(t0 - NOW)}.`; }
+          else if (open.length === 1) {
+            const g = open[0];
+            title = cfg.bowl ? `🏟️ ${g.nick || matchup(g, cfg)} kicks off in ${until(g.ts - NOW)}` : `⏰ ${matchup(g, cfg)} locks in ${until(g.ts - NOW)}`;
+            body = cfg.bowl ? `You haven't picked ${g.awayAbbrev || g.away} vs ${g.homeAbbrev || g.home} yet.` : `You haven't picked it yet.`;
+          } else { title = `⏰ ${plural(open.length, "pick", "picks")} lock in ${until(t0 - NOW)}`; body = `${open.slice(0, 3).map((g) => matchup(g, cfg)).join(", ")}${open.length > 3 ? "…" : ""} — still not picked.`; }
+          await send(uid, "lock", { title, body: `${gname} · ${cfg.name}: ${body}`, url: link(uid), tag: `lock-${gid}-${pid}-${wk}` });
+        }
+      }
+      // ☀️ Game-day digest: NFL Sundays and bowl days, 10am–noon ET
+      const today = etDate(NOW), h = etHour(NOW);
+      if ((pid === "nfl" && etDay(NOW) === "Sun" || cfg.bowl) && h >= 10 && h < 12) {
+        const todays = list.filter((x) => etDate(x.ts) === today && x.ts > NOW);
+        if (todays.length && todays[0].ts - NOW > H) {
+          const picks = await picksOf(w);
+          for (const uid of players) {
+            const open = todays.filter((x) => !done((picks[uid] || {})[x.id], cfg));
+            if (!open.length) continue;
+            const key = `digest~${today}~${uid}`; if (log[key]) continue; log[key] = NOW; if (quiet) continue;
+            const title = cfg.bowl ? `☀️ ${plural(todays.length, "bowl", "bowls")} today` : `☀️ Sunday slate: ${plural(open.length, "pick", "picks")} to make`;
+            const body = cfg.bowl ? `You haven't picked ${open.length === todays.length ? (open.length === 1 ? "it" : "any of them") : plural(open.length, "of them", "of them")} yet — ${open[0].nick || matchup(open[0], cfg)} is first at ${etTime(open[0].ts)}.`
+                                  : `You've picked ${todays.length - open.length} of ${todays.length}. First kickoff ${etTime(todays[0].ts)}.`;
+            await send(uid, "lock", { title, body: `${gname}: ${body}`, url: link(uid), tag: `digest-${gid}-${pid}` });
+          }
+        }
+      }
+    }
+
+    // 📊 Bowl-day recap: once every bowl that day is final
+    if (cfg.bowl) {
+      const days = [...new Set(list.map((x) => etDate(x.ts)))];
+      for (const d of days) {
+        const dg = list.filter((x) => etDate(x.ts) === d);
+        if (!dg.every((x) => res[x.id]) || NOW - dg.at(-1).ts > 2 * D) continue;
+        await once(`${wk}~day~${d}`, async () => {
+          const picks = await picksOf(w), rk = ranksOf(scores);
+          for (const uid of players) {
+            const mine = picks[uid] || {}; let wn = 0, ls = 0;
+            if (!dg.some((x) => done(mine[x.id], cfg))) continue;      // didn't play that day
+            dg.forEach((x) => { const p = mine[x.id]; if (!done(p, cfg)) return; if (p.side === res[x.id]) wn++; else if (res[x.id] !== "push") ls++; });
+            const pos = rk[uid] ? ` You're ${ord(rk[uid])} overall.` : "";
+            await send(uid, "results", { title: `📊 Bowl recap: you went ${wn}–${ls}`, body: `${gname}: ${plural(dg.length, "bowl", "bowls")} wrapped up ${fmt(dg[0].ts, { weekday: "long", timeZone: ET })}.${pos}`, url: link(uid), tag: `recap-${gid}` });
+          }
+        });
+      }
+    }
+
+    // ✅ Week final: your record, who won the week, where you stand
+    const final = wkLocked || list.every((x) => res[x.id]);
+    if (!cfg.bowl && final && NOW - last < 3 * D) await once(`${wk}~final`, async () => {
+      const picks = await picksOf(w), st = {};
+      for (const uid of players) {
+        const mine = picks[uid] || {}; let pts = 0, wn = 0, ls = 0, dr = 0;
+        list.forEach((x) => { const p = mine[x.id], r = res[x.id]; if (!done(p, cfg) || !r) return;
+          const c = cfg.conf ? Number(p.conf) || 0 : Number(p.conf) || 1;
+          if (r === "push") pts += c / 2; else if (p.side === r) { pts += c; wn++; if (r === "draw") dr++; } else ls++; });
+        st[uid] = { pts, wn, ls, dr };
+      }
+      const best = Math.max(...Object.values(st).map((s) => s.pts));
+      const winners = Object.keys(st).filter((u) => st[u].pts === best && best > 0);
+      const wnames = await Promise.all(winners.map(nameOf));
+      const rk = ranksOf(scores), prev = log["~ranks"] || {};
+      for (const uid of players) {
+        const s = st[uid], me = winners.includes(uid);
+        const rec = `${s.wn}–${s.ls}${cfg.conf ? ` (${s.pts} pts)` : ""}${pid === "epl" && s.dr ? `, ${plural(s.dr, "draw", "draws")} called` : ""}`;
+        const tookLead = rk[uid] === 1 && prev[uid] && prev[uid] !== 1;
+        const title = me ? `🏆 You won ${label}!${tookLead ? " 👑 And you're in 1st" : ""}` : tookLead ? `👑 You took 1st after ${label}` : `✅ ${label} is final — you went ${rec}`;
+        let body = (tookLead && !me ? `You went ${rec}. ` : "") + (me ? `You went ${rec}${winners.length > 1 ? ` (tied with ${wnames.filter((n, i) => winners[i] !== uid).join(", ")})` : ""}.`
+                      : winners.length ? `${wnames.join(" & ")} won the ${cfg.unit} with ${cfg.conf ? best + " pts" : st[winners[0]].wn + " right"}.` : "");
+        if (rk[uid]) {
+          const was = prev[uid], now = rk[uid];
+          body += ` You're ${ord(now)} overall${was && was !== now ? (now < was ? ` (up ${was - now})` : ` (down ${now - was})`) : ""}.`;
+        }
+        await send(uid, "results", { title, body: `${gname}: ${body.trim()}`, url: link(uid), tag: `final-${gid}-${pid}-${wk}` });
+      }
+      log["~ranks"] = rk;
+    });
+  }
+
+  // 🏆 Bowl Season's CFP bracket
+  if (bracket) {
+    const lock = Math.min(...[bracket.lockTs, bracket.firstKick].map(Number).filter((n) => n > 0));
+    if (isFinite(lock)) {
+      if (lock > NOW && !bracket.locked) {
+        const bp = (await val(`${base}/bracket/picks`)) || {};
+        for (const uid of players) {
+          const n = Object.keys(bp[uid] || {}).length;
+          if (n >= BRACKET_GAMES) continue;
+          if (n === 0 && lock - NOW <= D) {
+            const key = `bracket~empty~${lock}~${uid}`; if (log[key]) continue; log[key] = NOW; if (quiet) continue;
+            await send(uid, "lock", { title: `🏆 Your CFP bracket locks in ${until(lock - NOW)}`, body: `${gname}: you haven't filled it out yet — it's half the pool.`, url: link(uid), tag: `bracket-${gid}` });
+          } else if (n > 0 && lock - NOW <= 3 * H) {
+            const key = `bracket~partial~${lock}~${uid}`; if (log[key]) continue; log[key] = NOW; if (quiet) continue;
+            await send(uid, "lock", { title: `🏆 Your bracket is missing ${plural(BRACKET_GAMES - n, "pick", "picks")}`, body: `${gname}: it locks at ${etTime(lock)}.`, url: link(uid), tag: `bracket-${gid}` });
+          }
+        }
+      }
+      if (NOW >= lock && NOW - lock < 6 * H) await once(`bracket~revealed~${lock}`, async () => {
+        for (const uid of players) await send(uid, "results", { title: `🔒 Brackets are locked`, body: `${gname}: see everyone's CFP picks now.`, url: link(uid), tag: `bracket-${gid}` });
+      });
+    }
+  }
+}
+
+// ── any pool: opens, locks today, and the winner ────────────────────────────
+async function anyPool(ctx, pid, dates, status) {
+  const lib = LIBRARY[pid], { gid, gname, players, log, quiet, link } = ctx;
+  const name = (WEEKLY[pid] && WEEKLY[pid].name) || lib.name, icon = lib.icon || "🏆";
+  const once = async (key, fn) => { if (log[key]) return; log[key] = NOW; if (!quiet) await fn(); };
+  const open = dates.openDate || lib.openDate, lock = dates.lockDate || lib.lockDate;
+  // Opens and lock-day nudges are for one-off events; weekly pools nudge per game instead.
+  if (!WEEKLY[pid] && status !== "complete") {
+    if (open && NOW >= etAt(open, 10) && NOW < etAt(open, 10) + 2 * D) await once(`open~${open}`, async () => {
+      for (const uid of players) await send(uid, "pools", { title: `🆕 ${icon} ${name} is open`, body: `${gname}: get your picks in${lock ? ` before ${fmt(etAt(lock, 12), { weekday: "long" })}` : ""}.`, url: link(uid), tag: `open-${gid}-${pid}` });
+    });
+    if (lock && NOW >= etAt(lock, 8) && etDate(NOW) === lock) await once(`lockday~${lock}`, async () => {
+      for (const uid of players) await send(uid, "pools", { title: `🔒 ${icon} ${name} locks today`, body: `${gname}: last chance to make or change your picks.`, url: link(uid), tag: `lockday-${gid}-${pid}` });
+    });
+  }
+  // Winner, once the pool records its result.
+  const r = (await val(`groups/${gid}/data/${(WEEKLY[pid] && WEEKLY[pid].hub) || pid}/results`)) || {};
+  if (r.first) await once(`winner~${r.first}`, async () => {
+    const wname = await nameOf(r.first);
+    const place = (uid) => r.first === uid ? 1 : r.second === uid ? 2 : r.third === uid ? 3 : (r.ranks && Number(r.ranks[uid])) || 0;
+    for (const uid of players) {
+      const p = place(uid);
+      if (p === 1) await send(uid, "standings", { title: `🏆 You won ${name}!`, body: `${gname}: champion. It's in your trophy case.`, url: link(uid), tag: `winner-${gid}-${pid}` });
+      else await send(uid, "standings", { title: `🏁 ${name} is final — ${wname} wins`, body: `${gname}: ${p ? `you finished ${ord(p)}${p <= 3 ? " — a podium!" : "."}` : "see the final standings."}`, url: link(uid), tag: `winner-${gid}-${pid}` });
+    }
+  });
+}
+
+// ── main ───────────────────────────────────────────────────────────────────
+const [poolDates, globalStatuses] = await Promise.all([val("globalSettings/poolDates"), val("globalSettings/statuses")]);
+const gids = await keys("groups");
+for (const gid of gids) {
+  const [players, pools, gname, statuses, logs] = await Promise.all(
+    [`groups/${gid}/players`, `groups/${gid}/pools`, `groups/${gid}/name`, `groups/${gid}/data/statuses`, `notifyLog/${gid}`].map(val));
+  const L = logs || {}, groupNew = !logs;
+  const ctxBase = { gid, gname: gname || "Your group", players: (Array.isArray(players) ? players : Object.values(players || {})).filter(Boolean) };
+  for (const pid of (Array.isArray(pools) ? pools : Object.values(pools || {}))) {
+    if (!LIBRARY[pid] && !WEEKLY[pid]) continue;
+    const dates = (poolDates || {})[pid] || {};
+    if (dates.archivedAt) continue;
+    const status = (statuses || {})[pid] || (globalStatuses || {})[pid] || "";
+    const log = L[pid] || (L[pid] = {});
+    const quiet = groupNew || !Object.keys(log).length;      // first sight of this pool: log silently
+    const url = (LIBRARY[pid] || {}).url || `${pid}.html`;
+    const ctx = { ...ctxBase, log, quiet, link: (uid) => `${SITE}/${encodeURI(url)}?group=${encodeURIComponent(gid)}&user=${encodeURIComponent(uid)}` };
+    try {
+      if (WEEKLY[pid] && status !== "complete") await weekly(ctx, pid);
+      await anyPool(ctx, pid, dates, status);
+    } catch (e) { console.warn("pool", gid, pid, e.message); }
+    if (quiet && !Object.keys(log).length) log["~seen"] = NOW;     // remember we've looked
+  }
+  for (const pid of Object.keys(L)) for (const k of Object.keys(L[pid] || {})) if (k !== "~ranks" && typeof L[pid][k] === "number" && NOW - L[pid][k] > 30 * D) delete L[pid][k];
+  if (!DRY && Object.keys(L).length) await db.ref(`notifyLog/${gid}`).set(L);
+}
+console.log(`done: ${sent} sent, ${skipped} skipped (no phone or muted), ${gids.length} groups`);
+process.exit(0);
