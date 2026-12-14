@@ -1095,11 +1095,58 @@ body[data-me-tab]:not([data-me-tab="ov"]) .trophy-hero .trophy-stats-row + div{d
   body.has-tabbar{padding-bottom:calc(66px + max(5px, calc(env(safe-area-inset-bottom,0px) - 14px)))}
 }
 </style>
+<style id="smooth-nav">
+/* Cross-page transitions (Safari 18.2+, Chrome 126+): pages blend instead of blanking. */
+@view-transition{navigation:auto}
+::view-transition-old(root){animation:vtOut .2s ease both}
+::view-transition-new(root){animation:vtIn .26s cubic-bezier(.2,.8,.2,1) both}
+@keyframes vtOut{to{opacity:0}}
+@keyframes vtIn{from{opacity:0;transform:translateY(6px)}}
+.topbar{view-transition-name:topbar}
+.app-tabbar,.page-bar{view-transition-name:tabbar}
+/* Last screen painted instantly while live data loads */
+#root.is-snap{pointer-events:none}
+#root.is-snap::before{content:"";position:fixed;top:0;left:0;right:0;height:3px;z-index:999;background:linear-gradient(90deg,transparent,#e8c840,transparent);background-size:50% 100%;background-repeat:no-repeat;animation:snapBar 1s linear infinite}
+@keyframes snapBar{from{background-position:-50% 0}to{background-position:150% 0}}
+@media (prefers-reduced-motion:reduce){::view-transition-old(root),::view-transition-new(root){animation:none}}
+</style>
 </head>
 <body>
 <div class="bg-grid"></div>
 <div class="bg-glow"></div>
 <div id="root"><div class="boot-wrap"><div class="boot-dots"><span></span><span></span><span></span></div></div></div>
+<script>
+/* Paint the last screen this page showed, straight away, so coming back here is
+   instant. The app replaces it as soon as live data lands. */
+(function(){
+  var K="snap:"+location.pathname+location.search;
+  window.__SNAPKEY=K;
+  try{
+    var v=localStorage.getItem(K), r=document.getElementById("root");
+    if(v&&r&&!/[?&]sheet=/.test(location.search)){ r.innerHTML=v; r.classList.add("is-snap"); window.__SNAP=true; }
+  }catch(e){}
+  function save(){
+    try{
+      var r=document.getElementById("root"); if(!r||r.classList.contains("is-snap")) return;
+      if(r.querySelector(".boot-wrap")) return;
+      var h=r.innerHTML; if(h.length>450000) return;
+      localStorage.setItem(K,h);
+      var idx=JSON.parse(localStorage.getItem("snap:idx")||"[]").filter(function(k){ return k!==K; });
+      idx.unshift(K); idx.slice(8).forEach(function(k){ localStorage.removeItem(k); });
+      localStorage.setItem("snap:idx",JSON.stringify(idx.slice(0,8)));
+    }catch(e){}
+  }
+  window.addEventListener("pagehide",save);
+  document.addEventListener("visibilitychange",function(){ if(document.visibilityState==="hidden") save(); });
+  // Back/forward cache brings the page back as it was; just undo the leaving fade.
+  window.addEventListener("pageshow",function(){ var r=document.getElementById("root"); if(r) r.style.opacity=""; });
+  // Background caching of the app files (needs sw.js next to this page).
+  if("serviceWorker" in navigator && location.protocol==="https:"){
+    window.addEventListener("load",function(){ navigator.serviceWorker.register("sw.js").catch(function(){}); });
+  }
+})();
+</script>
+
 <div id="ptr-indicator">↓ Release to refresh</div>
 <div id="toast"></div>
 
@@ -2499,6 +2546,18 @@ function apRefreshTabs(){
   var root=document.getElementById("root"), old=root&&root.querySelector(".app-tabbar"); if(!old) return;
   var tmp=document.createElement("div"); tmp.innerHTML=appTabBar(); if(tmp.firstChild) old.replaceWith(tmp.firstChild);
 }
+var _apPref={};
+function apPrefetch(){
+  try{
+    var c=navigator.connection; if(c&&(c.saveData||/2g/.test(c.effectiveType||""))) return;
+    var n=0;
+    document.querySelectorAll(".gcard[data-pool-url]").forEach(function(el){
+      if(n>=3) return; var u=String(el.getAttribute("data-pool-url")||"").split("?")[0]; if(!u||_apPref[u]) return;
+      _apPref[u]=1; n++;
+      var l=document.createElement("link"); l.rel="prefetch"; l.href=u; l.as="document"; document.head.appendChild(l);
+    });
+  }catch(e){}
+}
 // Runs after every full-screen paint: tab bar, transition direction, scroll memory.
 function apAfterPaint(){
   var root=document.getElementById("root"); if(!root) return;
@@ -2513,6 +2572,7 @@ function apAfterPaint(){
     var y=AP.scroll[s]||0; window.scrollTo(0,(s==="profile")?y:0);
   }
   AP.last=s;
+  if(s==="profile") setTimeout(apPrefetch,1500);
 }
 document.addEventListener("click",function(e){
   var t=e.target&&e.target.closest?e.target.closest(".app-tab[data-ap]"):null; if(!t) return;
@@ -2675,7 +2735,8 @@ function bootScreen(){
 }
 
 function draw() {
-  if(SC.booting){ document.getElementById("root").innerHTML=bootScreen(); return; }
+  if(SC.booting){ if(window.__SNAP) return; document.getElementById("root").innerHTML=bootScreen(); return; }
+  if(window.__SNAP){ window.__SNAP=false; var _sr=document.getElementById("root"); if(_sr) _sr.classList.remove("is-snap"); }
   // Handle pending deep-link join after auth
   if(SC._pendingJoin && SC.currentUser){
     var _pj = SC._pendingJoin;
