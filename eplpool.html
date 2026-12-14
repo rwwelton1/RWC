@@ -4601,12 +4601,15 @@ fetchRankings();
     h+='<button class="btn '+(AS.on?'btn-gold':'')+'" id="b-auto-setup" style="font-size:12px;padding:5px 14px;min-width:64px">'+(AS.on?'On':'Off')+'</button></div>';
     h+='<div style="font-size:12px;font-weight:700;color:var(--muted);line-height:1.4;margin-top:4px">'+rule+'</div>';
     var lines=[];
-    if(AS.on&&nx) lines.push('Next: <b>'+esc(nx.label)+'</b> · '+(nx.due<=Date.now()?'loading on the next visit':esc(fmt(nx.due))));
+    if(AS.on&&nx) lines.push('Next: <b>'+esc(nx.label)+'</b> · '+(nx.due<=Date.now()?'loading now':esc(fmt(nx.due))));
     if(AS.last&&AS.last.at) lines.push('Last: '+esc(AS.last.label||AS.last.week)+' · '+esc(fmt(AS.last.at))+(AS.last.n?' · '+AS.last.n+' games':''));
+    if(AS.status) lines.push('<span style="color:'+(AS.status.ok?'var(--green,#15803d)':'var(--red2,#b91c1c)')+'">'+esc(AS.status.msg)+'</span>');
     if(lines.length) h+='<div style="font-size:12px;font-weight:700;margin-top:6px;line-height:1.5">'+lines.join('<br>')+'</div>';
+    if(nx) h+='<button class="btn btn-gold" id="b-auto-now" style="margin-top:8px;font-size:12px;padding:6px 14px"'+(AS.running?' disabled':'')+'>'+(AS.running?'Loading…':'&#9889; Load '+esc(nx.label)+' now')+'</button>';
     h+='</div>';
     return h;
   };
+  document.addEventListener("click",function(e){ if(e.target.closest&&e.target.closest("#b-auto-now")){ AS.running=false; run(true); try{ draw(); }catch(_){} } });
   document.addEventListener("click",function(e){
     var b=e.target.closest&&e.target.closest("#b-auto-setup"); if(!b||!DB) return;
     AS.on=!AS.on; DB.ref(BASE+"/settings/autoSetup").set(AS.on?null:false);
@@ -4616,64 +4619,75 @@ fetchRankings();
 
   function nflUrl(year,week,st){ return "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?year="+year+"&week="+week+"&seasontype="+(st||2)+"&limit=300"; }
   function eplUrl(s,e){ return "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates="+_espnDate(s)+"-"+_espnDate(e)+"&limit=100"; }
-  // Returns {url, wide} — wide means "take the earliest 10 fixtures from a broad window".
-  function weekSource(nx){
-    var w=nx.w, m=(ST._weekMeta||{})[w]||{};
-    if(KIND==="nfl"){
-      var wk=m.espnWeek||guessWeekNumber((ST.weekLabels||{})[w]||w); if(!wk) return null;
-      return {url:nflUrl(m.espnYear||new Date().getFullYear(), wk, m.seasontype)};
-    }
-    if(m.startDate&&m.endDate) return {url:eplUrl(m.startDate,m.endDate)};
-    var mw=m.mw||guessWeekNumber((ST.weekLabels||{})[w]||w);
-    if(mw && String(m.espnYear||"2026")==="2026"){
-      var win=autoWindowFor(mw,null);
-      if(win){ try{ setWeekDate(w,"startDate",win.start); setWeekDate(w,"endDate",win.end); }catch(_){} return {url:eplUrl(win.start,win.end)}; }
-    }
-    // No calendar for this season: the next matchweek is the first 10 fixtures after the last one.
-    var a=nx.prevLast+86400e3*0.5, b=nx.prevLast+86400e3*14;
-    return {url:eplUrl(ymd(a),ymd(b)), wide:true};
-  }
   function toSlots(games){
     var obj={};
     games.forEach(function(g,i){
-      var o={away:g.away, home:g.home, awayId:g.awayId||"", homeId:g.homeId||"", awayAbbrev:g.awayAbbrev||"", homeAbbrev:g.homeAbbrev||"",
+      obj[GAME_IDS[i]]={away:g.away, home:g.home, awayId:g.awayId||"", homeId:g.homeId||"", awayAbbrev:g.awayAbbrev||"", homeAbbrev:g.homeAbbrev||"",
              kickoff:g.kickoff||"", kickoffTs:g.kickoffTs||"", awayLogo:g.awayLogo||"", homeLogo:g.homeLogo||"", tv:g.tv||""};
-      if(KIND==="nfl"){ o.favSide=g.favSide||"home"; o.spread=g.spread||0; }
-      obj[GAME_IDS[i]]=o;
     });
     return obj;
   }
-  function getJSON(url){ return fetch(url).then(function(r){ return r.json(); }); }
+  function getJSON(url){ return fetch(url).then(function(r){ if(!r.ok) throw new Error("ESPN "+r.status); return r.json(); }); }
+  function setStatus(msg,ok){ AS.status={msg:msg, ok:!!ok, at:Date.now()}; try{ if(ST.page==="admin") draw(); }catch(_){} }
   function claimDo(key, job){
     var me=(typeof MY_UID!=="undefined"&&MY_UID)||"?";
-    DB.ref(BASE+"/autoSetup/claim/"+key).transaction(function(c){ if(c&&c.at&&Date.now()-c.at<10*60e3) return; return {at:Date.now(), by:me}; }, function(err,ok){
-      if(err||!ok){ AS.running=false; return; }
-      Promise.resolve().then(function(){ return job(me); }).then(function(){ AS.running=false; }, function(e){ console.warn("auto-setup",e); AS.running=false; });
+    function go(){ Promise.resolve().then(function(){ return job(me); }).then(function(){ AS.running=false; }, function(e){ console.warn("auto-setup",e); setStatus(String(e&&e.message||e).indexOf("PERMISSION")>=0?"Firebase didn’t allow the save (rules)":"Couldn’t reach ESPN — will retry"); AS.running=false; }); }
+    DB.ref(BASE+"/autoSetup/claim/"+key).transaction(function(c){ if(c&&c.at&&Date.now()-c.at<5*60e3) return; return {at:Date.now(), by:me}; }, function(err,ok){
+      if(err){ go(); return; }                     // can't claim (rules) — still try; a double load writes the same slate
+      if(!ok){ setStatus("Another phone is loading it right now"); AS.running=false; return; }
+      go();
     });
+  }
+
+  // ── EPL slate from ESPN's own match-day calendar (no date windows to get wrong) ──
+  var EPL_SB="https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard";
+  function utcDay(ts){ return new Date(ts).toISOString().slice(0,10).replace(/-/g,""); }
+  function addDays(d,n){ var x=new Date(Date.UTC(+d.slice(0,4),+d.slice(4,6)-1,+d.slice(6,8))+n*86400e3); return x.toISOString().slice(0,10).replace(/-/g,""); }
+  function dayGap(a,b){ return Math.round((Date.UTC(+b.slice(0,4),+b.slice(4,6)-1,+b.slice(6,8))-Date.UTC(+a.slice(0,4),+a.slice(4,6)-1,+a.slice(6,8)))/86400e3); }
+  // The next matchweek: the run of match days after `after` (YYYYMMDD, exclusive unless incl),
+  // stopping at 10 fixtures or at the first gap once most of a round is in.
+  function eplSlate(after, incl){
+    var now=Date.now();
+    return getJSON(EPL_SB+"?dates="+utcDay(now)).then(function(j){
+      var cal=(((j&&j.leagues)||[])[0]||{}).calendar||[];
+      var days=cal.map(function(c){ return String(typeof c==="string"?c:(c&&(c.startDate||c.value))||"").slice(0,10).replace(/-/g,""); })
+                 .filter(function(d){ return /^\d{8}$/.test(d)&&(incl?d>=after:d>after); });
+      if(!days.length){ for(var i=incl?0:1;i<=16;i++) days.push(addDays(after,i)); }   // no calendar: walk the next two weeks
+      days=days.filter(function(d,i,a){ return a.indexOf(d)===i; }).sort().slice(0,16);
+      var got=[], seen={}, prev=null, idx=0;
+      function next(){
+        if(idx>=days.length) return got;
+        var d=days[idx++];
+        if(prev&&got.length>=7&&dayGap(prev,d)>1) return got;            // round over
+        if(got.length&&dayGap(utcDay(got[0].kickoffTs),d)>9) return got;  // never span more than ~a week
+        return getJSON(EPL_SB+"?dates="+d).then(function(jj){
+          (parseEspnSchedule(jj)||[]).forEach(function(g){ var k=g.away+"|"+g.home; if(g.kickoffTs>now&&!seen[k]){ seen[k]=1; got.push(g); } });
+          if(got.length) prev=d;
+          return got.length>=GAME_IDS.length?got:next();
+        });
+      }
+      return next();
+    }).then(function(games){ games.sort(function(a,b){ return a.kickoffTs-b.kickoffTs; }); return games.slice(0,GAME_IDS.length); });
   }
 
   // ── next week's games ──
   function importNext(nx){
-    var src=weekSource(nx); if(!src) return false;
-    AS.running=true;
+    AS.running=true; setStatus("Checking ESPN for "+nx.label+"…",true);
     claimDo(nx.w, function(me){
-      return getJSON(src.url).then(function(data){
-        if(hasGames(nx.w)) return;
-        var now=Date.now(), all=parseEspnSchedule(data)||[];
-        var games=all.filter(function(g){ return g.kickoffTs&&g.kickoffTs>now; });
-        if(!games.length || (!src.wide && games.length<all.length/2)) return;   // wrong window: leave it for an admin
-        games.sort(function(a,b){ return a.kickoffTs-b.kickoffTs; });
-        games=games.slice(0,GAME_IDS.length);
-        var up={}; up["games/"+nx.w]=toSlots(games);
+      var after=nx.prev?utcDay(nx.prevLast):utcDay(Date.now()), incl=!nx.prev;
+      return eplSlate(after,incl).then(function(games){
+        if(hasGames(nx.w)){ setStatus(nx.label+" is already loaded",true); return; }
+        if(!games.length){ setStatus("ESPN has no fixtures posted after "+after.slice(4,6)+"/"+after.slice(6)+" yet — will retry"); return; }
+        var now=Date.now(), up={};
+        up["games/"+nx.w]=toSlots(games);
         up["autoSetup/last"]={week:nx.w, label:nx.label, at:now, n:games.length, by:me};
-        if(KIND==="epl"&&src.wide){
-          up["meta/weekMeta/"+nx.w+"/startDate"]=ymd(games[0].kickoffTs);
-          up["meta/weekMeta/"+nx.w+"/endDate"]=ymd(games[games.length-1].kickoffTs+86400e3);
-        }
+        up["meta/weekMeta/"+nx.w+"/startDate"]=ymd(games[0].kickoffTs);
+        up["meta/weekMeta/"+nx.w+"/endDate"]=ymd(games[games.length-1].kickoffTs+86400e3);
         return DB.ref(BASE).update(up).then(function(){
-          if(KIND==="epl") DB.ref("globalSettings/poolDates/epl/lockDate").set(ymd(games[0].kickoffTs)).catch(function(){});
+          DB.ref("globalSettings/poolDates/epl/lockDate").set(ymd(games[0].kickoffTs)).catch(function(){});
+          setStatus("✓ Loaded "+nx.label+" · "+games.length+" fixtures",true);
           setTimeout(function(){ try{ publishSeasonToHub(false); }catch(_){} }, 1500);
-          if(!window.SC_BG){ try{ toast("&#10003; "+nx.label+" games are in"); }catch(_){} }
+          if(!window.SC_BG){ try{ toast("&#10003; "+nx.label+" fixtures are in"); }catch(_){} }
         });
       });
     });
@@ -4769,18 +4783,18 @@ fetchRankings();
     }).catch(function(e){ console.warn("rollover",e); AS.running=false; });
   }
 
-  function run(){
+  function run(force){
     try{
-      if(AS.running||!DB||!BASE||!AS.loaded||!AS.on) return;
+      if(AS.running||!DB||!BASE||!AS.loaded||(!AS.on&&!force)) return;
       if(typeof ST==="undefined"||!ST._weekInit) return;
       closeWeeks();
       var t=rolloverDue(); if(t){ rollover(t); return; }
-      if(Date.now()-AS.lastTry>=10*60e3){
-        var nx=nextWeek();
-        if(nx&&Date.now()>=nx.due){ AS.lastTry=Date.now(); if(importNext(nx)) return; }
-      }
-      var sw=spreadWeek(); if(sw) refreshSpreads(sw);
-    }catch(e){ console.warn("auto-setup",e); AS.running=false; }
+      var nx=nextWeek();
+      if(!nx){ if(force) setStatus("Nothing to load — the next matchweek already has fixtures",true); return; }
+      if(!force&&Date.now()<nx.due){ AS.status=null; return; }
+      if(!force&&Date.now()-AS.lastTry<10*60e3) return;
+      AS.lastTry=Date.now(); importNext(nx);
+    }catch(e){ console.warn("auto-setup",e); setStatus("Something went wrong: "+(e&&e.message||e)); AS.running=false; }
   }
   window.scAutoRun=run;
   setInterval(function(){ subscribe(); run(); }, /[?&]bg=1/.test(location.search)?1000:60e3);
