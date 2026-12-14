@@ -999,6 +999,7 @@ input,select,textarea{font-size:16px}
 .bx-rd small{font-size:9px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
 .bx-rd .bx-rdw{grid-column:span 2;text-align:left;background:#fff;border:1.5px solid var(--border2);border-radius:8px;padding:5px 8px}
 .bx-rd .bx-rdw b{font-size:12px}
+.bx-vb{grid-column:1/-1;font-size:12px;padding:7px}
 .bx-hint{margin:6px 14px 0;font-size:11px;font-weight:700;color:var(--muted)}
 .bx-more{display:block;margin:14px auto 10px;font-family:inherit;font-size:12px;font-weight:800;padding:7px 14px;border-radius:999px;border:2px solid var(--border2);background:#fff;color:var(--muted);cursor:pointer}
 
@@ -8245,8 +8246,7 @@ function renderStandings(){
 
   var h='<div class="lb-wrap" style="padding:0">';
   h+=renderOverall();
-  if(!ST._stFull){ h+='<button class="bx-more" data-bx-full="1">Show pick-by-pick table &#9662;</button></div>'; return h; }
-  h+='<button class="bx-more" data-bx-full="0">Hide pick-by-pick table &#9652;</button>';
+  return h+'</div>';
   if(ST.weekIds.length===0){h+='<div class="lb-note">No weeks yet.</div></div>';return h;}
 
   var completedWeeks=ST.weekIds.filter(function(w){return weekIsComplete(w);});
@@ -9683,11 +9683,18 @@ function brSlots(g,wins){
   var b=g.b!=null?g.b:(g.bf?(Number(wins[g.bf])||null):null);
   return [a,b];
 }
+// Lock time = the first College Football Playoff kickoff (from ESPN), or the
+// admin's saved time if that is earlier. Whichever comes first wins.
+function brLockTs(){
+  var c=brNode().cfg||{}, a=Number(c.lockTs)||0, b=Number(c.firstKick)||Number(ST._brFirstKick)||0;
+  return a&&b?Math.min(a,b):(a||b||0);
+}
 function brLocked(){
   var c=brNode().cfg||{};
   if(c.locked) return true;
   if(proxyActive()) return false;          // admin entering picks for someone
-  return !!c.lockTs && Date.now()>=Number(c.lockTs);
+  var ts=brLockTs();
+  return !!ts && Date.now()>=ts;
 }
 function brLost(seed,results){
   for(var i=0;i<BR_GAMES.length;i++){
@@ -9772,7 +9779,7 @@ function brSaveSetup(){
   }
   if(!ok){ toast("Fill in all 12 seeds"); return; }
   var lk=document.getElementById("br-lock-ts"), ts=lk&&lk.value?new Date(lk.value).getTime():null;
-  var cfg={seeds:seeds, lockTs:ts&&!isNaN(ts)?ts:null, locked:!!(brNode().cfg||{}).locked};
+  var cfg={seeds:seeds, lockTs:ts&&!isNaN(ts)?ts:null, locked:!!(brNode().cfg||{}).locked, firstKick:Number((brNode().cfg||{}).firstKick)||Number(ST._brFirstKick)||null};
   DB.ref(BASE+"/bracket/cfg").set(cfg,function(err){ toast(err?"&#9888; Could not save":"&#10003; Bracket saved"); });
 }
 function brToggleLock(){
@@ -9897,7 +9904,7 @@ function brAdminPanel(){
     h+='</div>';
     var lv=""; if(cfg.lockTs){ var d=new Date(Number(cfg.lockTs)), pad=function(n){ return n<10?"0"+n:n; }; lv=d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+"T"+pad(d.getHours())+":"+pad(d.getMinutes()); }
     h+='<div class="br-lockrow"><span>Picks lock at</span><input type="datetime-local" id="br-lock-ts" value="'+lv+'"></div>';
-    h+='<div class="br-hint">Set this to the first playoff kickoff. Leave it empty to lock by hand.</div>';
+    h+='<div class="br-hint">Picks lock automatically at the first playoff kickoff on ESPN. Set a time here only to lock earlier.</div>';
     h+='<div class="br-btns"><button class="btn btn-gold" id="b-br-save">Save bracket</button>';
     h+='<button class="btn btn-ghost" id="b-br-teams">Load teams</button>';
     h+='<button class="btn btn-ghost" id="b-br-results">&#8635; Results</button>';
@@ -9911,7 +9918,7 @@ function brBoard(){
   var locked=brLocked(), results=brNode().results||{}, seeds=brSeeds();
   var rows=(PARTS||[]).map(function(u){ return {u:u, s:brScore(u)}; });
   rows.sort(function(a,b){ return b.s.pts-a.s.pts || b.s.possible-a.s.possible || nameOf(a.u).localeCompare(nameOf(b.u)); });
-  var h='<div class="br-sec">Bracket standings</div><div class="br-board">';
+  var h='<div class="br-sec">Bracket standings'+(locked?' <small>tap a player to see their bracket</small>':' <small>brackets are hidden until lock</small>')+'</div><div class="br-board">';
   rows.forEach(function(r,i){
     var champ=Number(((brNode().picks||{})[r.u]||{}).c1)||0;
     var sub=locked?(champ&&seeds[champ]?'Champion: '+x(seeds[champ].n):'No bracket'):(r.s.made+'/11 picked');
@@ -9964,6 +9971,13 @@ function brEnsureLogos(){
     ST._brEvTried=true;
     brFetchFeed().then(function(data){
       var evs=((data&&data.events)||[]).filter(_isCfpEvent), out={}, sem=[];
+      var fk=0; evs.forEach(function(ev){ var t=new Date(ev.date).getTime(); if(t&&(!fk||t<fk)) fk=t; });
+      if(fk){
+        ST._brFirstKick=fk;
+        var cf=(brNode().cfg||{});
+        // Save it so every player locks on time, even before their own ESPN check.
+        if(DB&&isGroupAdminByUid()&&!PUBLIC_VIEW&&Number(cf.firstKick)!==fk) DB.ref(BASE+"/bracket/cfg/firstKick").set(fk);
+      }
       var info=evs.map(function(ev){
         var comp=((ev.competitions||[])[0])||{}, hl=((comp.notes||[])[0]||{}).headline||"";
         var rd=/first round/i.test(hl)?1:/quarter/i.test(hl)?2:/semi/i.test(hl)?3:/champ/i.test(hl)?4:0;
@@ -10073,12 +10087,12 @@ function renderBracket(){
   var picks=(b.picks||{})[uk]||{}, canPick=!!(me&&!view&&!locked&&!PUBLIC_VIEW);
   var sc=brScore(uk);
   h+='<div class="br-top">';
-  if(view) h+='<div class="br-view">Viewing <b>'+x(nameOf(view))+'</b>&rsquo;s bracket <button class="pk-btn" id="b-br-back">Back to mine</button></div>';
+  if(view) h+='<div class="br-view"><span>'+pem(view)+'Viewing <b>'+x(nameOf(view))+'</b>&rsquo;s bracket</span><button class="pk-btn" id="b-br-back">Back to mine</button></div>';
   if(!view&&ST.user&&!PUBLIC_VIEW) h+=bxHero(); else h+='<div class="br-sum"><div><b>'+sc.pts+'</b><small>points</small></div><div><b>'+sc.made+'/11</b><small>picked</small></div><div><b>'+sc.possible+'</b><small>max left</small></div><div><b>'+BR_MAX+'</b><small>possible</small></div></div>';
   var cfg=b.cfg||{};
   if(locked) h+='<div class="br-lock">&#128274; Bracket locked'+(me&&!view&&sc.made<11?' &mdash; you left '+(11-sc.made)+' game'+(11-sc.made!==1?'s':'')+' blank':'')+'</div>';
   else if(!me) h+='<div class="br-lock open">Pick your name to fill out the bracket.</div>';
-  else h+='<div class="br-lock open">Tap a team to advance it. Rounds are worth 2 / 3 / 5 / 6 points.'+(cfg.lockTs?' Locks <b>'+x(new Date(Number(cfg.lockTs)).toLocaleString(undefined,{weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}))+'</b>.':'')+'</div>';
+  else h+='<div class="br-lock open">Tap a team to advance it. Rounds are worth 2 / 3 / 5 / 6 points.'+(brLockTs()?' Locks at the first playoff kickoff, <b>'+x(new Date(brLockTs()).toLocaleString(undefined,{weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}))+'</b>.':'')+'</div>';
   h+='</div>';
   h+=bxRoundChips(picks);
   h+=brBracketView(picks,results,canPick);
@@ -10093,7 +10107,7 @@ document.addEventListener("click",function(e){
   if(!t) return;
   if(t.hasAttribute("data-br-pick")){ var a=t.getAttribute("data-br-pick").split(":"); brPick(a[0],Number(a[1])); return; }
   if(t.hasAttribute("data-br-win")){ var w=t.getAttribute("data-br-win").split(":"); brSetResult(w[0],Number(w[1])||0); return; }
-  if(t.hasAttribute("data-br-view")){ ST._brView=t.getAttribute("data-br-view"); draw(); window.scrollTo(0,0); return; }
+  if(t.hasAttribute("data-br-view")){ ST._brView=t.getAttribute("data-br-view"); ST.page="bracket"; ST._brSx=null; draw(); window.scrollTo(0,0); return; }
   if(t.id==="b-br-back"){ ST._brView=null; draw(); return; }
   if(t.id==="b-br-admin"){ ST._brAdmin=!ST._brAdmin; draw(); return; }
   if(t.id==="b-br-save"){ brSaveSetup(); return; }
@@ -10185,6 +10199,7 @@ function bxRing(made,n,lbl,go){
     '<span><b>'+lbl+'</b><small>'+made+'/'+n+'</small></span></button>';
 }
 function bxHero(){
+  try{ if(typeof brEnsureLogos==="function") brEnsureLogos(); }catch(e){}
   var me=ST.user; if(!me||PUBLIC_VIEW) return '';
   var rows=bxRows(), mine=null, i;
   for(i=0;i<rows.length;i++) if(rows[i].u===me) mine=rows[i];
@@ -10358,7 +10373,8 @@ function bxBoard(rows){
       var ch=r.champ&&seeds[r.champ]?x(seeds[r.champ].n):'&mdash;';
       h+='<div class="bx-rd"><div><b>'+r.c+'-'+r.w+'</b><small>Bowl record</small></div><div><b>'+brFmt(r.bws)+'</b><small>Bowl pts</small></div><div><b>'+r.br+'</b><small>Bracket</small></div><div><b>'+brFmt(r.max)+'</b><small>Max</small></div>'+
          '<div class="bx-rdw"><small>Champion pick</small><b>'+(locked||r.u===ST.user?ch:'&#128274; hidden until lock')+'</b></div>'+
-         '<div class="bx-rdw"><small>Streak</small><b>'+r.streak+' now &middot; best '+r.best+'</b></div></div>';
+         '<div class="bx-rdw"><small>Streak</small><b>'+r.streak+' now &middot; best '+r.best+'</b></div>'+
+         (locked&&r.u!==ST.user?'<button class="btn btn-ghost bx-vb" data-br-view="'+x(r.u)+'">View '+x(nameOf(r.u))+'&rsquo;s bracket &rarr;</button>':'')+'</div>';
     }
   });
   return h+'</div><div class="bx-hint">Tap a player for details. The tick on each bar is their max possible score.</div>';
@@ -10405,8 +10421,7 @@ function bxLogoSm(g,sd,cls){
 }
 function renderGroupPicks(){
   var wk=ST.curWeek||displayWeekId();
-  var tg='<div class="bx-gvt"><button class="'+(ST._gpView!=="table"?'on':'')+'" data-bx-gv="cards">Grid</button><button class="'+(ST._gpView==="table"?'on':'')+'" data-bx-gv="table">Classic table</button></div>';
-  if(ST._gpView==="table") return tg+_renderGroupTable();
+  var tg='';
   if(!wk) return tg+'<div class="lb-note">No games yet.</div>';
   var act=activeGames(wk), res=ST.results[wk]||{}, games=ST.games[wk]||{}, picks=ST.picks[wk]||{};
   if(!act.length) return tg+'<div class="lb-note">No games set up yet.</div>';
