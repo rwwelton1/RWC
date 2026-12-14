@@ -1,12 +1,13 @@
 /* Scorecery service worker — keeps the app files on the phone so pages open fast.
    Live data (Firebase, ESPN scores) always comes from the network. */
-var V = "scorecery-v2";
+var V = "scorecery-v3";
+var STAMPS = "scorecery-stamps-v1";
 var STATIC = "scorecery-static-v1";
 
 self.addEventListener("install", function(e){ self.skipWaiting(); });
 self.addEventListener("activate", function(e){
   e.waitUntil(caches.keys().then(function(keys){
-    return Promise.all(keys.filter(function(k){ return k!==V && k!==STATIC; }).map(function(k){ return caches.delete(k); }));
+    return Promise.all(keys.filter(function(k){ return k!==V && k!==STATIC && k!==STAMPS; }).map(function(k){ return caches.delete(k); }));
   }).then(function(){ return self.clients.claim(); }));
 });
 
@@ -37,19 +38,23 @@ self.addEventListener("fetch", function(e){
   // and tell the page when a newer version has arrived (it offers a quick refresh).
   if(new URL(url).origin === self.location.origin && (req.mode === "navigate" || /\.html(\?|$)|\/$/.test(url))){
     var key = url.split("?")[0].split("#")[0];
-    e.respondWith(caches.open(V).then(function(c){
+    e.respondWith(Promise.all([caches.open(V), caches.open(STAMPS)]).then(function(cs){
+      var c=cs[0], st=cs[1];
       return c.match(key).then(function(hit){
-        var net = fetch(req, {cache:"no-cache"}).then(function(res){
-          if(res && res.ok){
+        // Only ever serve a real page from the cache.
+        if(hit && !/html/i.test(hit.headers.get("content-type")||"")){ c.delete(key); hit=null; }
+        // A navigation request can't be re-issued with options, so ask for the URL afresh.
+        var net = fetch(new Request(req.url, {cache:"no-cache", credentials:"same-origin"})).then(function(res){
+          if(res && res.ok && /html/i.test(res.headers.get("content-type")||"")){
             var fresh = res.clone();
             res.clone().text().then(function(body){
               var stamp = body.length + ":" + body.slice(-400);
-              return c.match(key + "#stamp").then(function(old){
+              return st.match(key).then(function(old){
                 return (old ? old.text() : Promise.resolve("")).then(function(prev){
                   c.put(key, fresh);
-                  c.put(key + "#stamp", new Response(stamp));
+                  st.put(key, new Response(stamp, {headers:{"content-type":"text/plain"}}));
                   if(hit && prev && prev !== stamp){
-                    self.clients.matchAll({type:"window"}).then(function(cs){ cs.forEach(function(cl){ cl.postMessage({type:"sc-update", url:key}); }); });
+                    self.clients.matchAll({type:"window"}).then(function(cl){ cl.forEach(function(w){ w.postMessage({type:"sc-update", url:key}); }); });
                   }
                 });
               });
@@ -58,7 +63,7 @@ self.addEventListener("fetch", function(e){
           return res;
         });
         if(hit){ e.waitUntil(net.catch(function(){})); return hit; }
-        return net.catch(function(){ return hit; });
+        return net.catch(function(){ return hit || fetch(req); });
       });
     }));
   }
