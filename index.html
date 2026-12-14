@@ -1972,8 +1972,12 @@ function _tfRankMove(g, rank){
   if(Date.now()-b.t>24*3600e3){ try{ localStorage.setItem(k,JSON.stringify({r:rank,t:Date.now()})); }catch(e){} }
   return mv;
 }
+// Red number on the Home Screen icon: picks you still owe across your groups.
+function scSetBadge(n){
+  try{ if(!navigator.setAppBadge) return; if(n>0) navigator.setAppBadge(n).catch(function(){}); else navigator.clearAppBadge().catch(function(){}); }catch(_){}
+}
 function todayFeed(groups){
-  var me=ME(), items=[];
+  var me=ME(), items=[], owed=0;
   groups.forEach(function(g){
     if((g.players||[]).indexOf(me)<0) return;
     var url=function(pool){ return poolFileReady(pool.id)?pool.url+"?group="+encodeURIComponent(g.id)+"&user="+encodeURIComponent(me):null; };
@@ -1984,6 +1988,7 @@ function todayFeed(groups){
       var u=url(pool), key=TF_KEYS[pool.id], st=displayStatusFor(g,pool), nm=x(g.name||"Group");
       var due=key?_tfDue(g,key):null;
       if(due&&due.left){
+        owed+=due.left;
         var hrs=(due.next-Date.now())/3600e3;
         items.push({p:hrs<6?0:1, act:true, urgent:hrs<6, tag:"Locks in "+_tfIn(due.next), t:due.left+" pick"+(due.left!==1?"s":"")+" left", s:pool.icon+" "+nm, u:u, go:"Make picks", sheet:(key==="bowlpool"?g.id:null)});
       }
@@ -1991,6 +1996,7 @@ function todayFeed(groups){
         var bn=_tfNode(g,"bowlpool"), br=bn&&bn.bracket, cfg=(br&&br.cfg)||{};
         var lk=Math.min(Number(cfg.lockTs)||9e15, Number(cfg.firstKick)||9e15);
         var made=Object.keys(((br&&br.picks)||{})[me]||{}).filter(function(k){ return br.picks[me][k]; }).length;
+        if(cfg.seeds&&!cfg.locked&&lk>Date.now()&&made<11) owed+=11-made;
         if(cfg.seeds&&!cfg.locked&&lk>Date.now()&&made<11)
           items.push({p:(lk-Date.now())<6*3600e3?0:1, act:true, urgent:(lk-Date.now())<6*3600e3, tag:"Locks in "+_tfIn(lk), t:"Bracket "+made+"/11", s:"&#127942; "+nm, u:u, go:"Finish bracket"});
       }
@@ -2009,6 +2015,7 @@ function todayFeed(groups){
     var mv=_tfRankMove(g, rank);
     if(mv) items.push({p:2, tag:(mv>0?"&#9650; Up ":"&#9660; Down ")+Math.abs(mv), tone:mv>0?"up":"down", t:"Now #"+rank+" of "+n, s:x(g.name||"Group"), u:null, gid:g.id});
   });
+  scSetBadge(owed);
   items.sort(function(a,b){ return a.p-b.p; });
   var seen={}; items=items.filter(function(it){ var k=it.t+it.s; if(seen[k]) return false; seen[k]=1; return true; });
   if(!items.length) return '';
@@ -5639,6 +5646,33 @@ function openStandingsShareModal(groupName, standings, poolId) {
     return html;
   }
 
+  // Draw the standings card once, as soon as the sheet opens, so the tap can share it
+  // straight away (iPhone only allows sharing right after a tap).
+  var _ssFile = null;
+  try{
+    var W=1080, rowH=112, top=250, rows=Math.max(1,top5.length), Hh=top+rows*rowH+150;
+    var cv=document.createElement("canvas"); cv.width=W; cv.height=Hh; var c=cv.getContext("2d");
+    c.fillStyle="#f5f0e8"; c.fillRect(0,0,W,Hh);
+    c.fillStyle="#111"; c.fillRect(40,40,W-80,Hh-80); c.fillStyle="#fffdf7"; c.fillRect(48,48,W-96,Hh-96);
+    c.fillStyle="#111"; c.font="900 64px Nunito, system-ui, sans-serif"; c.fillText(String(groupName).slice(0,26),90,140);
+    c.fillStyle="#6b6457"; c.font="800 40px Nunito, system-ui, sans-serif"; c.fillText(String(poolShortName).slice(0,36)+" \u00b7 Standings",90,200);
+    var med=["\ud83e\udd47","\ud83e\udd48","\ud83e\udd49"];
+    (top5.length?top5:[{_empty:1}]).forEach(function(p,i){
+      var y=top+i*rowH;
+      if(i%2===0){ c.fillStyle="#f3ecdd"; c.fillRect(70,y,W-140,rowH-12); }
+      if(p._empty){ c.fillStyle="#111"; c.font="800 44px Nunito, system-ui, sans-serif"; c.fillText("No scores yet \u2014 picks still open!",100,y+66); return; }
+      var rk=p.rank||(i+1), nm=_shareName(p); nm=nm.length>18?nm.slice(0,17)+"\u2026":nm;
+      c.font="900 52px Nunito, system-ui, sans-serif"; c.fillStyle="#111";
+      c.fillText(rk<=3?med[rk-1]:("#"+rk),100,y+70);
+      c.fillText(nm,220,y+70);
+      var pts=String(fmtPts(p)); c.textAlign="right"; c.fillText(pts,W-210,y+70);
+      if(p.mv){ c.font="900 38px Nunito, system-ui, sans-serif"; c.fillStyle=p.mv>0?"#15803d":"#b91c1c"; c.fillText((p.mv>0?"\u25b2":"\u25bc")+Math.abs(p.mv),W-100,y+68); }
+      c.textAlign="left";
+    });
+    c.fillStyle="#111"; c.font="900 40px Nunito, system-ui, sans-serif"; c.textAlign="center"; c.fillText("SCORECERY",W/2,Hh-80); c.textAlign="left";
+    cv.toBlob(function(b){ if(b) _ssFile=new File([b],"standings.png",{type:"image/png"}); },"image/png");
+  }catch(_){}
+
   function renderSheet() {
     sheet.innerHTML = [
       '<div style="width:36px;height:4px;background:var(--border2);border-radius:2px;margin:0 auto 16px"></div>',
@@ -5657,6 +5691,11 @@ function openStandingsShareModal(groupName, standings, poolId) {
 
     document.getElementById("ss-share-btn").onclick = function(){
       var txt = buildShareText(top5);
+      // A picture of the standings for the group chat, when the phone can share files.
+      if(_ssFile && navigator.canShare && navigator.canShare({files:[_ssFile]})){
+        navigator.share({ files:[_ssFile], title: groupName + " - " + poolShortName, text: "scorecery.net" }).catch(function(){});
+        closeModal(); return;
+      }
       if(navigator.share){
         navigator.share({ title: groupName + " - " + poolShortName, text: txt }).catch(function(){});
       } else {
@@ -10343,7 +10382,7 @@ function eiSwap(root){
     DB.ref("users/"+u+"/appInstalledAt").once("value").then(function(sn){ acct=!!sn.val(); if(acct){ try{ localStorage.setItem("sc_app_installed","1"); }catch(e){} sync(true); } }).catch(function(){});
   }
   function card(){
-    return '<div class="ic-card"><div class="ic-ico">&#128242;</div><div class="ic-txt"><b>Get the Scorecery app</b><span>Add it to your Home Screen &mdash; full screen, one tap away.</span></div>'+
+    return '<div class="ic-card"><div class="ic-ico">&#128242;</div><div class="ic-txt"><b>Get the Scorecery app</b><span>Full screen, notifications, and you stay signed in.</span></div>'+
            '<button class="ic-go" id="ic-go">Install</button><button class="ic-x" id="ic-x" aria-label="Not now">&times;</button></div>';
   }
   var SHARE='<svg width="18" height="20" viewBox="0 0 18 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14V2M5 6l4-4 4 4"/><path d="M5 9H3a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V10a1 1 0 0 0-1-1h-2"/></svg>';
@@ -10490,6 +10529,33 @@ function eiSwap(root){
   });
   window.scPushPaint=paint;
   setInterval(function(){ paint(false); },1000);
+})();
+</script>
+<script id="sc-go">
+/* Long-press shortcuts land here: /?go=picks opens the pool that most needs your
+   picks (the first yellow/red Up next card), /?go=me opens Me, /?go=home stays Home. */
+(function(){
+  var m=location.search.match(/[?&]go=([a-z]+)/); if(!m) return;
+  var want=m[1], t0=Date.now();
+  try{ history.replaceState(null,"",location.pathname+location.hash); }catch(_){}
+  var iv=setInterval(function(){
+    if(Date.now()-t0>15000){ clearInterval(iv); return; }
+    if(typeof SC==="undefined"||!SC.currentUser||typeof apGo!=="function") return;
+    if(want==="me"){
+      // Start-up can repaint Home a moment later; hold Me for a few seconds unless you tap.
+      clearInterval(iv); apGo("me");
+      var touched=false, until=Date.now()+5000;
+      document.addEventListener("pointerdown",function(){ touched=true; },{once:true,capture:true});
+      var hold=setInterval(function(){ if(touched||Date.now()>until){ clearInterval(hold); return; } if(SC.screen!=="trophy") apGo("me"); },250);
+      return;
+    }
+    if(want==="home"){ clearInterval(iv); return; }
+    if(want==="picks"){
+      var card=document.querySelector("#today-feed .tf-card.act");
+      if(card){ clearInterval(iv); card.click(); return; }
+      if(Date.now()-t0>6000){ clearInterval(iv); try{ toast("&#10003; You’re all picked up"); }catch(_){} }
+    }
+  },300);
 })();
 </script>
 </body>

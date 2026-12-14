@@ -1,6 +1,6 @@
 /* Scorecery service worker — keeps the app files on the phone so pages open fast.
    Live data (Firebase, ESPN scores) always comes from the network. */
-var V = "scorecery-v4";
+var V = "scorecery-v6";
 var STAMPS = "scorecery-stamps-v1";
 var STATIC = "scorecery-static-v1";
 
@@ -78,4 +78,28 @@ self.addEventListener("fetch", function(e){
       });
     }));
   }
+});
+
+// ── Notifications ──────────────────────────────────────────────────────────
+// The sender (GitHub Action) pushes {title, body, url, tag}. Tapping opens that page.
+self.addEventListener("push", function(e){
+  var d = {};
+  try{ d = e.data ? e.data.json() : {}; }catch(_){ d = {title:"Scorecery", body: e.data ? e.data.text() : ""}; }
+  // Red number on the app icon = picks you still owe (sent with every push).
+  try{ if(d.badge!=null && self.navigator && self.navigator.setAppBadge){ d.badge>0 ? self.navigator.setAppBadge(d.badge) : self.navigator.clearAppBadge(); } }catch(_){}
+  e.waitUntil(self.registration.showNotification(d.title || "Scorecery", {
+    body: d.body || "",
+    icon: "/poolplay-icon.png",
+    badge: "/poolplay-icon.png",
+    tag: d.tag || undefined,
+    data: { url: d.url || "/" }
+  }));
+});
+self.addEventListener("notificationclick", function(e){
+  e.notification.close();
+  var url = new URL((e.notification.data && e.notification.data.url) || "/", self.location.origin).href;
+  e.waitUntil(self.clients.matchAll({type:"window", includeUncontrolled:true}).then(function(list){
+    for(var i=0;i<list.length;i++){ var w=list[i]; if("focus" in w){ return w.navigate ? w.navigate(url).then(function(c){ return (c||w).focus(); }).catch(function(){ return w.focus(); }) : w.focus(); } }
+    return self.clients.openWindow(url);
+  }));
 });

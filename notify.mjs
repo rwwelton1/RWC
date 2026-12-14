@@ -81,7 +81,10 @@ async function userOf(uid) {
   return users[uid];
 }
 let sent = 0, skipped = 0;
-async function send(uid, cat, payload) {
+const QUEUE = [], OWED = {};          // OWED[uid] = picks still to make (all groups) → app badge
+async function send(uid, cat, payload) { QUEUE.push([uid, cat, payload]); }
+async function deliver(uid, cat, payload) {
+  payload = { ...payload, badge: OWED[uid] || 0 };
   const u = await userOf(uid);
   if (u.prefs[cat] === false || !Object.keys(u.push).length) { skipped++; return; }
   for (const [id, s] of Object.entries(u.push)) {
@@ -106,6 +109,7 @@ async function weekly(ctx, pid) {
   const picksCache = {};
   const picksOf = async (w) => (picksCache[w] ??= (await val(`${base}/picks/${w}`)) || {});
   const once = async (key, fn) => { if (log[key]) return; log[key] = NOW; if (!quiet) await fn(); };
+  const at = (uid, w, g) => link(uid) + `&week=${encodeURIComponent(w)}` + (g ? `&game=${encodeURIComponent(g)}` : "");
 
   for (const [w, gs] of Object.entries(games || {})) {
     const list = Object.entries(gs || {}).filter(([, x]) => x && x.away && x.home)
@@ -115,6 +119,12 @@ async function weekly(ctx, pid) {
     const label = (labels && labels[w]) || (cfg.bowl ? "Bowl games" : w);
     const res = (results && results[w]) || {};
     const wkLocked = !!(locked && locked[w]);
+    // Picks still owed this coming week (for the badge on the app icon).
+    const upcoming = list.filter((x) => x.ts > NOW && x.ts - NOW < 7 * D);
+    if (upcoming.length && !wkLocked) {
+      const pk = await picksOf(w);
+      for (const uid of players) OWED[uid] = (OWED[uid] || 0) + upcoming.filter((x) => !done((pk[uid] || {})[x.id], cfg)).length;
+    }
 
     // 🏈 New slate
     if (first > NOW && first - NOW < 8 * D) await once(`${wk}~slate`, async () => {
@@ -126,7 +136,7 @@ async function weekly(ctx, pid) {
         const mid = ["Tue", "Wed", "Thu"].includes(etDay(first));
         title = `⚽ ${mid ? "Midweek round: " : ""}${label} fixtures are in`; body = `${plural(list.length, "match", "matches")}, starting with ${opener}. Call the draws for bonus points.`;
       } else { title = `🏈 Bowl picks are open`; body = `${plural(list.length, "bowl game", "bowl games")} to pick. First up: ${opener}.`; }
-      for (const uid of players) await send(uid, "slate", { title, body: `${gname}: ${body}`, url: link(uid), tag: `slate-${gid}-${pid}-${wk}` });
+      for (const uid of players) await send(uid, "slate", { title, body: `${gname}: ${body}`, url: at(uid, w), tag: `slate-${gid}-${pid}-${wk}` });
     });
 
     if (wkLocked && NOW > last) { /* week closed */ } else {
@@ -147,7 +157,7 @@ async function weekly(ctx, pid) {
             title = cfg.bowl ? `🏟️ ${g.nick || matchup(g, cfg)} kicks off in ${until(g.ts - NOW)}` : `⏰ ${matchup(g, cfg)} locks in ${until(g.ts - NOW)}`;
             body = cfg.bowl ? `You haven't picked ${g.awayAbbrev || g.away} vs ${g.homeAbbrev || g.home} yet.` : `You haven't picked it yet.`;
           } else { title = `⏰ ${plural(open.length, "pick", "picks")} lock in ${until(t0 - NOW)}`; body = `${open.slice(0, 3).map((g) => matchup(g, cfg)).join(", ")}${open.length > 3 ? "…" : ""} — still not picked.`; }
-          await send(uid, "lock", { title, body: `${gname} · ${cfg.name}: ${body}`, url: link(uid), tag: `lock-${gid}-${pid}-${wk}` });
+          await send(uid, "lock", { title, body: `${gname} · ${cfg.name}: ${body}`, url: at(uid, w, open[0].id), tag: `lock-${gid}-${pid}-${wk}` });
         }
       }
       // ☀️ Game-day digest: NFL Sundays and bowl days, 10am–noon ET
@@ -163,7 +173,7 @@ async function weekly(ctx, pid) {
             const title = cfg.bowl ? `☀️ ${plural(todays.length, "bowl", "bowls")} today` : `☀️ Sunday slate: ${plural(open.length, "pick", "picks")} to make`;
             const body = cfg.bowl ? `You haven't picked ${open.length === todays.length ? (open.length === 1 ? "it" : "any of them") : plural(open.length, "of them", "of them")} yet — ${open[0].nick || matchup(open[0], cfg)} is first at ${etTime(open[0].ts)}.`
                                   : `You've picked ${todays.length - open.length} of ${todays.length}. First kickoff ${etTime(todays[0].ts)}.`;
-            await send(uid, "lock", { title, body: `${gname}: ${body}`, url: link(uid), tag: `digest-${gid}-${pid}` });
+            await send(uid, "lock", { title, body: `${gname}: ${body}`, url: at(uid, w, open[0].id), tag: `digest-${gid}-${pid}` });
           }
         }
       }
@@ -214,7 +224,7 @@ async function weekly(ctx, pid) {
           const was = prev[uid], now = rk[uid];
           body += ` You're ${ord(now)} overall${was && was !== now ? (now < was ? ` (up ${was - now})` : ` (down ${now - was})`) : ""}.`;
         }
-        await send(uid, "results", { title, body: `${gname}: ${body.trim()}`, url: link(uid), tag: `final-${gid}-${pid}-${wk}` });
+        await send(uid, "results", { title, body: `${gname}: ${body.trim()}`, url: at(uid, w), tag: `final-${gid}-${pid}-${wk}` });
       }
       log["~ranks"] = rk;
     });
@@ -229,17 +239,18 @@ async function weekly(ctx, pid) {
         for (const uid of players) {
           const n = Object.keys(bp[uid] || {}).length;
           if (n >= BRACKET_GAMES) continue;
+          if (lock - NOW < 7 * D) OWED[uid] = (OWED[uid] || 0) + (BRACKET_GAMES - n);
           if (n === 0 && lock - NOW <= D) {
             const key = `bracket~empty~${lock}~${uid}`; if (log[key]) continue; log[key] = NOW; if (quiet) continue;
-            await send(uid, "lock", { title: `🏆 Your CFP bracket locks in ${until(lock - NOW)}`, body: `${gname}: you haven't filled it out yet — it's half the pool.`, url: link(uid), tag: `bracket-${gid}` });
+            await send(uid, "lock", { title: `🏆 Your CFP bracket locks in ${until(lock - NOW)}`, body: `${gname}: you haven't filled it out yet — it's half the pool.`, url: link(uid) + "&tab=bracket", tag: `bracket-${gid}` });
           } else if (n > 0 && lock - NOW <= 3 * H) {
             const key = `bracket~partial~${lock}~${uid}`; if (log[key]) continue; log[key] = NOW; if (quiet) continue;
-            await send(uid, "lock", { title: `🏆 Your bracket is missing ${plural(BRACKET_GAMES - n, "pick", "picks")}`, body: `${gname}: it locks at ${etTime(lock)}.`, url: link(uid), tag: `bracket-${gid}` });
+            await send(uid, "lock", { title: `🏆 Your bracket is missing ${plural(BRACKET_GAMES - n, "pick", "picks")}`, body: `${gname}: it locks at ${etTime(lock)}.`, url: link(uid) + "&tab=bracket", tag: `bracket-${gid}` });
           }
         }
       }
       if (NOW >= lock && NOW - lock < 6 * H) await once(`bracket~revealed~${lock}`, async () => {
-        for (const uid of players) await send(uid, "results", { title: `🔒 Brackets are locked`, body: `${gname}: see everyone's CFP picks now.`, url: link(uid), tag: `bracket-${gid}` });
+        for (const uid of players) await send(uid, "results", { title: `🔒 Brackets are locked`, body: `${gname}: see everyone's CFP picks now.`, url: link(uid) + "&tab=bracket", tag: `bracket-${gid}` });
       });
     }
   }
@@ -299,5 +310,6 @@ for (const gid of gids) {
   for (const pid of Object.keys(L)) for (const k of Object.keys(L[pid] || {})) if (k !== "~ranks" && typeof L[pid][k] === "number" && NOW - L[pid][k] > 30 * D) delete L[pid][k];
   if (!DRY && Object.keys(L).length) await db.ref(`notifyLog/${gid}`).set(L);
 }
+for (const [uid, cat, payload] of QUEUE) await deliver(uid, cat, payload);
 console.log(`done: ${sent} sent, ${skipped} skipped (no phone or muted), ${gids.length} groups`);
 process.exit(0);

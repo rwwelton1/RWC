@@ -152,3 +152,31 @@
   },{passive:true});
   window.addEventListener("pageshow",function(){ var r=document.getElementById("root"); if(r) r.style.opacity=""; });
 })();
+
+// Deep links from notifications: ?week=<id>&game=<id> opens Picks on that week and
+// highlights the game; ?tab=<page> opens that tab (e.g. bracket).
+(function(){
+  var q=new URLSearchParams(location.search), wk=q.get("week"), gm=q.get("game"), tab=q.get("tab");
+  if(!wk&&!gm&&!tab) return;
+  var t0=Date.now();
+  var iv=setInterval(function(){
+    if(Date.now()-t0>12000){ clearInterval(iv); return; }
+    if(typeof ST==="undefined"||!ST._weekInit||typeof draw!=="function") return;
+    clearInterval(iv);
+    try{
+      if(wk&&(ST.weekIds||[]).indexOf(wk)>=0){ ST.curWeek=wk; if(ST._subscribePicksForWeek&&!(ST.picks||{})[wk]) ST._subscribePicksForWeek(wk); }
+      ST.page=tab||"picks"; draw();
+    }catch(e){ return; }
+    if(!gm) return;
+    var t1=Date.now(), iv2=setInterval(function(){
+      var el=document.querySelector('[data-gid="'+gm.replace(/"/g,"")+'"]');
+      if(!el){ if(Date.now()-t1>5000) clearInterval(iv2); return; }
+      clearInterval(iv2);
+      // The game's card = the biggest box around it that holds no other game.
+      var card=el, sel='[data-gid]:not([data-gid="'+gm.replace(/"/g,"")+'"])';
+      while(card.parentElement&&card.parentElement!==document.body&&!card.parentElement.querySelector(sel)&&card.parentElement.id!=="root") card=card.parentElement;
+      try{ card.scrollIntoView({behavior:"smooth",block:"center"}); }catch(_){ card.scrollIntoView(); }
+      card.classList.add("sc-hilite"); setTimeout(function(){ card.classList.remove("sc-hilite"); },3200);
+    },250);
+  },250);
+})();
