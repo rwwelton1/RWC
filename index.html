@@ -6355,7 +6355,9 @@ function renderAdmin() {
     return "<span style=\"font-size:11px;font-weight:700;color:var(--muted)\">"+s+"</span>";
   }
 
+  var _archList=[];
   POOL_LIBRARY.forEach(function(pool, pi){
+    if(poolGloballyArchived(pool.id)){ _archList.push(pool); return; }
     // ── kind:"season" pools get a WEEK CALENDAR + season-status editor, not single dates ──
     if(pool.kind==="season"){
       // Per-pool draft state, so multiple season pools can be edited independently.
@@ -6369,7 +6371,7 @@ function renderAdmin() {
       var TOTAL_WEEKS = pool.seasonWeeks || 15;
       // CFB's final week is the conference championships; other leagues just number through.
       var _isCfb = (_pid==="cfb");
-      h += '<div style="padding:10px 12px;border-bottom:1px solid var(--border2)">';
+      h += '<div style="padding:10px 12px;border-bottom:1px solid var(--border2)">'+_archGraceNote(pool);
       h += '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">';
       h += '<span style="font-size:14px">'+pool.icon+'</span>';
       h += '<span style="font-size:11px;font-weight:900;flex:1">'+x(pool.shortName||pool.name)+'</span>';
@@ -6413,7 +6415,7 @@ function renderAdmin() {
     var stLabel= {"coming-soon":"Soon","open":"Open","locked":"Live","complete":"Final"};
     var dotColor = stBg[st];
 
-    h += '<div style="padding:10px 12px;border-bottom:1px solid var(--border2)">';
+    h += '<div style="padding:10px 12px;border-bottom:1px solid var(--border2)">'+_archGraceNote(pool);
 
     // Header row: icon + name + status pill
     h += '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">';
@@ -6462,6 +6464,7 @@ function renderAdmin() {
     h += '</div>';
     h += '</div>';
   });
+  h += _archivedFold(_archList);
   h += '</div>';
   h += '<div style="display:flex;align-items:center;gap:10px;padding:10px 12px">';
   h += '<button class="btn btn-gold btn-sm" id="btn-save-pool-status-dates" style="padding:8px 18px;font-size:11px">Save All</button>';
@@ -6690,10 +6693,15 @@ function renderAdmin() {
              || (SC._poolDates&&SC._poolDates[pid]&&SC._poolDates[pid].seasonStatus)
              || "preseason";
       var msg=document.querySelector('.season-weeks-msg[data-pool="'+pid+'"]');
+      var _prevSs=(SC._poolDates&&SC._poolDates[pid]&&SC._poolDates[pid].seasonStatus)||"preseason";
+      var _doneAt=ss==="done"?((_prevSs==="done"&&SC._poolDates[pid].seasonDoneAt)||Date.now()):null;
       Promise.all([
         DB.ref("globalSettings/poolDates/"+pid+"/weeks").set(d.weeks||{}),
-        DB.ref("globalSettings/poolDates/"+pid+"/seasonStatus").set(ss)
+        DB.ref("globalSettings/poolDates/"+pid+"/seasonStatus").set(ss),
+        DB.ref("globalSettings/poolDates/"+pid+"/seasonDoneAt").set(_doneAt),
+        ss==="done"?Promise.resolve():DB.ref("globalSettings/poolDates/"+pid+"/archivedAt").set(null)
       ]).then(function(){
+        if(SC._poolDates&&SC._poolDates[pid]){ if(_doneAt) SC._poolDates[pid].seasonDoneAt=_doneAt; else delete SC._poolDates[pid].seasonDoneAt; if(ss!=="done") delete SC._poolDates[pid].archivedAt; }
         if(msg){ msg.style.color="#6ee7b7"; msg.textContent="Saved \u2713"; }
         // Keep the local poolDates copy in sync so cards update immediately.
         if(!SC._poolDates) SC._poolDates={};
@@ -8220,8 +8228,79 @@ function resultFinishFor(r, uid){
   return null;
 }
 
+// ── POOL ARCHIVE ─────────────────────────────────────────────────────────────
+// A pool archives once its season is over: a season pool set to Done, or a single
+// pool that is Final with its end date passed. It stays visible for a short
+// grace period so the winner gets their moment, then drops off the hub and folds
+// into Admin > Archived. Results and trophies are untouched.
+var ARCHIVE_GRACE_MS = 3*24*60*60*1000;
+function _pdTs(ds){ if(!ds) return null; var d=String(ds).indexOf("T")>=0?new Date(ds):new Date(ds+"T12:00:00"); return isNaN(d)?null:d.getTime(); }
+function poolFinishedAt(pid){
+  var pool=poolById(pid); if(!pool) return null;
+  var pd=(SC._poolDates&&SC._poolDates[pid])||{};
+  if(pool.kind==="season") return pd.seasonStatus==="done" ? Number(pd.seasonDoneAt||0) : null;
+  var st=(SC.globalStatuses||{})[pid]||"coming-soon";
+  if(st!=="complete") return null;
+  var end=_pdTs(pd.endDate);
+  return end&&end<=Date.now()?end:(pd.archivedAt?0:null);
+}
+function poolGloballyArchived(pid){
+  var fin=poolFinishedAt(pid); if(fin==null) return false;
+  var pd=(SC._poolDates&&SC._poolDates[pid])||{};
+  return !!pd.archivedAt || Date.now()>=fin+ARCHIVE_GRACE_MS;
+}
+function _archGraceNote(pool){
+  var fin=poolFinishedAt(pool.id); if(fin==null||poolGloballyArchived(pool.id)) return '';
+  var left=fin+ARCHIVE_GRACE_MS-Date.now(), d=Math.ceil(left/86400000);
+  return '<div style="display:flex;align-items:center;gap:8px;margin:0 0 8px;padding:6px 8px;border-radius:7px;background:var(--blue-bg);font-size:11px;font-weight:800;color:var(--blue)">'+
+    '<span style="flex:1">&#128230; Season finished &middot; archives in '+d+' day'+(d!==1?'s':'')+'</span>'+
+    '<button class="btn btn-ghost btn-sm" data-arch-now="'+pool.id+'" style="padding:3px 9px;font-size:11px">Archive now</button></div>';
+}
+function _archivedFold(list){
+  if(!list.length) return '';
+  var open=!!SC._archOpen, h='<div style="border-top:2px solid var(--border)">';
+  h+='<button data-arch-toggle="1" style="display:flex;align-items:center;gap:8px;width:100%;padding:10px 12px;border:none;background:var(--cream);font-family:\'Nunito\',sans-serif;font-size:12px;font-weight:900;cursor:pointer;text-align:left">'+
+     '<span>&#128230;</span><span style="flex:1">Archived <span style="color:var(--muted);font-weight:800">('+list.length+')</span></span><span>'+(open?'&#9650;':'&#9660;')+'</span></button>';
+  if(open){
+    list.forEach(function(pool){
+      var pd=(SC._poolDates&&SC._poolDates[pool.id])||{}, fin=poolFinishedAt(pool.id);
+      var when=pd.archivedAt?Number(pd.archivedAt):(fin?fin+ARCHIVE_GRACE_MS:0);
+      h+='<div style="display:flex;align-items:center;gap:8px;padding:8px 12px;border-top:1px solid var(--border2)">'+
+         '<span style="font-size:14px">'+pool.icon+'</span><div style="flex:1;min-width:0"><div style="font-size:12px;font-weight:900">'+x(pool.shortName||pool.name)+'</div>'+
+         '<div style="font-size:11px;font-weight:700;color:var(--muted)">'+(pool.kind==="season"?'Season done':'Final')+(when?' &middot; archived '+new Date(when).toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"}):'')+'</div></div>'+
+         '<button class="btn btn-ghost btn-sm" data-arch-restore="'+pool.id+'" style="padding:4px 10px;font-size:11px">'+(pool.kind==="season"?'&#8635; New season':'&#8635; Restore')+'</button></div>';
+    });
+  }
+  return h+'</div>';
+}
+document.addEventListener("click",function(e){
+  var t=e.target&&e.target.closest?e.target.closest("[data-arch-now],[data-arch-restore],[data-arch-toggle]"):null;
+  if(!t) return;
+  if(t.hasAttribute("data-arch-toggle")){ SC._archOpen=!SC._archOpen; draw(); return; }
+  if(!DB||!SC.isMaster) return;
+  var pid=t.getAttribute("data-arch-now")||t.getAttribute("data-arch-restore"), pool=poolById(pid); if(!pool) return;
+  if(!SC._poolDates) SC._poolDates={}; if(!SC._poolDates[pid]) SC._poolDates[pid]={};
+  var pd=SC._poolDates[pid], up={};
+  if(t.hasAttribute("data-arch-now")){
+    up["globalSettings/poolDates/"+pid+"/archivedAt"]=Date.now(); pd.archivedAt=Date.now();
+    DB.ref().update(up,function(err){ toast(err?"Could not archive":"&#128230; "+x(pool.shortName||pool.name)+" archived",err?"":"ok"); draw(); });
+    return;
+  }
+  if(!confirm("Bring "+(pool.shortName||pool.name)+" back out of the archive?"+(pool.kind==="season"?" Its season status goes back to Preseason.":" Its status goes back to Soon."))) return;
+  up["globalSettings/poolDates/"+pid+"/archivedAt"]=null; delete pd.archivedAt;
+  if(pool.kind==="season"){
+    up["globalSettings/poolDates/"+pid+"/seasonStatus"]="preseason"; up["globalSettings/poolDates/"+pid+"/seasonDoneAt"]=null;
+    pd.seasonStatus="preseason"; delete pd.seasonDoneAt;
+    if(SC._seasonCal&&SC._seasonCal[pid]) delete SC._seasonCal[pid].seasonStatus;
+  } else {
+    up["globalSettings/statuses/"+pid]="coming-soon"; if(!SC.globalStatuses) SC.globalStatuses={}; SC.globalStatuses[pid]="coming-soon";
+  }
+  DB.ref().update(up,function(err){ toast(err?"Could not restore":"&#8635; "+x(pool.shortName||pool.name)+" restored",err?"":"ok"); draw(); });
+},false);
+
 // Has this pool been archived — stood down after its result was recorded?
 function poolArchived(g, poolId){
+  if(poolGloballyArchived(poolId)) return true;
   var d = (g && g.data && g.data[poolId]) || {};
   if(d.archivedAt) return true;
   if(d.meta && d.meta.archivedAt) return true;
