@@ -180,3 +180,75 @@
     },250);
   },250);
 })();
+
+// Bottom bars and the iPhone keyboard: hide the bar while you type, then nudge the page
+// when the keyboard closes so the bar doesn't stay stranded mid-screen.
+(function(){
+  function typing(){ var a=document.activeElement; return !!(a&&(/^(TEXTAREA|SELECT)$/.test(a.tagName)||(a.tagName==="INPUT"&&!/^(checkbox|radio|button|submit|reset|range|color|file|image)$/i.test(a.type||"")))||(a&&a.isContentEditable)); }
+  var de=document.documentElement;
+  function settle(){
+    var t=typing(); de.classList.toggle("sc-typing",t);
+    if(!t){ try{ window.scrollTo(window.pageXOffset, window.pageYOffset); }catch(_){} }
+  }
+  document.addEventListener("focusin",function(){ if(typing()) de.classList.add("sc-typing"); });
+  document.addEventListener("focusout",function(){ setTimeout(settle,90); });
+  if(window.visualViewport) visualViewport.addEventListener("resize",function(){ if(!typing()) settle(); });
+  document.addEventListener("visibilitychange",function(){ if(document.visibilityState==="visible") setTimeout(settle,50); });
+  window.addEventListener("pageshow",function(){ setTimeout(settle,50); });
+})();
+
+// Prophescore inside the hub: a hard swipe past its first or last tab moves to the
+// hub's neighbouring tab, so you can swipe out of it like any other tab.
+(function(){
+  var embedded=false; try{ embedded=window.self!==window.top; }catch(_){ embedded=true; }
+  if(!embedded) return;
+  var sx=0,sy=0,st=0,ok=false;
+  function side(el){ while(el&&el!==document.body){ if(el.matches&&el.matches("input,textarea,select,[contenteditable],.no-swipe")) return true; if(el.scrollWidth>el.clientWidth+4){ var ox=getComputedStyle(el).overflowX; if(ox==="auto"||ox==="scroll") return true; } el=el.parentNode; } return false; }
+  document.addEventListener("touchstart",function(e){ if(e.touches.length!==1){ ok=false; return; } var t=e.touches[0]; sx=t.clientX; sy=t.clientY; st=Date.now(); ok=!side(e.target); },{passive:true});
+  document.addEventListener("touchend",function(e){
+    if(!ok) return; ok=false;
+    try{ if(typeof PE!=="undefined"&&PE.ui&&PE.ui.view==="games") return; }catch(_){}   // Games: sideways swipe changes the week
+    var t=e.changedTouches[0], dx=t.clientX-sx, dy=t.clientY-sy;
+    if(Math.abs(dx)<90||Math.abs(dy)>Math.abs(dx)*0.5||Date.now()-st>600) return;
+    var ts=[].slice.call(document.querySelectorAll(".page-bar .ptab")), i=-1;
+    ts.forEach(function(b,k){ if(b.classList.contains("active")) i=k; });
+    var atEdge=!ts.length||(dx>0&&i<=0)||(dx<0&&i>=ts.length-1);
+    if(atEdge) try{ parent.postMessage({sc:"swipe",dir:dx<0?"next":"prev"},"*"); }catch(_){}
+  },{passive:true});
+})();
+
+// Coming back to the app: make sure the page is actually painted. Cancels any page
+// animation left half-done, forces a repaint, and after a long time away reloads (the
+// saved snapshot shows instantly, so it doesn't feel like a reload).
+(function(){
+  var de=document.documentElement;
+  var standalone=(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true;
+  if(standalone) de.classList.add("sc-standalone");
+  function skipVT(e){ try{ var vt=(e&&e.viewTransition)||document.activeViewTransition; if(vt&&vt.skipTransition) vt.skipTransition(); }catch(_){} }
+  // Page-to-page animation: never start one in the installed app or when hidden.
+  window.addEventListener("pageswap",function(e){ if(standalone||document.visibilityState!=="visible") skipVT(e); });
+  window.addEventListener("pagereveal",function(e){ if(standalone||document.visibilityState!=="visible") skipVT(e); });
+  var hiddenAt=0;
+  function revive(){
+    skipVT();
+    de.classList.remove("sc-fwd","sc-back");
+    var r=document.getElementById("root"); if(r){ r.style.opacity=""; r.style.transform=""; }
+    de.classList.add("sc-repaint"); void document.body.offsetHeight;
+    requestAnimationFrame(function(){ requestAnimationFrame(function(){ de.classList.remove("sc-repaint"); }); });
+    setTimeout(function(){
+      var r2=document.getElementById("root")||document.body, cs=getComputedStyle(r2);
+      var blank=!r2.children.length||r2.getBoundingClientRect().height<40||cs.opacity==="0"||cs.visibility==="hidden";
+      if(blank) location.reload();
+    },900);
+  }
+  document.addEventListener("visibilitychange",function(){
+    if(document.visibilityState==="hidden"){ hiddenAt=Date.now(); skipVT(); return; }
+    var away=hiddenAt?Date.now()-hiddenAt:0; hiddenAt=0;
+    // Long time away: start fresh, unless you're mid-typing something.
+    var a=document.activeElement, typing=a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value;
+    if(standalone&&away>15*60e3&&!typing){ location.reload(); return; }
+    revive();
+  });
+  window.addEventListener("pageshow",function(e){ if(e.persisted) revive(); });
+  window.addEventListener("focus",function(){ if(standalone) revive(); });
+})();
