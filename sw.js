@@ -1,6 +1,6 @@
 /* Scorecery service worker — keeps the app files on the phone so pages open fast.
    Live data (Firebase, ESPN scores) always comes from the network. */
-var V = "scorecery-v1";
+var V = "scorecery-v2";
 var STATIC = "scorecery-static-v1";
 
 self.addEventListener("install", function(e){ self.skipWaiting(); });
@@ -33,15 +33,33 @@ self.addEventListener("fetch", function(e){
     return;
   }
 
-  // Pages on this site: the network if it answers quickly, otherwise the saved copy.
+  // Pages on this site: show the saved copy instantly, refresh it in the background,
+  // and tell the page when a newer version has arrived (it offers a quick refresh).
   if(new URL(url).origin === self.location.origin && (req.mode === "navigate" || /\.html(\?|$)|\/$/.test(url))){
+    var key = url.split("?")[0].split("#")[0];
     e.respondWith(caches.open(V).then(function(c){
-      var key = url.split("?")[0];
-      var net = fetch(req).then(function(res){ if(res && res.ok) c.put(key, res.clone()); return res; });
-      var timeout = new Promise(function(resolve){ setTimeout(resolve, 2500); });
-      return Promise.race([net, timeout.then(function(){ return c.match(key); })]).then(function(r){
-        return r || net;
-      }).catch(function(){ return c.match(key).then(function(hit){ return hit || net; }); });
+      return c.match(key).then(function(hit){
+        var net = fetch(req, {cache:"no-cache"}).then(function(res){
+          if(res && res.ok){
+            var fresh = res.clone();
+            res.clone().text().then(function(body){
+              var stamp = body.length + ":" + body.slice(-400);
+              return c.match(key + "#stamp").then(function(old){
+                return (old ? old.text() : Promise.resolve("")).then(function(prev){
+                  c.put(key, fresh);
+                  c.put(key + "#stamp", new Response(stamp));
+                  if(hit && prev && prev !== stamp){
+                    self.clients.matchAll({type:"window"}).then(function(cs){ cs.forEach(function(cl){ cl.postMessage({type:"sc-update", url:key}); }); });
+                  }
+                });
+              });
+            });
+          }
+          return res;
+        });
+        if(hit){ e.waitUntil(net.catch(function(){})); return hit; }
+        return net.catch(function(){ return hit; });
+      });
     }));
   }
 });
