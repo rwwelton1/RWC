@@ -33,10 +33,30 @@ const WEEKLY = {
 };
 const BRACKET_GAMES = 11;   // 12-team CFP
 
-const sa = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT || "{}");
-admin.initializeApp({ credential: admin.credential.cert(sa), databaseURL: DB_URL });
+// ── setup checks: any problem shows as a one-line error on the run's summary page ──
+function fail(msg) { console.log(`::error title=Scorecery setup::${msg}`); console.error(msg); process.exit(1); }
+process.on("unhandledRejection", (e) => fail(`Stopped: ${e && e.message || e}`));
+process.on("uncaughtException", (e) => fail(`Stopped: ${e && e.message || e}`));
+const clean = (v) => String(v || "").replace(/\s+/g, "");      // stray spaces / line breaks from pasting
+const VPUB = clean(process.env.VAPID_PUBLIC_KEY), VPRIV = clean(process.env.VAPID_PRIVATE_KEY);
+const RAW = String(process.env.FIREBASE_SERVICE_ACCOUNT || "").trim();
+if (!RAW) fail("The FIREBASE_SERVICE_ACCOUNT secret is missing or empty. Add it under Settings → Secrets and variables → Actions.");
+if (!VPUB) fail("The VAPID_PUBLIC_KEY secret is missing or empty.");
+if (!VPRIV) fail("The VAPID_PRIVATE_KEY secret is missing or empty.");
+let sa;
+try { sa = JSON.parse(RAW); }
+catch (e) { fail(`FIREBASE_SERVICE_ACCOUNT isn't a complete Firebase key file (${e.message}). Paste the whole .json file, from the first { to the last }.`); }
+if (!sa.private_key || !sa.client_email) fail("FIREBASE_SERVICE_ACCOUNT is missing private_key or client_email — it should be the .json from Firebase → Project settings → Service accounts → Generate new private key.");
+if (sa.project_id && !/rwc-picks/.test(sa.project_id)) fail(`FIREBASE_SERVICE_ACCOUNT is for project "${sa.project_id}", not rwc-picks.`);
+if (Buffer.from(VPUB, "base64url").length !== 65) fail("VAPID_PUBLIC_KEY doesn't look right (should be the long code, 87 characters). Re-paste it from notification-keys.txt.");
+if (Buffer.from(VPRIV, "base64url").length !== 32) fail("VAPID_PRIVATE_KEY doesn't look right (should be the short code, 43 characters). Re-paste it from notification-keys.txt.");
+try { admin.initializeApp({ credential: admin.credential.cert(sa), databaseURL: DB_URL }); }
+catch (e) { fail(`Firebase rejected the key: ${e.message}`); }
 const db = admin.database();
-webpush.setVapidDetails(process.env.VAPID_SUBJECT || "mailto:admin@scorecery.net", process.env.VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY);
+try { webpush.setVapidDetails(process.env.VAPID_SUBJECT || "mailto:admin@scorecery.net", VPUB, VPRIV); }
+catch (e) { fail(`Notification keys rejected: ${e.message}`); }
+try { await keys("globalSettings"); }
+catch (e) { fail(`Couldn't read Firebase with this key: ${e.message}. Make sure the key is for rwc-picks and wasn't deleted.`); }
 
 // ── helpers ────────────────────────────────────────────────────────────────
 const val = async (p) => (await db.ref(p).once("value")).val();
