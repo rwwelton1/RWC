@@ -1206,7 +1206,8 @@ body.pks-open{overflow:hidden}
 .tk{margin:-12px -14px 10px;background:#111;color:#fff;overflow:hidden;white-space:nowrap;border-bottom:2px solid #000;font-size:12px;font-weight:800;line-height:30px;height:30px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 14px,#000 calc(100% - 14px),transparent);mask-image:linear-gradient(90deg,transparent,#000 14px,#000 calc(100% - 14px),transparent)}
 .tk:empty{display:none}
 .tk-run{display:inline-flex;animation:tkMove linear infinite}
-.tk.hold .tk-run,.tk:hover .tk-run{animation-play-state:paused}
+.tk.hold .tk-run{animation-play-state:paused}
+.tk-i.pre span{color:#ddd}.tk-i.pre i{color:#e8c840}
 @keyframes tkMove{to{transform:translateX(-50%)}}
 .tk-i{display:inline-flex;align-items:center;gap:5px;padding:0 14px;border-right:1px solid #333}
 .tk-l{font-size:10px;font-weight:900;color:#e8c840;letter-spacing:.06em;margin-right:2px}
@@ -2041,9 +2042,7 @@ function todayFeed(groups){
           if(lt>Date.now()&&lt-Date.now()<72*3600e3) items.push({p:lt-Date.now()<6*3600e3?0:1, act:true, urgent:lt-Date.now()<6*3600e3, tag:"Locks in "+_tfIn(lt), t:x(pool.shortName||pool.name), s:pool.icon+" "+nm, u:u, go:"Make picks"});
         }
       }
-      if(st==="locked"){
-        items.push({p:2, tag:"Live", tone:"live", t:rank?"#"+rank+" of "+n:"In progress", s:pool.icon+" "+nm, u:u});
-      }
+
       if(st==="complete"&&rank){
         items.push({p:3, tag:"Final", tone:"final", t:"Finished #"+rank+" of "+n, s:pool.icon+" "+nm, u:u});
       }
@@ -3104,34 +3103,104 @@ function tkLoad(){
       if(seen[ev.id]) return; seen[ev.id]=1;
       var c=(ev.competitions||[])[0]||{}, st=(c.status&&c.status.type)||{}, state=st.state;
       var t=new Date(ev.date).getTime()||0;
-      if(state==="pre") return;
+      if(state==="pre"&&(t<now-3*3600e3||t>now+30*3600e3)) return;
       if(state==="post"&&now-t>30*3600e3) return;
       var cs=c.competitors||[], a=cs.filter(function(q){ return q.homeAway==="away"; })[0]||{}, h=cs.filter(function(q){ return q.homeAway==="home"; })[0]||{};
       var ab=function(q){ var tm=q.team||{}; return tm.abbreviation||tm.shortDisplayName||"?"; };
-      items.push({lg:r.L.k, live:state==="in", t:t, a:ab(a), as:a.score, h:ab(h), hs:h.score, aw:a.winner, hw:h.winner, st:st.shortDetail||""});
+      items.push({lg:r.L.k, live:state==="in", pre:state==="pre", t:t, a:ab(a), as:a.score, h:ab(h), hs:h.score, aw:a.winner, hw:h.winner, st:st.shortDetail||""});
     }); });
-    items.sort(function(p,q){ return (q.live-p.live) || (q.t-p.t); });
+    // Live first, then today's finals (newest first), then what's coming up (soonest first).
+    var rank=function(it){ return it.live?0:it.pre?2:1; };
+    items.sort(function(p,q){ return rank(p)-rank(q) || (rank(p)===2 ? p.t-q.t : q.t-p.t); });
     items=items.slice(0,24);
     var html="";
     if(items.length){
       var one=items.map(function(it){
+        if(it.pre){
+          var d=new Date(it.t), tod=new Date(), tm=d.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"}).replace(":00","");
+          var day=d.toDateString()===tod.toDateString()?"":(d.toDateString()===new Date(Date.now()+864e5).toDateString()?"Tmrw ":d.toLocaleDateString(undefined,{weekday:"short"})+" ");
+          return '<span class="tk-i pre"><b class="tk-l">'+it.lg+'</b><span>'+x(it.a)+'</span><span class="tk-d">@</span><span>'+x(it.h)+'</span><i>'+day+tm+'</i></span>';
+        }
         var stt=it.live?'<i class="tk-live">'+x(it.st)+'</i>':'<i>F</i>';
         return '<span class="tk-i"><b class="tk-l">'+it.lg+'</b>'+'<span class="'+(it.aw?'w':'')+'">'+x(it.a)+' '+x(it.as||"0")+'</span><span class="tk-d">&ndash;</span><span class="'+(it.hw?'w':'')+'">'+x(it.h)+' '+x(it.hs||"0")+'</span>'+stt+'</span>';
       }).join('');
-      html='<div class="tk-run" style="animation-duration:'+Math.max(18,items.length*4)+'s">'+one+one+'</div>';
+      html='<div class="tk-run" data-dur="'+Math.max(20,items.length*4)+'">'+one+one+'</div>';
     }
     SC._tkHtml=html; try{ localStorage.setItem("sc_ticker",html); }catch(e){}
     tkPaint();
   });
 }
+// The strip is rebuilt whenever Home redraws; set each new copy to the same point
+// in its loop so it keeps gliding instead of jumping back to the start.
+var TK_T0=Date.now();
+function tkSync(el){
+  var run=el&&el.querySelector(".tk-run"); if(!run) return;
+  var dur=Number(run.getAttribute("data-dur"))||30;
+  run.style.animationDuration=dur+"s";
+  run.style.animationDelay=(-(((Date.now()-TK_T0)/1000)%dur))+"s";
+}
 function tkPaint(){
   var el=document.getElementById("sc-ticker"); if(!el) return;
-  if(el.innerHTML!==(SC._tkHtml||"")) el.innerHTML=SC._tkHtml||"";
+  if(el.getAttribute("data-h")!==String((SC._tkHtml||"").length)||!el.querySelector(".tk-run")){ el.innerHTML=SC._tkHtml||""; el.setAttribute("data-h",String((SC._tkHtml||"").length)); }
+  tkSync(el);
   el.style.display=SC._tkHtml?"":"none";
 }
 setInterval(function(){ if(SC.screen==="profile"&&document.visibilityState==="visible") tkLoad(); },60000);
 document.addEventListener("touchstart",function(e){ var t=e.target.closest&&e.target.closest(".tk"); if(t) t.classList.add("hold"); },{passive:true});
-document.addEventListener("touchend",function(){ document.querySelectorAll(".tk.hold").forEach(function(t){ t.classList.remove("hold"); }); },{passive:true});
+["touchend","touchcancel"].forEach(function(ev){ document.addEventListener(ev,function(){ document.querySelectorAll(".tk.hold").forEach(function(t){ t.classList.remove("hold"); }); },{passive:true}); });
+
+// ── Background standings refresh ──────────────────────────────────────────────
+// Pool standings are computed by the pool page itself. If a pool you're in has
+// games live or just finished and its standings are over 30 minutes old, the hub
+// opens that pool invisibly for a few seconds so it can post results and update
+// the standings for everyone. Any member's open hub can do this.
+var BG_POOLS={bowl:"bowlpool", cfb:"cfbpool", nfl:"nflpool", epl:"eplpool"};
+var _bgQ=[], _bgBusy=false;
+function bgRefreshMaybe(groups){
+  try{
+    if(!DB||!SC.currentUser||document.visibilityState!=="visible") return;
+    var c=navigator.connection; if(c&&(c.saveData||/2g/.test(c.effectiveType||""))) return;
+    var me=ME(), now=Date.now();
+    (groups||[]).forEach(function(g){
+      if(!g||(g.players||[]).indexOf(me)<0) return;
+      groupPools(g).forEach(function(pool){
+        var key=BG_POOLS[pool.id]; if(!key||!poolFileReady(pool.id)||poolArchived(g,pool.id)) return;
+        var st=displayStatusFor(g,pool); if(st==="complete"||st==="coming-soon") return;
+        var meta=((g.data||{})[pool.id]||{}).seasonMeta||{};
+        if(now-(Number(meta.updatedAt)||0)<30*60e3) return;
+        var n=_tfNode(g,key), busy=false;
+        Object.keys((n&&n.games)||{}).forEach(function(wk){ var gs=n.games[wk]||{}; Object.keys(gs).forEach(function(id){ var ts=Number((gs[id]||{}).kickoffTs)||0; if(ts&&ts<=now&&now-ts<7*3600e3) busy=true; }); });
+        if(!busy) return;
+        var tk="sc_bgref_"+g.id+"_"+pool.id; try{ if(now-(+localStorage.getItem(tk)||0)<20*60e3) return; }catch(_){ return; }
+        if(_bgQ.some(function(q){ return q.tk===tk; })) return;
+        _bgQ.push({tk:tk, gid:g.id, url:pool.url+"?group="+encodeURIComponent(g.id)+"&user="+encodeURIComponent(me)+"&bg=1"});
+      });
+    });
+    _bgNext();
+  }catch(e){ console.warn("bg refresh", e); }
+}
+function _bgNext(){
+  if(_bgBusy||!_bgQ.length) return;
+  var job=_bgQ.shift(); _bgBusy=true;
+  try{ localStorage.setItem(job.tk, String(Date.now())); }catch(_){}
+  var f=document.createElement("iframe");
+  f.src=job.url; f.setAttribute("aria-hidden","true"); f.tabIndex=-1;
+  f.style.cssText="position:fixed;left:-9999px;top:0;width:390px;height:700px;opacity:0;pointer-events:none;border:0";
+  var finished=false;
+  function fin(){
+    if(finished) return; finished=true; window.removeEventListener("message",onMsg);
+    setTimeout(function(){ f.remove(); },500);
+    if(_grpCache[job.gid]) delete _grpCache[job.gid];
+    var pg=document.getElementById("profile-groups"); if(pg) pg.__sig=null;
+    if(SC.screen==="profile"&&!document.getElementById("pks-root")) draw();
+    _bgBusy=false; setTimeout(_bgNext,3000);
+  }
+  function onMsg(e){ if(e.source===f.contentWindow&&e.data&&e.data.sc==="bg-done") fin(); }
+  window.addEventListener("message",onMsg);
+  setTimeout(fin,45000);
+  document.body.appendChild(f);
+}
+setInterval(function(){ if(SC.screen==="profile"&&_allGroupsCache) bgRefreshMaybe(_allGroupsCache); },5*60e3);
 function apRefreshTabs(){
   var root=document.getElementById("root"), old=root&&root.querySelector(".app-tabbar"); if(!old) return;
   var tmp=document.createElement("div"); tmp.innerHTML=appTabBar(); if(tmp.firstChild) old.replaceWith(tmp.firstChild);
@@ -3166,7 +3235,7 @@ function apAfterPaint(){
   var _tb=root.querySelector(".app-tabbar"); if(_tb) document.documentElement.style.setProperty("--tabbar-h",_tb.offsetHeight+"px");
   if(!AP._psq){ AP._psq=1; setTimeout(psPreload,800); }
   if(s==="profile") setTimeout(welcomeMaybe,900);
-  if(s==="profile") setTimeout(tkLoad,400);
+  if(s==="profile"){ tkSync(document.getElementById("sc-ticker")); setTimeout(tkLoad,400); }
 }
 document.addEventListener("click",function(e){
   var t=e.target&&e.target.closest?e.target.closest(".app-tab[data-ap]"):null; if(!t) return;
@@ -3296,6 +3365,7 @@ function topbar(showBack) {
 
 function render(h) {
   document.getElementById("root").innerHTML = h;
+  try{ var _tke=document.getElementById("sc-ticker"); if(_tke) tkSync(_tke); }catch(_){}
   setTimeout(apAfterPaint,0);
   var bb = document.getElementById("btn-back");
   if(bb) bb.addEventListener("click", function(){
@@ -4125,19 +4195,8 @@ function renderProfile() {
         var currentRankMapS = {};
         standings.forEach(function(p,i){ currentRankMapS[p.name]=p.rank||(i+1); });
         saveRankSnapshot(snapshotKeyS, currentRankMapS);
-        (function(){
-          var _mi=standings.findIndex(function(p){ return p.uid===ME(); }), _ld=standings[0];
-          var _open=!!(SC._gcOpen&&SC._gcOpen[g.id]), _sum;
-          var _nm=function(p){ return x(_shortFirst(nameOf(p.uid)||p.name||"")); };
-          if(_mi<0) _sum='<b>'+_nm(_ld)+'</b> leads &middot; '+_ld.pts+' pts';
-          else {
-            var _me=standings[_mi], _r=_me.rank||(_mi+1);
-            if(_r===1){ var _nx=standings.filter(function(p){ return p.pts<_me.pts; })[0]; _sum=_me.tied?'Tied for 1st':'<b>Leading</b>'+(_nx?' by '+Math.round((_me.pts-_nx.pts)*10)/10:''); }
-            else _sum='<b>#'+_r+'</b> &middot; '+Math.round((_ld.pts-_me.pts)*10)/10+' back';
-          }
-          gh += '<button class="gc-sum" data-gc-toggle="'+x(g.id)+'" aria-expanded="'+_open+'"><span>'+_sum+'</span><i>'+(_open?'&#9650;':'&#9660;')+'</i></button>';
-          gh += '<div class="gc-stlist'+(_open?' open':'')+'">';
-        })();
+        gh += '<div style="padding:6px 10px 2px;font-size:11px;font-weight:900;color:var(--muted);text-transform:uppercase;letter-spacing:.06em">Standings</div>';
+        gh += '<div class="gc-stlist open">';
         // Vertical compact list — top 4 + user always shown
         var _isGolf = pools.some(function(pool){ return pool.sport==="Golf"; });
         var _golfPoolId = _isGolf ? (pools.find(function(pool){ return pool.sport==="Golf"; })||{}).id : null;
@@ -4518,6 +4577,7 @@ function renderProfile() {
       var se = document.getElementById("pstat-entered");
       var sw = document.getElementById("pstat-wins");
       renderGroupCards(groups, container);
+      setTimeout(function(){ bgRefreshMaybe(groups); },4000);
     }).catch(function(e){
       console.warn("My Groups load failed", e && e.message);
       var _c = document.getElementById("profile-groups");
