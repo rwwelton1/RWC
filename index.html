@@ -24,7 +24,7 @@ html.sc-dark{color-scheme:dark;
   --gold-bg:#2f2a12;--gold-dark:#f0cf4a;--green-bg:#163019;--blue-bg:#17243b;--red-bg:#3b1b1b;--purple-bg:#2a1e3b;
   --team-bar:#1e2127;--team-tab:#2f2a12;--team-tab-ink:#f1ede4;--sc-lt:#262a31}
 html.sc-dark,html.sc-dark body{background:#14161a}
-html.sc-dark .page-bar,html.sc-dark .app-tabbar{background:rgba(26,28,33,.92)!important}
+html.sc-dark .page-bar,html.sc-dark .app-tabbar{background:#1f2228!important}
 html.sc-dark .topbar{background:#1e2127!important}
 html.sc-dark input,html.sc-dark select,html.sc-dark textarea{background:#24272e;color:#f1ede4;border-color:#4a4f58}
 html.sc-dark img{filter:drop-shadow(0 0 1.5px rgba(255,255,255,.55))}
@@ -1141,7 +1141,7 @@ body.ps-open{overflow:hidden}
 @media (max-width:760px){
   .app-tabbar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:60;justify-content:space-around;
     border-top:2px solid var(--border);padding:5px 4px max(5px, calc(env(safe-area-inset-bottom,0px) - 14px));
-    background:rgba(255,255,255,.92);-webkit-backdrop-filter:saturate(1.6) blur(14px);backdrop-filter:saturate(1.6) blur(14px);box-shadow:0 -6px 18px rgba(0,0,0,.07)}
+    background:var(--card,#fff);box-shadow:0 -6px 18px rgba(0,0,0,.07)}
   .app-tab.long span{font-size:9.3px;letter-spacing:-.02em}
   .app-tab span{white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
   .app-tab{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:2px;border:0;background:none;padding:0 2px 2px;font-family:'Nunito',sans-serif;
@@ -2019,6 +2019,14 @@ function _leanPool(base,tok,me){
     return go(base);
   });
 }
+var _grpCache={};
+function _fetchGroupLeanCached(gid){
+  var c=_grpCache[gid];
+  if(c&&Date.now()-c.t<45000) return c.p;
+  var p=_fetchGroupLean(gid).then(function(g){ return g; }, function(e){ delete _grpCache[gid]; throw e; });
+  _grpCache[gid]={t:Date.now(),p:p};
+  return p;
+}
 function _fetchGroupLean(gid){
   var full=function(){ return DB.ref("groups/"+gid).once("value").then(function(sn){ return sn.val(); }); };
   var me=ME();
@@ -2038,6 +2046,31 @@ function _fetchGroupLean(gid){
       return Promise.all(jobs).then(function(){ if(!g.id) g.id=gid; g._lean=true; return g; });
     });
   }).catch(function(e){ console.warn("lean read fell back", gid, e&&e.message); return full(); });
+}
+
+// ── Group directory for the browse/search tables ─────────────────────────────
+// The tables only show each group's name, members and pools, so read just those
+// three fields per group instead of every group's entire data (all picks, all
+// seasons). Cached for the session; falls back to the full read if needed.
+var _dirCache=null, _dirCacheT=0, _dirPending=null;
+function loadGroupDirectory(cb){
+  if(_dirCache) cb(_dirCache);
+  if(_dirCache&&Date.now()-_dirCacheT<120000) return;
+  if(_groupsCache&&!_dirCache){ cb(_groupsCache); }
+  if(_dirPending){ _dirPending.push(cb); return; }
+  _dirPending=[cb];
+  var done=function(list){ var q=_dirPending||[]; _dirPending=null; if(list){ _dirCache=list; _dirCacheT=Date.now(); } (q.length?q:[cb]).forEach(function(f){ try{ f(list||_dirCache||[]); }catch(e){} }); };
+  var full=function(){ loadAllGroups(function(gs){ done(gs); }); };
+  try{
+    if(!DB||!window.fetch||!AUTH||!AUTH.currentUser){ full(); return; }
+    AUTH.currentUser.getIdToken().then(function(tok){ return _shallow("groups",tok); }).then(function(ids){
+      ids=Object.keys(ids||{});
+      return Promise.all(ids.map(function(id){
+        return Promise.all([_val("groups/"+id+"/name"),_val("groups/"+id+"/players"),_val("groups/"+id+"/pools")])
+          .then(function(v){ return {id:id,name:v[0]||"",players:v[1]||[],pools:v[2]||[]}; }).catch(function(){ return null; });
+      }));
+    }).then(function(list){ done(list.filter(function(g){ return g&&g.name; })); }).catch(full);
+  }catch(e){ full(); }
 }
 // ── RANK MOVEMENT HELPERS ─────────────────────────────────────────────────────
 function saveRankSnapshot(key, rankMap) {
@@ -2855,7 +2888,13 @@ function apAfterPaint(){
 }
 document.addEventListener("click",function(e){
   var t=e.target&&e.target.closest?e.target.closest(".app-tab[data-ap]"):null; if(!t) return;
-  AP.scroll[SC.screen]=window.pageYOffset; apGo(t.getAttribute("data-ap"));
+  var id=t.getAttribute("data-ap");
+  AP.scroll[SC.screen]=window.pageYOffset;
+  if(id!=="me"||SC.screen!=="trophy"){
+    document.querySelectorAll(".app-tab").forEach(function(b){ b.classList.toggle("on",b===t); });
+  }
+  if(AP._goT) cancelAnimationFrame(AP._goT);
+  AP._goT=requestAnimationFrame(function(){ AP._goT=null; setTimeout(function(){ apGo(id); },0); });
 },false);
 // Keep the profile's scroll spot when leaving it by any route.
 window.addEventListener("scroll",function(){ if(SC&&SC.screen==="profile") AP.scroll.profile=window.pageYOffset; },{passive:true});
@@ -3549,7 +3588,7 @@ function renderProfile() {
   if(si) {
     var _allLoaded = false;
     function doAllGroupSearch(q) {
-      loadAllGroups(function(groups){ renderGroupsTableTo("profile-all-groups-tbody", groups, q); });
+      loadGroupDirectory(function(groups){ renderGroupsTableTo("profile-all-groups-tbody", groups, q); });
     }
     si.addEventListener("focus", function(){
       var fr=document.getElementById("find-results"); if(fr) fr.classList.add("open");
@@ -3557,11 +3596,16 @@ function renderProfile() {
     });
     si.addEventListener("input", function(){ _allLoaded=true; doAllGroupSearch(this.value.trim()); });
   }
-  // Populate the Find-a-Group table immediately on load (don't wait for the user to tap
-  // the search box). Without this the table stays on "Loading groups…" indefinitely.
-  loadAllGroups(function(groups){ renderGroupsTableTo("profile-all-groups-tbody", groups, ""); });
+  // Fill the Find-a-Group table only where it's visible (wider screens), and not
+  // during startup — on phones the Join tab covers this.
+  if(window.innerWidth>760) setTimeout(function(){ if(SC.screen==="profile") loadGroupDirectory(function(groups){ renderGroupsTableTo("profile-all-groups-tbody", groups, ""); }); },2500);
 
   function renderGroupCards(groups, container) {
+    try{
+      var _sig=JSON.stringify(groups).length+"|"+JSON.stringify(SC.globalStatuses||{}).length+"|"+Object.keys(USER_DIR).length+"|"+Math.floor(Date.now()/30000);
+      if(container.__sig===_sig && container.querySelector(".gcard-grid")) return;
+      container.__sig=_sig;
+    }catch(_e){}
     if(!groups.length) {
       container.innerHTML = '<div class="home-empty"><div class="home-empty-icon">🏆</div><div class="home-empty-txt">You\'re not in any groups yet.</div><div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button class="btn btn-gold" id="btn-empty-create" style="padding:10px 20px;font-size:12px">+ Create a Group</button><button class="btn btn-primary" id="btn-join-empty" style="padding:10px 20px;font-size:12px">Find a Group</button></div><div style="font-size:11px;color:var(--muted);margin-top:12px;font-weight:700">Create your own group or search for one below ↓</div></div>';
       var ec = document.getElementById("btn-empty-create");
@@ -4103,7 +4147,7 @@ function renderProfile() {
       if(_cachedContainer) renderGroupCards(_allGroupsCache, _cachedContainer);
     }
     var groupPromises = myGroupIds.map(function(gid){
-      return _fetchGroupLean(gid)
+      return _fetchGroupLeanCached(gid)
         .catch(function(e){ console.warn("group read failed", gid, e && e.message); return null; });
     });
     var resultsPromise = DB.ref("globalSettings/results").once("value").then(function(sn){ return sn.val() || {}; });
@@ -5376,7 +5420,7 @@ function renderTrophyCase() {
 
   var _uGroupIds = _myGroups;   // already deduped and derived above
   var groupPromises = _uGroupIds.map(function(gid){
-    return DB.ref("groups/"+gid).once("value").then(function(sn){ return sn.val(); });
+    return _fetchGroupLeanCached(gid).catch(function(){ return null; });
   });
 
   var ukey = ME();   // the current user's records live under their uid, not a name-key
@@ -5942,10 +5986,10 @@ function renderUnauthLanding() {
   document.getElementById("btn-landing-login").addEventListener("click", function(){ showAuthModal("login"); });
 
   // Groups table
-  loadAllGroups(function(groups){ renderGroupsTableTo("landing-groups-tbody", groups, "", true); });
+  loadGroupDirectory(function(groups){ renderGroupsTableTo("landing-groups-tbody", groups, "", true); });
   var si = document.getElementById("landing-group-search");
   if(si) si.addEventListener("input", function(){
-    loadAllGroups(function(groups){ renderGroupsTableTo("landing-groups-tbody", groups, this.value.trim(), true); }.bind(this));
+    loadGroupDirectory(function(groups){ renderGroupsTableTo("landing-groups-tbody", groups, this.value.trim(), true); }.bind(this));
   });
 }
 
@@ -5974,12 +6018,12 @@ function renderJoin() {
   h += '</div>';
   render(h);
   var si = document.getElementById("join-search");
-  loadAllGroups(function(groups){ renderGroupsTableTo("join-groups-tbody", groups, ""); });
+  loadGroupDirectory(function(groups){ renderGroupsTableTo("join-groups-tbody", groups, ""); });
   if(si) {
     si.focus();
     si.addEventListener("input", function(){
       var q = this.value;
-      loadAllGroups(function(groups){ renderGroupsTableTo("join-groups-tbody", groups, q); });
+      loadGroupDirectory(function(groups){ renderGroupsTableTo("join-groups-tbody", groups, q); });
     });
   }
 }
@@ -6587,7 +6631,8 @@ function renderHub() {
   // Use whichever group cache is populated — the Find-a-Group list and the My-Groups
   // cards read the same "groups" node, so if one loaded, reuse it rather than waiting
   // on a second fetch that may be denied/slow (which caused a permanent "Loading…").
-  var _hubGroups = (_groupsCache && _groupsCache.length) ? _groupsCache
+  var _hubGroups = (_dirCache && _dirCache.length) ? _dirCache
+                   : (_groupsCache && _groupsCache.length) ? _groupsCache
                    : (_allGroupsCache && _allGroupsCache.length) ? _allGroupsCache
                    : _groupsCache; // may be [] (loaded, empty) or null (not yet loaded)
   if(_hubGroups){
@@ -6634,7 +6679,7 @@ function renderHub() {
   render(h);
 
   // Trigger groups load if cache is empty
-  if(!_groupsCache){ loadAllGroups(function(){ draw(); }); }
+  if(!_groupsCache && !_dirCache){ loadGroupDirectory(function(){ if(_dirCache||_groupsCache) draw(); }); }
 
   // ── Pull-to-refresh ────────────────────────────────────────────────────────
   (function(){
@@ -9197,7 +9242,7 @@ function subscribeGlobalStatuses() {
 function _refreshLandingGroups(){
   if(!document.getElementById("landing-groups-tbody")) return;
   var q=(document.getElementById("landing-group-search")||{}).value||"";
-  loadAllGroups(function(groups){ renderGroupsTableTo("landing-groups-tbody", groups, q.trim(), true); });
+  loadGroupDirectory(function(groups){ renderGroupsTableTo("landing-groups-tbody", groups, q.trim(), true); });
 }
 
 // Archive completed pool results before cycling back to Soon
@@ -9308,8 +9353,8 @@ function autoSnapStatuses() {
 // ── BOOT ──────────────────────────────────────────────────────────────────────
 (function(){
   if(DB) subscribeGlobalStatuses();
-  // Pre-warm groups cache and globalResults at boot
-  if(DB) loadAllGroups(function(){});
+  // (No longer pre-loads every group in the database at startup — that was the
+  // single biggest download on open. Screens that need the full list load it.)
   if(DB) DB.ref("globalSettings/results").on("value", function(sn){
     SC.globalResults = sn.val()||{};
     if(SC.screen==="hub") draw();
