@@ -5,6 +5,7 @@
 <meta charset="UTF-8"/>
 <script src="scorecery.js"></script>
 
+<link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="512x512" href="/poolplay-icon.png">
 <link rel="icon" type="image/png" href="/poolplay-icon.png">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover"/>
@@ -3801,6 +3802,7 @@ function renderProfile() {
   h += '</div>';
 
   // My Groups section — cards with standings
+  h += '<div id="install-cta"></div>';
   h += '<div id="today-feed"></div>';
   h += '<div class="mg-head"><div class="section-label" style="margin:0">My Groups<span id="gc-count" class="gc-count"></span></div><div class="mg-hint">Swipe for more &#8250;</div></div>';
   h += '<div id="profile-groups">';
@@ -5705,6 +5707,7 @@ function renderTrophyCase() {
   (function(){ var cur=(window.scTheme&&scTheme())||"auto";
     h += '<div class="me-theme" role="radiogroup" aria-label="Appearance">'+[["auto","&#9681; Auto"],["light","&#9728;&#65039; Light"],["dark","&#127769; Dark"]].map(function(o){
       return '<button class="'+(cur===o[0]?'on':'')+'" data-theme-set="'+o[0]+'">'+o[1]+'</button>'; }).join('')+'</div>'; })();
+  h += '<div id="me-notify"></div>';
   h += '<div class="trophy-stats-row" style="grid-template-columns:repeat(3,1fr)">';
   h += '<div class="trophy-stat"><div class="trophy-stat-val gold" id="tc-wins">—</div><div class="trophy-stat-label">Wins</div></div>';
   h += '<div class="trophy-stat"><div class="trophy-stat-val" id="tc-podiums">—</div><div class="trophy-stat-label">Podiums</div></div>';
@@ -10295,5 +10298,199 @@ function eiSwap(root){
     <button id="guest-prompt-close" style="width:100%;padding:13px;border-radius:11px;font-size:14px;font-weight:600;background:none;border:1px solid #1e2a3a;color:#475569;font-family:inherit;cursor:pointer">Maybe Later</button>
   </div>
 </div>
+<style id="sc-install-css">
+.ic-card{display:flex;align-items:center;gap:10px;background:var(--card,#fff);border:2px solid var(--border);border-radius:14px;box-shadow:4px 4px 0 var(--border);padding:10px 12px;margin:6px 0 12px}
+.ic-ico{font-size:26px;line-height:1}
+.ic-txt{flex:1;min-width:0}.ic-txt b{display:block;font-size:14px;font-weight:900}.ic-txt span{font-size:12px;font-weight:700;color:var(--muted)}
+.ic-go{background:var(--gold,#f5c518);color:#1a1a1a;border:2px solid var(--border);border-radius:10px;box-shadow:2px 2px 0 var(--border);font:900 13px 'Nunito',sans-serif;padding:7px 12px;cursor:pointer}
+.ic-x{background:none;border:0;color:var(--muted);font-size:18px;padding:2px 4px;cursor:pointer}
+#ic-sheet{position:fixed;inset:0;z-index:1000;display:flex;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.35);opacity:0;transition:opacity .2s}
+#ic-sheet.on{opacity:1}
+#ic-sheet .ic-panel{width:100%;max-width:480px;background:var(--card,#fff);border:2px solid var(--border);border-bottom:0;border-radius:18px 18px 0 0;padding:16px 16px calc(18px + env(safe-area-inset-bottom));transform:translateY(30px);transition:transform .25s cubic-bezier(.2,.8,.2,1)}
+#ic-sheet.on .ic-panel{transform:none}
+.ic-h{font-size:17px;font-weight:900;margin-bottom:2px}.ic-sub{font-size:12.5px;font-weight:700;color:var(--muted);margin-bottom:12px}
+.ic-step{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid var(--border2)}
+.ic-n{flex:0 0 26px;height:26px;border-radius:50%;background:var(--gold,#f5c518);border:2px solid var(--border);font-weight:900;font-size:13px;display:flex;align-items:center;justify-content:center;color:#1a1a1a}
+.ic-step div{font-size:14px;font-weight:600;line-height:1.35}.ic-step b{font-weight:900}.ic-step svg{vertical-align:-4px}
+.ic-done{width:100%;margin-top:12px}
+</style>
+<script id="sc-install">
+/* "Get the app": instructions for adding Scorecery to the Home Screen.
+   Hidden for good once the person opens it as an app (remembered on their account,
+   so Safari stops asking too), and for 3 weeks after "Not now". */
+(function(){
+  var deferred=null;
+  window.addEventListener("beforeinstallprompt",function(e){ e.preventDefault(); deferred=e; sync(true); });
+  window.addEventListener("appinstalled",function(){ mark(); sync(true); });
+  function standalone(){ return (window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true; }
+  function ua(){ return navigator.userAgent||""; }
+  function isIOS(){ return /iPhone|iPad|iPod/.test(ua())||(/Macintosh/.test(ua())&&navigator.maxTouchPoints>1); }
+  function isAndroid(){ return /Android/.test(ua()); }
+  function uid(){ try{ return ME(); }catch(e){ return null; } }
+  var acct=null;   // true once this account has opened the app from a Home Screen
+  function mark(){
+    try{ localStorage.setItem("sc_app_installed","1"); }catch(e){}
+    var u=uid(); if(u&&typeof DB!=="undefined"&&DB) DB.ref("users/"+u+"/appInstalledAt").set(Date.now()).catch(function(){});
+  }
+  function hidden(){
+    if(standalone()) return true;
+    try{ if(localStorage.getItem("sc_app_installed")) return true; if(Date.now()-(+localStorage.getItem("sc_app_snooze")||0)<21*86400e3) return true; }catch(e){}
+    return acct===true;
+  }
+  function checkAcct(){
+    var u=uid(); if(!u||acct!==null||typeof DB==="undefined"||!DB) return;
+    acct=false;
+    DB.ref("users/"+u+"/appInstalledAt").once("value").then(function(sn){ acct=!!sn.val(); if(acct){ try{ localStorage.setItem("sc_app_installed","1"); }catch(e){} sync(true); } }).catch(function(){});
+  }
+  function card(){
+    return '<div class="ic-card"><div class="ic-ico">&#128242;</div><div class="ic-txt"><b>Get the Scorecery app</b><span>Add it to your Home Screen &mdash; full screen, one tap away.</span></div>'+
+           '<button class="ic-go" id="ic-go">Install</button><button class="ic-x" id="ic-x" aria-label="Not now">&times;</button></div>';
+  }
+  var SHARE='<svg width="18" height="20" viewBox="0 0 18 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14V2M5 6l4-4 4 4"/><path d="M5 9H3a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V10a1 1 0 0 0-1-1h-2"/></svg>';
+  function steps(){
+    if(isIOS()){
+      var chrome=/CriOS|FxiOS|EdgiOS/.test(ua());
+      return {sub:chrome?"Works from Safari or Chrome on iPhone and iPad.":"Takes about 10 seconds.", list:[
+        chrome?"Tap the <b>Share</b> button "+SHARE+" in the address bar.":"Tap the <b>Share</b> button "+SHARE+" at the bottom of Safari (top right on iPad). If you don’t see it, tap <b>•••</b> first.",
+        "Scroll down and tap <b>Add to Home Screen</b>.",
+        "Leave <b>Open as Web App</b> on, then tap <b>Add</b>.",
+        "Open <b>Scorecery</b> from your Home Screen. That’s it — this reminder goes away."]};
+    }
+    if(isAndroid()) return {sub:"Takes about 10 seconds.", list:[
+        "Tap the <b>⋮</b> menu at the top right of Chrome.",
+        "Tap <b>Install app</b> (or <b>Add to Home screen</b>).",
+        "Tap <b>Install</b> to confirm.",
+        "Open <b>Scorecery</b> from your Home Screen."]};
+    return {sub:"On a computer it opens in its own window.", list:[
+        "In Chrome or Edge, click the <b>install</b> icon at the right end of the address bar.",
+        "Click <b>Install</b>.",
+        "On iPhone or Android, open scorecery.net on your phone for its steps."]};
+  }
+  window.scInstallSheet=function(){ sheet(); };
+  function sheet(){
+    var st=steps(), h='<div class="ic-panel"><div class="ic-h">Add Scorecery to your Home Screen</div><div class="ic-sub">'+st.sub+'</div>';
+    st.list.forEach(function(t,i){ h+='<div class="ic-step"><span class="ic-n">'+(i+1)+'</span><div>'+t+'</div></div>'; });
+    h+='<button class="ic-go ic-done" id="ic-done">Got it</button></div>';
+    var el=document.createElement("div"); el.id="ic-sheet"; el.innerHTML=h; document.body.appendChild(el);
+    requestAnimationFrame(function(){ el.classList.add("on"); });
+    function close(){ el.classList.remove("on"); setTimeout(function(){ el.remove(); },220); }
+    el.addEventListener("click",function(e){ if(e.target===el||e.target.id==="ic-done") close(); });
+  }
+  document.addEventListener("click",function(e){
+    var t=e.target&&e.target.closest?e.target.closest("#ic-go,#ic-x"):null; if(!t) return;
+    if(t.id==="ic-x"){ try{ localStorage.setItem("sc_app_snooze",String(Date.now())); }catch(_){} sync(true); return; }
+    if(deferred){ var d=deferred; deferred=null; d.prompt(); (d.userChoice||Promise.resolve({})).then(function(r){ if(r&&r.outcome==="accepted") mark(); sync(true); }); return; }
+    sheet();
+  });
+  function sync(force){
+    var box=document.getElementById("install-cta"); if(!box) return;
+    if(standalone()){ if(!sync._marked){ sync._marked=true; mark(); } box.innerHTML=""; return; }
+    checkAcct();
+    var want=hidden()?"":card();
+    if(force||box.__v!==want){ box.__v=want; box.innerHTML=want; }
+  }
+  window.scInstallSync=sync;
+  setInterval(function(){ sync(false); },1000);
+})();
+</script>
+<style id="sc-push-css">
+#me-notify{margin-top:12px;text-align:left}
+.nt-card{background:var(--card,#fff);border:2px solid var(--border);border-radius:12px;box-shadow:3px 3px 0 var(--border);padding:11px 12px}
+.nt-top{display:flex;align-items:center;gap:8px}.nt-top b{flex:1;font-size:14px;font-weight:900}
+.nt-sub{font-size:12px;font-weight:700;color:var(--muted);line-height:1.4;margin-top:4px}
+.nt-btn{background:var(--gold,#f5c518);color:#1a1a1a;border:2px solid var(--border);border-radius:10px;box-shadow:2px 2px 0 var(--border);font:900 12.5px 'Nunito',sans-serif;padding:6px 12px;cursor:pointer}
+.nt-btn.ghost{background:var(--card,#fff);color:var(--muted);box-shadow:none}
+.nt-prefs{display:flex;flex-direction:column;gap:6px;margin-top:9px}
+.nt-pref{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:800;cursor:pointer;border:0;background:none;padding:0;font-family:inherit;color:var(--text);text-align:left}
+.nt-pref i{flex:0 0 36px;height:21px;border-radius:999px;border:2px solid var(--border);background:var(--border2,#ddd);position:relative;transition:background .15s}
+.nt-pref i:after{content:"";position:absolute;top:1px;left:1px;width:15px;height:15px;border-radius:50%;background:#fff;border:1.5px solid var(--border);transition:transform .15s}
+.nt-pref.on i{background:var(--green,#22c55e)}.nt-pref.on i:after{transform:translateX(15px)}
+</style>
+<script id="sc-push">
+/* Notifications: the Me-tab switch. Saves this phone's push address to the player's
+   account (users/<uid>/push) and their choices (users/<uid>/notify). The GitHub Action
+   sender reads both. iPhone only allows this from the Home Screen app, after a tap. */
+(function(){
+  var VAPID="BOks9x5wlUx-YqORpnc50RAKgz-VNcZejXv42CB3W5UcPUKoXA99lW0Cq1iyv7L97GyqJLtOHl6A4TZ80AKDnQ0";
+  var PREFS=[["lock","&#9200; Picks closing &amp; game-day reminders"],["slate","&#127944; New games &amp; slates"],["results","&#9989; Results, recaps &amp; your rank"],["standings","&#127942; Pool winners &amp; podiums"],["pools","&#127381; Pools opening &amp; locking"]];
+  var S={sub:null, checked:false, prefs:null, busy:false, err:""};
+  function uid(){ try{ return ME(); }catch(e){ return null; } }
+  function standalone(){ return (window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true; }
+  function isIOS(){ var u=navigator.userAgent||""; return /iPhone|iPad|iPod/.test(u)||(/Macintosh/.test(u)&&navigator.maxTouchPoints>1); }
+  function supported(){ return "serviceWorker" in navigator && "PushManager" in window && "Notification" in window; }
+  function key8(b){ var s=atob(b.replace(/-/g,"+").replace(/_/g,"/")), a=new Uint8Array(s.length); for(var i=0;i<s.length;i++) a[i]=s.charCodeAt(i); return a; }
+  function subId(ep){ var h=0; for(var i=0;i<ep.length;i++){ h=((h<<5)-h+ep.charCodeAt(i))|0; } return "s"+(h>>>0).toString(36)+ep.length.toString(36); }
+  function state(){
+    if(isIOS()&&!standalone()) return "install";
+    if(!supported()) return "unsupported";
+    if(Notification.permission==="denied") return "denied";
+    if(Notification.permission==="granted"&&S.sub) return "on";
+    return "off";
+  }
+  function save(sub){
+    var u=uid(); if(!u||!DB||!sub) return Promise.resolve();
+    var j=sub.toJSON?sub.toJSON():sub;
+    return DB.ref("users/"+u+"/push/"+subId(j.endpoint)).set({endpoint:j.endpoint, keys:j.keys||{}, ua:(navigator.userAgent||"").slice(0,140), at:Date.now()});
+  }
+  function check(){
+    if(S.checked||!supported()) return; S.checked=true;
+    navigator.serviceWorker.getRegistration().then(function(reg){ return reg&&reg.pushManager.getSubscription(); }).then(function(sub){
+      S.sub=sub||null; if(sub&&Notification.permission==="granted") save(sub).catch(function(){}); paint(true);
+    }).catch(function(){});
+    var u=uid(); if(u&&DB) DB.ref("users/"+u+"/notify").once("value").then(function(sn){ S.prefs=sn.val()||{}; paint(true); }).catch(function(){});
+  }
+  function enable(){
+    if(S.busy) return; S.busy=true; S.err=""; paint(true);
+    // The permission request must come straight from the tap (iPhone rule).
+    Notification.requestPermission().then(function(p){
+      if(p!=="granted") throw new Error(p==="denied"?"denied":"dismissed");
+      return navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(function(){ return navigator.serviceWorker.ready; });
+    }).then(function(reg){
+      return reg.pushManager.getSubscription().then(function(s){ return s||reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:key8(VAPID)}); });
+    }).then(function(sub){ S.sub=sub; return save(sub); }).then(function(){
+      S.busy=false; try{ toast("&#128276; Notifications on","ok"); }catch(_){} paint(true);
+    }).catch(function(e){ S.busy=false; S.err=(e&&e.message)==="dismissed"?"":"Couldn’t turn on notifications"+((e&&e.message)==="denied"?"":" — try again"); paint(true); });
+  }
+  function disable(){
+    var sub=S.sub, u=uid(); S.sub=null; paint(true);
+    if(sub){ var j=sub.toJSON(); if(u&&DB) DB.ref("users/"+u+"/push/"+subId(j.endpoint)).remove().catch(function(){}); sub.unsubscribe().catch(function(){}); }
+  }
+  function card(){
+    var st=state(), h='<div class="nt-card"><div class="nt-top"><span style="font-size:18px">&#128276;</span><b>Notifications</b>';
+    if(st==="on") h+='<button class="nt-btn ghost" data-nt="off">Turn off</button></div>';
+    else if(st==="off") h+='<button class="nt-btn" data-nt="on"'+(S.busy?' disabled':'')+'>'+(S.busy?'Turning on…':'Turn on')+'</button></div>';
+    else if(st==="install") h+='<button class="nt-btn" data-nt="install">How to install</button></div>';
+    else h+='</div>';
+    if(st==="on"){
+      var p=S.prefs||{};
+      h+='<div class="nt-prefs">'+PREFS.map(function(o){ var on=p[o[0]]!==false; return '<button class="nt-pref'+(on?' on':'')+'" data-nt-pref="'+o[0]+'"><i></i>'+o[1]+'</button>'; }).join('')+'</div>';
+    } else if(st==="off") h+='<div class="nt-sub">Heads-ups before picks lock, when new games load, your weekly results and rank, and when pools open or crown a winner. You choose which.</div>';
+    else if(st==="install") h+='<div class="nt-sub">On iPhone, notifications work from the Scorecery app. Add it to your Home Screen, open it from there, then turn them on here.</div>';
+    else if(st==="denied") h+='<div class="nt-sub">Notifications are blocked for Scorecery. Turn them on in your phone’s <b>Settings → Notifications → Scorecery</b>, then come back.</div>';
+    else h+='<div class="nt-sub">This browser can’t receive notifications.</div>';
+    if(S.err) h+='<div class="nt-sub" style="color:var(--red2,#b91c1c)">'+S.err+'</div>';
+    return h+'</div>';
+  }
+  function paint(force){
+    var box=document.getElementById("me-notify"); if(!box) return;
+    check();
+    var v=card(); if(force||box.__v!==v){ box.__v=v; box.innerHTML=v; }
+  }
+  document.addEventListener("click",function(e){
+    var t=e.target&&e.target.closest?e.target.closest("[data-nt],[data-nt-pref]"):null; if(!t) return;
+    var a=t.getAttribute("data-nt");
+    if(a==="on") return enable();
+    if(a==="off") return disable();
+    if(a==="install"){ if(window.scInstallSheet) scInstallSheet(); return; }
+    var k=t.getAttribute("data-nt-pref"); if(!k) return;
+    if(!S.prefs) S.prefs={};
+    var on=S.prefs[k]===false; S.prefs[k]=on?true:false;
+    var u=uid(); if(u&&DB) DB.ref("users/"+u+"/notify/"+k).set(on?null:false).catch(function(){});
+    paint(true);
+  });
+  window.scPushPaint=paint;
+  setInterval(function(){ paint(false); },1000);
+})();
+</script>
 </body>
 </html>
