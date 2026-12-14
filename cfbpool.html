@@ -3257,7 +3257,7 @@ function loadData(){
     // Global CFB season calendar (master-set): drives current week + season status.
     // These only affect the seasonMeta line, not scores → meta-only fast path.
     DB.ref("globalSettings/poolDates/cfb/weeks").on("value",function(sn){
-      CFB_CALENDAR=sn.val()||{}; scheduleDraw(); publishSeasonToHub(true);
+      CFB_CALENDAR=(window.SC_ESPN_CAL&&Object.keys(SC_ESPN_CAL).length)?SC_ESPN_CAL:(sn.val()||{}); scheduleDraw(); publishSeasonToHub(true);
     });
     DB.ref("globalSettings/poolDates/cfb/seasonStatus").on("value",function(sn){
       CFB_SEASON_STATUS=sn.val()||""; publishSeasonToHub(true);
@@ -3410,8 +3410,34 @@ function fixConfChampWeekMeta(){
   });
 }
 
+// Week list for a season from ESPN's calendar: regular-season weeks up to the
+// conference-championship week (the first-Saturday-of-December week); a lone
+// Army–Navy week after it is left out, as before. Falls back to the fixed list.
+function cfbDefsFromEspn(year){
+  return fetch("https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?year="+year+"&seasontype=2&week=1&limit=1")
+    .then(function(r){ return r.json(); }).then(function(j){
+      var b=scEspnCalBuild(j), nums=Object.keys(b.cal).map(Number).sort(function(a,c){ return a-c; });
+      if(b.year&&+b.year!==+year) return null;
+      if(nums.length<12) return null;
+      var last=nums.length;
+      // The title-game week is the one holding the first Saturday of December.
+      for(var i=0;i<nums.length;i++){
+        var e=b.cal[nums[i]], s0=new Date(e.start), e0=new Date(e.end), d=new Date(Date.UTC(year,11,1));
+        while(d.getUTCDay()!==6) d.setUTCDate(d.getUTCDate()+1);
+        if(d>=s0&&d<=e0){ last=i+1; break; }
+      }
+      return nums.slice(0,last).map(function(n,i){ return {label:i===last-1?"Conf Championships":"Week "+n, espnWeek:n, seasontype:2}; });
+    }).catch(function(){ return null; });
+}
 function setupSeason(year){
   if(!DB||!year) return;
+  if(!setupSeason._espn){
+    cfbDefsFromEspn(year).then(function(defs){
+      if(defs&&defs.length){ SEASON_WEEK_DEFS.length=0; defs.forEach(function(d){ SEASON_WEEK_DEFS.push(d); }); }
+      setupSeason._espn=true; try{ setupSeason(year); } finally { setupSeason._espn=false; }
+    });
+    return;
+  }
   askConfirm("Set up all "+SEASON_WEEK_DEFS.length+" weeks for "+year+"?\n\nExisting week structure will be replaced.","Set up weeks",true,function(){ _setupSeasonGo(year); });
 }
 function _setupSeasonGo(year){
@@ -10519,6 +10545,45 @@ function eiSwap(root){
     try{ toast("&#10024; "+list.length+" games suggested — review, then Add"); draw(); }catch(_){}
   };
   document.addEventListener("click",function(e){ if(e.target.closest&&e.target.closest("#b-imp-suggest")) scSuggestCfb(); });
+})();
+</script>
+<script id="sc-espn-cal">
+/* Week dates come straight from ESPN's own league calendar (cached 12h), so nobody
+   has to type week windows in the master admin. The hand-made calendar in
+   globalSettings is only used if ESPN can't be reached or is on a different season. */
+(function(){
+  var LG="cfb", CALVAR="CFB_CALENDAR", KEY="sc_espncal_"+LG;
+  window.SC_ESPN_CAL=null;
+  function poolYear(){ try{ var ids=ST.weekIds||[], m=ids.length&&(ST._weekMeta||{})[ids[0]]; return m&&m.espnYear?+m.espnYear:null; }catch(e){ return null; } }
+  function build(j){
+    var lg=((j&&j.leagues)||[])[0]||{}, out={}, yr=lg.season&&+lg.season.year;
+    (lg.calendar||[]).forEach(function(sec){
+      var v=String(sec&&sec.value);
+      if(v==="2") (sec.entries||[]).forEach(function(e){ out[+e.value]={start:e.startDate, end:e.endDate, label:e.label, st:2, wk:+e.value}; });
+      if(v==="3"&&LG==="nfl") (sec.entries||[]).forEach(function(e,i){ out[19+i]={start:e.startDate, end:e.endDate, label:e.label, st:3, wk:+e.value}; });
+    });
+    return {year:yr, cal:out};
+  }
+  function apply(c){
+    if(!c||!c.cal||!Object.keys(c.cal).length) return;
+    var py=poolYear(); if(py&&c.year&&py!==c.year) return;          // pool is on another season
+    // CFB: keep only weeks the pool actually has (drops an Army–Navy week after the title games).
+    var mx=0; try{ (ST.weekIds||[]).forEach(function(w){ var m=(ST._weekMeta||{})[w]||{}; if(+m.espnWeek>mx) mx=+m.espnWeek; }); }catch(e){}
+    if(mx){ var f={}; Object.keys(c.cal).forEach(function(k){ if(+k<=mx) f[k]=c.cal[k]; }); c={year:c.year, cal:f}; }
+    window.SC_ESPN_CAL=c.cal; window.SC_ESPN_YEAR=c.year;
+    try{ window[CALVAR]=c.cal; }catch(e){}
+    try{ eval(CALVAR+"=window.SC_ESPN_CAL"); }catch(e){}
+    try{ scheduleDraw(); }catch(e){}
+    try{ publishSeasonToHub(true); }catch(e){}
+  }
+  function go(){
+    try{ var c=JSON.parse(localStorage.getItem(KEY)||"null"); if(c&&Date.now()-c.t<12*3600e3){ apply(c); return; } }catch(e){}
+    fetch("https://site.api.espn.com/apis/site/v2/sports/football/"+(LG==="nfl"?"nfl":"college-football")+"/scoreboard?limit=1")
+      .then(function(r){ return r.json(); }).then(function(j){ var c=build(j); c.t=Date.now(); try{ localStorage.setItem(KEY,JSON.stringify(c)); }catch(e){} apply(c); })
+      .catch(function(){});
+  }
+  window.scEspnCalBuild=build;
+  var iv=setInterval(function(){ if(typeof ST!=="undefined"&&ST._weekInit){ clearInterval(iv); go(); } },500);
 })();
 </script>
 <script id="sc-bg">

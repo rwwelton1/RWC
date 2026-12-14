@@ -1798,6 +1798,7 @@ function _calWeekToId(weekNo){
   for(var i=0;i<ST.weekIds.length;i++){
     var wid=ST.weekIds[i];
     var m=(ST._weekMeta&&ST._weekMeta[wid])||{};
+    if(m.calNo!=null){ if(String(m.calNo)===String(weekNo)) return wid; continue; }   // playoff weeks
     if(m.espnWeek!=null && String(m.espnWeek)===String(weekNo)) return wid;
   }
   // 2. Fall back to a number parsed out of the label ("Week 7" → 7).
@@ -2139,7 +2140,7 @@ function loadData(){
     // Global CFB season calendar (master-set): drives current week + season status.
     // These only affect the seasonMeta line, not scores → meta-only fast path.
     DB.ref("globalSettings/poolDates/nfl/weeks").on("value",function(sn){
-      NFL_CALENDAR=sn.val()||{}; scheduleDraw(); publishSeasonToHub(true);
+      NFL_CALENDAR=(window.SC_ESPN_CAL&&Object.keys(SC_ESPN_CAL).length)?SC_ESPN_CAL:(sn.val()||{}); scheduleDraw(); publishSeasonToHub(true);
     });
     DB.ref("globalSettings/poolDates/nfl/seasonStatus").on("value",function(sn){
       NFL_SEASON_STATUS=sn.val()||""; publishSeasonToHub(true);
@@ -7199,7 +7200,7 @@ fetchRankings();
 
   window.scAutoCard=function(){
     var nx=null; try{ nx=nextWeek(); }catch(e){}
-    var rule=KIND==="nfl"?"Next week’s games load every Tuesday at 6am ET. Spreads keep updating until 2 days before each game, then freeze. Weeks close themselves once every result is in."
+    var rule=KIND==="nfl"?"Next week’s games load every Tuesday at 6am ET, playoffs included (Wild Card → Super Bowl). Spreads keep updating until 2 days before each game, then freeze. Weeks close themselves once every result is in."
                          :"The next matchweek loads as soon as the current one ends, and an empty current matchweek loads when the pool opens. Matchweeks close themselves once every result is in.";
     rule+=" A new season sets itself up when ESPN posts Week 1 (the old one is backed up first).";
     var h='<div class="sc-auto-card" style="background:var(--card,#fff);border:2px solid var(--border);border-radius:12px;box-shadow:4px 4px 0 var(--border);margin:8px 10px;padding:10px 12px">';
@@ -7268,6 +7269,8 @@ fetchRankings();
         var now=Date.now(), all=parseEspnSchedule(data)||[];
         var games=all.filter(function(g){ return g.kickoffTs&&g.kickoffTs>now; });
         if(!games.length || (!src.wide && games.length<all.length/2)) return;   // wrong window: leave it for an admin
+        // Playoff matchups not set yet (ESPN shows TBD): try again later.
+        if(games.some(function(g){ return !g.awayId||!g.homeId||/^TBD$/i.test(g.away)||/^TBD$/i.test(g.home); })) return;
         games.sort(function(a,b){ return a.kickoffTs-b.kickoffTs; });
         games=games.slice(0,GAME_IDS.length);
         var up={}; up["games/"+nx.w]=toSlots(games);
@@ -7375,10 +7378,35 @@ fetchRankings();
     }).catch(function(e){ console.warn("rollover",e); AS.running=false; });
   }
 
+  // Playoffs: add Wild Card → Super Bowl from ESPN's calendar once the regular season is set up.
+  function ensurePlayoffs(){
+    var cal=window.SC_ESPN_CAL; if(!cal||AS.poDone) return;
+    var ids=ST.weekIds||[], wm=ST._weekMeta||{};
+    if(!ids.length) return;
+    if(ids.some(function(w){ return (wm[w]||{}).seasontype===3||(wm[w]||{}).calNo; })){ AS.poDone=true; return; }
+    var yr=(wm[ids[0]]||{}).espnYear||window.SC_ESPN_YEAR;
+    var po=Object.keys(cal).map(Number).filter(function(n){ return n>=19&&cal[n].st===3; }).sort(function(a,b){ return a-b; });
+    if(!po.length) return;
+    var up={}, all=ids.slice();
+    po.forEach(function(n){
+      var e=cal[n], id="w_"+String(e.label).toLowerCase().replace(/\s+/g,"_").replace(/[^a-z0-9_]/g,"");
+      if(all.indexOf(id)>=0) return;
+      all.push(id);
+      up["meta/weekLabels/"+id]=e.label;
+      up["meta/weekMeta/"+id]={espnWeek:e.wk, espnYear:yr, seasontype:3, calNo:n};
+    });
+    if(all.length===ids.length){ AS.poDone=true; return; }
+    up["meta/weekIds"]=all;
+    AS.poDone=true;
+    DB.ref(BASE).update(up).catch(function(){ AS.poDone=false; });
+  }
+  window.scEnsurePlayoffs=ensurePlayoffs;
+
   function run(){
     try{
       if(AS.running||!DB||!BASE||!AS.loaded||!AS.on) return;
       if(typeof ST==="undefined"||!ST._weekInit) return;
+      ensurePlayoffs();
       closeWeeks();
       var t=rolloverDue(); if(t){ rollover(t); return; }
       if(Date.now()-AS.lastTry>=10*60e3){
@@ -7391,6 +7419,42 @@ fetchRankings();
   window.scAutoRun=run;
   setInterval(function(){ subscribe(); run(); }, /[?&]bg=1/.test(location.search)?1000:60e3);
   var boot=setInterval(function(){ subscribe(); if(AS.loaded&&typeof ST!=="undefined"&&ST._weekInit){ clearInterval(boot); setTimeout(run,2500); } },700);
+})();
+</script>
+<script id="sc-espn-cal">
+/* Week dates come straight from ESPN's own league calendar (cached 12h), so nobody
+   has to type week windows in the master admin. The hand-made calendar in
+   globalSettings is only used if ESPN can't be reached or is on a different season. */
+(function(){
+  var LG="nfl", CALVAR="NFL_CALENDAR", KEY="sc_espncal_"+LG;
+  window.SC_ESPN_CAL=null;
+  function poolYear(){ try{ var ids=ST.weekIds||[], m=ids.length&&(ST._weekMeta||{})[ids[0]]; return m&&m.espnYear?+m.espnYear:null; }catch(e){ return null; } }
+  function build(j){
+    var lg=((j&&j.leagues)||[])[0]||{}, out={}, yr=lg.season&&+lg.season.year;
+    (lg.calendar||[]).forEach(function(sec){
+      var v=String(sec&&sec.value);
+      if(v==="2") (sec.entries||[]).forEach(function(e){ out[+e.value]={start:e.startDate, end:e.endDate, label:e.label, st:2, wk:+e.value}; });
+      if(v==="3"&&LG==="nfl") (sec.entries||[]).forEach(function(e,i){ out[19+i]={start:e.startDate, end:e.endDate, label:e.label, st:3, wk:+e.value}; });
+    });
+    return {year:yr, cal:out};
+  }
+  function apply(c){
+    if(!c||!c.cal||!Object.keys(c.cal).length) return;
+    var py=poolYear(); if(py&&c.year&&py!==c.year) return;          // pool is on another season
+    window.SC_ESPN_CAL=c.cal; window.SC_ESPN_YEAR=c.year;
+    try{ window[CALVAR]=c.cal; }catch(e){}
+    try{ eval(CALVAR+"=window.SC_ESPN_CAL"); }catch(e){}
+    try{ scheduleDraw(); }catch(e){}
+    try{ publishSeasonToHub(true); }catch(e){}
+  }
+  function go(){
+    try{ var c=JSON.parse(localStorage.getItem(KEY)||"null"); if(c&&Date.now()-c.t<12*3600e3){ apply(c); return; } }catch(e){}
+    fetch("https://site.api.espn.com/apis/site/v2/sports/football/"+(LG==="nfl"?"nfl":"college-football")+"/scoreboard?limit=1")
+      .then(function(r){ return r.json(); }).then(function(j){ var c=build(j); c.t=Date.now(); try{ localStorage.setItem(KEY,JSON.stringify(c)); }catch(e){} apply(c); })
+      .catch(function(){});
+  }
+  window.scEspnCalBuild=build;
+  var iv=setInterval(function(){ if(typeof ST!=="undefined"&&ST._weekInit){ clearInterval(iv); go(); } },500);
 })();
 </script>
 <script id="sc-bg">
