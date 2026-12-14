@@ -5411,6 +5411,7 @@ function renderAdmin(){
     h+='<div style="margin:0 10px 8px;font-size:11px;font-weight:700;color:var(--muted);line-height:1.4">'+hint+'</div>';
   })();
 
+  try{ h+=scAutoCard(); }catch(e){}
   // Single unified card
   h+='<div style="background:var(--card,#fff);border:2px solid var(--border);border-radius:12px;box-shadow:4px 4px 0 var(--border);margin:8px 10px;overflow:hidden">';
 
@@ -7110,6 +7111,268 @@ function fetchTiebreakerResult(weekId){
 // equivalent, so this is a no-op that keeps the callers happy.
 function fetchRankings(){ }
 fetchRankings();
+</script>
+<script id="sc-autosetup">
+/* Auto-setup (runs on any member's visit, or the hub's background refresh):
+   - loads the next week's games from ESPN
+       NFL: the Tuesday 6am ET after the previous week's last game
+       EPL: 3 hours after the previous matchweek's last fixture
+   - NFL: keeps spreads current until 48 hours before each game, then freezes them
+   - closes out a week once every result is in
+   - starts the new season (backs up the old one first) when ESPN posts Week 1
+   A claim in Firebase stops two phones doing the same job. Admins can switch it off. */
+(function(){
+  var KIND="nfl";
+  var AS={on:true, last:null, subbed:false, running:false, lastTry:0, closed:null};
+  var SPREAD_FREEZE=48*3600e3;
+
+  function hasGames(w){ var g=(ST.games||{})[w]||{}; return GAME_IDS.some(function(id){ var x=g[id]; return x&&x.away&&x.home; }); }
+  function fmt(ts){ try{ return new Date(ts).toLocaleString("en-US",{weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}); }catch(e){ return ""; } }
+  function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
+  function ymd(ts){ var d=new Date(ts); return d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2)+"-"+("0"+d.getDate()).slice(-2); }
+  // Close out a week once every result is in. Each week is closed once only, so an
+  // admin who reopens a week keeps it open.
+  function closeWeeks(){
+    if(!AS.closedLoaded) return;
+    var now=Date.now(), did=false;
+    (ST.weekIds||[]).forEach(function(w){
+      if(ST.locked&&ST.locked[w]) return;
+      if(AS.closed&&AS.closed[w]) return;
+      var act=activeGames(w); if(!act.length) return;
+      var res=(ST.results||{})[w]||{};
+      if(!act.every(function(g){ return !!res[g]; })) return;
+      var lk=getLastKickoff(w); if(!lk||now<lk+4*3600e3) return;
+      if(!AS.closed) AS.closed={}; AS.closed[w]=now;
+      DB.ref(BASE+"/autoSetup/closed/"+w).set(now);
+      DB.ref(BASE+"/locked/"+w).set(true);
+      did=true;
+    });
+    if(did) setTimeout(function(){ try{ publishSeasonToHub(false); }catch(_){} }, 1500);
+  }
+
+  function etTueSix(ts){
+    var t=Math.ceil(ts/3600e3)*3600e3, f=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",hour:"numeric",hour12:false});
+    for(var i=0;i<24*9;i++,t+=3600e3){
+      var p={}; f.formatToParts(new Date(t)).forEach(function(q){ p[q.type]=q.value; });
+      if(p.weekday==="Tue" && (+p.hour%24)===6) return t;
+    }
+    return ts+36*3600e3;
+  }
+  function dueAt(lastKick){ return KIND==="nfl" ? etTueSix(lastKick) : lastKick+3*3600e3; }
+  function nextWeek(){
+    var ids=ST.weekIds||[];
+    for(var i=1;i<ids.length;i++){
+      if(hasGames(ids[i])) continue;
+      if(!hasGames(ids[i-1])) return null;
+      var lk=getLastKickoff(ids[i-1]); if(!lk) return null;
+      return {w:ids[i], prev:ids[i-1], label:(ST.weekLabels||{})[ids[i]]||ids[i], due:dueAt(lk), prevLast:lk};
+    }
+    return null;
+  }
+  window.scAutoNext=nextWeek;
+
+  function subscribe(){
+    if(AS.subbed||!DB||!BASE) return; AS.subbed=true;
+    DB.ref(BASE+"/settings/autoSetup").on("value",function(s){ AS.on=s.val()!==false; AS.loaded=true; try{ if(ST.page==="admin") draw(); }catch(e){} });
+    DB.ref(BASE+"/autoSetup/last").on("value",function(s){ AS.last=s.val(); try{ if(ST.page==="admin") draw(); }catch(e){} });
+    DB.ref(BASE+"/autoSetup/closed").on("value",function(s){ AS.closed=s.val()||{}; AS.closedLoaded=true; });
+  }
+
+  window.scAutoCard=function(){
+    var nx=null; try{ nx=nextWeek(); }catch(e){}
+    var rule=KIND==="nfl"?"Next week’s games load every Tuesday at 6am ET. Spreads keep updating until 2 days before each game, then freeze. Weeks close themselves once every result is in."
+                         :"Each matchweek’s fixtures load 3 hours after the previous one ends. Matchweeks close themselves once every result is in.";
+    rule+=" A new season sets itself up when ESPN posts Week 1 (the old one is backed up first).";
+    var h='<div class="sc-auto-card" style="background:var(--card,#fff);border:2px solid var(--border);border-radius:12px;box-shadow:4px 4px 0 var(--border);margin:8px 10px;padding:10px 12px">';
+    h+='<div style="display:flex;align-items:center;gap:8px"><div style="flex:1;font-weight:900;font-size:14px">&#9881;&#65039; Auto-setup</div>';
+    h+='<button class="btn '+(AS.on?'btn-gold':'')+'" id="b-auto-setup" style="font-size:12px;padding:5px 14px;min-width:64px">'+(AS.on?'On':'Off')+'</button></div>';
+    h+='<div style="font-size:12px;font-weight:700;color:var(--muted);line-height:1.4;margin-top:4px">'+rule+'</div>';
+    var lines=[];
+    if(AS.on&&nx) lines.push('Next: <b>'+esc(nx.label)+'</b> · '+(nx.due<=Date.now()?'loading on the next visit':esc(fmt(nx.due))));
+    if(AS.last&&AS.last.at) lines.push('Last: '+esc(AS.last.label||AS.last.week)+' · '+esc(fmt(AS.last.at))+(AS.last.n?' · '+AS.last.n+' games':''));
+    if(lines.length) h+='<div style="font-size:12px;font-weight:700;margin-top:6px;line-height:1.5">'+lines.join('<br>')+'</div>';
+    h+='</div>';
+    return h;
+  };
+  document.addEventListener("click",function(e){
+    var b=e.target.closest&&e.target.closest("#b-auto-setup"); if(!b||!DB) return;
+    AS.on=!AS.on; DB.ref(BASE+"/settings/autoSetup").set(AS.on?null:false);
+    try{ toast(AS.on?"✓ Auto-setup on":"Auto-setup off"); draw(); }catch(_){}
+    if(AS.on){ AS.lastTry=0; setTimeout(run,500); }
+  });
+
+  function nflUrl(year,week,st){ return "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?year="+year+"&week="+week+"&seasontype="+(st||2)+"&limit=300"; }
+  function eplUrl(s,e){ return "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates="+_espnDate(s)+"-"+_espnDate(e)+"&limit=100"; }
+  // Returns {url, wide} — wide means "take the earliest 10 fixtures from a broad window".
+  function weekSource(nx){
+    var w=nx.w, m=(ST._weekMeta||{})[w]||{};
+    if(KIND==="nfl"){
+      var wk=m.espnWeek||guessWeekNumber((ST.weekLabels||{})[w]||w); if(!wk) return null;
+      return {url:nflUrl(m.espnYear||new Date().getFullYear(), wk, m.seasontype)};
+    }
+    if(m.startDate&&m.endDate) return {url:eplUrl(m.startDate,m.endDate)};
+    var mw=m.mw||guessWeekNumber((ST.weekLabels||{})[w]||w);
+    if(mw && String(m.espnYear||"2026")==="2026"){
+      var win=autoWindowFor(mw,null);
+      if(win){ try{ setWeekDate(w,"startDate",win.start); setWeekDate(w,"endDate",win.end); }catch(_){} return {url:eplUrl(win.start,win.end)}; }
+    }
+    // No calendar for this season: the next matchweek is the first 10 fixtures after the last one.
+    var a=nx.prevLast+86400e3*0.5, b=nx.prevLast+86400e3*14;
+    return {url:eplUrl(ymd(a),ymd(b)), wide:true};
+  }
+  function toSlots(games){
+    var obj={};
+    games.forEach(function(g,i){
+      var o={away:g.away, home:g.home, awayId:g.awayId||"", homeId:g.homeId||"", awayAbbrev:g.awayAbbrev||"", homeAbbrev:g.homeAbbrev||"",
+             kickoff:g.kickoff||"", kickoffTs:g.kickoffTs||"", awayLogo:g.awayLogo||"", homeLogo:g.homeLogo||"", tv:g.tv||""};
+      if(KIND==="nfl"){ o.favSide=g.favSide||"home"; o.spread=g.spread||0; }
+      obj[GAME_IDS[i]]=o;
+    });
+    return obj;
+  }
+  function getJSON(url){ return fetch(url).then(function(r){ return r.json(); }); }
+  function claimDo(key, job){
+    var me=(typeof MY_UID!=="undefined"&&MY_UID)||"?";
+    DB.ref(BASE+"/autoSetup/claim/"+key).transaction(function(c){ if(c&&c.at&&Date.now()-c.at<10*60e3) return; return {at:Date.now(), by:me}; }, function(err,ok){
+      if(err||!ok){ AS.running=false; return; }
+      Promise.resolve().then(function(){ return job(me); }).then(function(){ AS.running=false; }, function(e){ console.warn("auto-setup",e); AS.running=false; });
+    });
+  }
+
+  // ── next week's games ──
+  function importNext(nx){
+    var src=weekSource(nx); if(!src) return false;
+    AS.running=true;
+    claimDo(nx.w, function(me){
+      return getJSON(src.url).then(function(data){
+        if(hasGames(nx.w)) return;
+        var now=Date.now(), all=parseEspnSchedule(data)||[];
+        var games=all.filter(function(g){ return g.kickoffTs&&g.kickoffTs>now; });
+        if(!games.length || (!src.wide && games.length<all.length/2)) return;   // wrong window: leave it for an admin
+        games.sort(function(a,b){ return a.kickoffTs-b.kickoffTs; });
+        games=games.slice(0,GAME_IDS.length);
+        var up={}; up["games/"+nx.w]=toSlots(games);
+        up["autoSetup/last"]={week:nx.w, label:nx.label, at:now, n:games.length, by:me};
+        if(KIND==="epl"&&src.wide){
+          up["meta/weekMeta/"+nx.w+"/startDate"]=ymd(games[0].kickoffTs);
+          up["meta/weekMeta/"+nx.w+"/endDate"]=ymd(games[games.length-1].kickoffTs+86400e3);
+        }
+        return DB.ref(BASE).update(up).then(function(){
+          if(KIND==="epl") DB.ref("globalSettings/poolDates/epl/lockDate").set(ymd(games[0].kickoffTs)).catch(function(){});
+          setTimeout(function(){ try{ publishSeasonToHub(false); }catch(_){} }, 1500);
+          if(!window.SC_BG){ try{ toast("&#10003; "+nx.label+" games are in"); }catch(_){} }
+        });
+      });
+    });
+    return true;
+  }
+
+  // ── NFL spreads: refresh until 48h before each kickoff ──
+  function spreadWeek(){
+    if(KIND!=="nfl") return null;
+    var now=Date.now(), ids=ST.weekIds||[];
+    for(var i=0;i<ids.length;i++){
+      var w=ids[i]; if(!hasGames(w)||(ST.locked&&ST.locked[w])||(ST.spreadsLocked&&ST.spreadsLocked[w])) continue;
+      var g=ST.games[w]||{};
+      var open=GAME_IDS.some(function(id){ var x=g[id]; var ts=x&&+x.kickoffTs; return ts&&ts-now>SPREAD_FREEZE&&ts-now<10*86400e3; });
+      if(open) return w;
+    }
+    return null;
+  }
+  window.scSpreadWeek=spreadWeek;
+  function refreshSpreads(w){
+    var key="sc_spr_"+BASE+"_"+w;
+    try{ if(Date.now()-(+localStorage.getItem(key)||0)<2*3600e3) return false; localStorage.setItem(key,String(Date.now())); }catch(_){ return false; }
+    var m=(ST._weekMeta||{})[w]||{}, wk=m.espnWeek||guessWeekNumber((ST.weekLabels||{})[w]||w); if(!wk) return false;
+    AS.running=true;
+    getJSON(nflUrl(m.espnYear||new Date().getFullYear(), wk, m.seasontype)).then(function(data){
+      var now=Date.now(), fresh=parseEspnSchedule(data)||[], up={}, n=0, g=ST.games[w]||{};
+      GAME_IDS.forEach(function(id){
+        var x=g[id]; if(!x||!x.away) return;
+        var ts=+x.kickoffTs; if(!ts||ts-now<=SPREAD_FREEZE) return;           // frozen
+        var f=fresh.find(function(e){ return (x.awayId&&e.awayId===String(x.awayId)&&e.homeId===String(x.homeId)) || (e.away===x.away&&e.home===x.home); });
+        if(!f||!f.spread) return;                                             // no line posted
+        if(Number(f.spread)!==Number(x.spread)||f.favSide!==x.favSide){
+          up[w+"/"+id+"/spread"]=f.spread; up[w+"/"+id+"/favSide"]=f.favSide; n++;
+        }
+        if(f.kickoffTs&&f.kickoffTs!==ts){ up[w+"/"+id+"/kickoffTs"]=f.kickoffTs; up[w+"/"+id+"/kickoff"]=f.kickoff; }   // flexed game
+      });
+      AS.running=false;
+      if(Object.keys(up).length) return DB.ref(BASE+"/games").update(up);
+    }).catch(function(e){ console.warn("spreads",e); AS.running=false; });
+    return true;
+  }
+
+  // ── new season ──
+  function targetSeason(){ var d=new Date(Date.now()), y=d.getFullYear(), m=d.getMonth(); return KIND==="nfl"?(m>=2?y:y-1):(m>=6?y:y-1); }
+  function curSeason(){ var ids=ST.weekIds||[], m=ids.length&&(ST._weekMeta||{})[ids[0]]; return m&&m.espnYear?+m.espnYear:null; }
+  function seasonEdges(){
+    var mx=0, up=false, now=Date.now();
+    (ST.weekIds||[]).forEach(function(w){ var g=ST.games[w]||{}; GAME_IDS.forEach(function(id){ var ts=+((g[id]||{}).kickoffTs)||0; if(ts>now) up=true; if(ts>mx) mx=ts; }); });
+    return {last:mx, upcoming:up};
+  }
+  function rolloverDue(){
+    var t=targetSeason(), c=curSeason();
+    if(c&&c>=t) return null;
+    var e=seasonEdges(); if(e.upcoming) return null;
+    if(e.last&&Date.now()-e.last<60*86400e3) return null;      // never touch a season that's still going
+    try{ if(Date.now()-(+localStorage.getItem("sc_roll_"+BASE+"_"+t)||0)<12*3600e3) return null; }catch(_){ return null; }
+    return t;
+  }
+  window.scRolloverDue=rolloverDue;
+  function rollover(t){
+    try{ localStorage.setItem("sc_roll_"+BASE+"_"+t,String(Date.now())); }catch(_){}
+    var url=KIND==="nfl"?nflUrl(t,1,2):eplUrl(t+"-08-01",t+"-09-15");
+    AS.running=true;
+    getJSON(url).then(function(data){
+      var now=Date.now(), games=(parseEspnSchedule(data)||[]).filter(function(g){ return g.kickoffTs&&g.kickoffTs>now; });
+      games.sort(function(a,b){ return a.kickoffTs-b.kickoffTs; });
+      if(games.length<10||games[0].kickoffTs-now>21*86400e3){ AS.running=false; return; }   // schedule not out, or too early
+      games=games.slice(0,GAME_IDS.length);
+      claimDo("season_"+t, function(me){
+        var keys=["meta","games","picks","results","locked","spreadsLocked"];
+        return Promise.all(keys.map(function(k){ return DB.ref(BASE+"/"+k).once("value").then(function(s){ return s.val(); }); })).then(function(v){
+          var up={}, old=curSeason()||(t-1);
+          var hasOld=v.some(function(x){ return x; });
+          if(hasOld){ var bk={savedAt:now}; keys.forEach(function(k,i){ if(v[i]) bk[k]=v[i]; }); up["history/"+old]=bk; }
+          var ids=[], labels={}, wm={};
+          SEASON_WEEK_DEFS.forEach(function(def){
+            var id=KIND==="nfl"?"w_"+def.label.toLowerCase().replace(/\s+/g,"_").replace(/[^a-z0-9_]/g,""):"mw_"+def.mw;
+            ids.push(id); labels[id]=def.label;
+            wm[id]=KIND==="nfl"?{espnWeek:def.espnWeek, espnYear:t, seasontype:def.seasontype}:{mw:def.mw, espnYear:t, startDate:"", endDate:""};
+          });
+          if(KIND==="epl"){ wm[ids[0]].startDate=ymd(games[0].kickoffTs); wm[ids[0]].endDate=ymd(games[games.length-1].kickoffTs+86400e3); }
+          var g0={}; g0[ids[0]]=toSlots(games);
+          up.meta={weekIds:ids, weekLabels:labels, weekMeta:wm};
+          up.games=g0; up.picks=null; up.results=null; up.locked=null; up.spreadsLocked=null;
+          up["autoSetup/closed"]=null;
+          up["autoSetup/last"]={week:ids[0], label:labels[ids[0]]+" ("+t+(KIND==="epl"?"/"+String(t+1).slice(2):"")+" season)", at:now, n:games.length, by:me};
+          return DB.ref(BASE).update(up).then(function(){
+            setTimeout(function(){ try{ publishSeasonToHub(false); }catch(_){} }, 2000);
+            if(!window.SC_BG){ try{ toast("&#127881; New season is set up"); }catch(_){} }
+          });
+        });
+      });
+    }).catch(function(e){ console.warn("rollover",e); AS.running=false; });
+  }
+
+  function run(){
+    try{
+      if(AS.running||!DB||!BASE||!AS.loaded||!AS.on) return;
+      if(typeof ST==="undefined"||!ST._weekInit) return;
+      closeWeeks();
+      var t=rolloverDue(); if(t){ rollover(t); return; }
+      if(Date.now()-AS.lastTry>=10*60e3){
+        var nx=nextWeek();
+        if(nx&&Date.now()>=nx.due){ AS.lastTry=Date.now(); if(importNext(nx)) return; }
+      }
+      var sw=spreadWeek(); if(sw) refreshSpreads(sw);
+    }catch(e){ console.warn("auto-setup",e); AS.running=false; }
+  }
+  window.scAutoRun=run;
+  setInterval(function(){ subscribe(); run(); }, /[?&]bg=1/.test(location.search)?1000:60e3);
+  var boot=setInterval(function(){ subscribe(); if(AS.loaded&&typeof ST!=="undefined"&&ST._weekInit){ clearInterval(boot); setTimeout(run,2500); } },700);
+})();
 </script>
 <script id="sc-bg">
 /* Background refresh: the hub can open this page invisibly (?bg=1) for any member of

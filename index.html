@@ -3122,6 +3122,11 @@ document.addEventListener("touchstart",function(e){ var t=e.target.closest&&e.ta
 // the standings for everyone. Any member's open hub can do this.
 var BG_POOLS={bowl:"bowlpool", cfb:"cfbpool", nfl:"nflpool", epl:"eplpool"};
 var _bgQ=[], _bgBusy=false;
+function _etTueSix(ts){
+  var t=Math.ceil(ts/3600e3)*3600e3, f=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",hour:"numeric",hour12:false});
+  for(var i=0;i<24*9;i++,t+=3600e3){ var p={}; f.formatToParts(new Date(t)).forEach(function(q){ p[q.type]=q.value; }); if(p.weekday==="Tue"&&(+p.hour%24)===6) return t; }
+  return ts+36*3600e3;
+}
 function bgRefreshMaybe(groups){
   try{
     if(!DB||!SC.currentUser||document.visibilityState!=="visible") return;
@@ -3136,8 +3141,19 @@ function bgRefreshMaybe(groups){
         if(now-(Number(meta.updatedAt)||0)<30*60e3) return;
         var n=_tfNode(g,key), busy=false;
         Object.keys((n&&n.games)||{}).forEach(function(wk){ var gs=n.games[wk]||{}; Object.keys(gs).forEach(function(id){ var ts=Number((gs[id]||{}).kickoffTs)||0; if(ts&&ts<=now&&now-ts<7*3600e3) busy=true; }); });
-        if(!busy) return;
-        var tk="sc_bgref_"+g.id+"_"+pool.id; try{ if(now-(+localStorage.getItem(tk)||0)<20*60e3) return; }catch(_){ return; }
+        if(!busy){
+          // Auto-setup: next week due, NFL spreads still moving, or a season due to roll over.
+          if(pool.id!=="nfl"&&pool.id!=="epl") return;
+          var mx=0, up=false, sprd=false;
+          Object.keys((n&&n.games)||{}).forEach(function(wk){ var gs=n.games[wk]||{}; Object.keys(gs).forEach(function(id){ var ts=Number((gs[id]||{}).kickoffTs)||0; if(ts>now) up=true; if(ts>mx) mx=ts; if(ts-now>48*3600e3&&ts-now<7*86400e3) sprd=true; }); });
+          var setupDue=!up&&mx&&now>=(pool.id==="nfl"?_etTueSix(mx):mx+3*3600e3)&&now-mx<21*86400e3;
+          var rollDue=!up&&(!mx||now-mx>60*86400e3)&&(function(m){ return pool.id==="nfl"?(m>=7&&m<=8):(m===7); })(new Date(now).getMonth());
+          var why=setupDue?"set":rollDue?"roll":(pool.id==="nfl"&&sprd)?"spr":"";
+          if(!why) return;
+          var sk="sc_bg"+why+"_"+g.id+"_"+pool.id, gap=why==="spr"?6*3600e3:why==="roll"?12*3600e3:3*3600e3;
+          try{ if(now-(+localStorage.getItem(sk)||0)<gap) return; localStorage.setItem(sk,String(now)); }catch(_){ return; }
+        }
+        var tk="sc_bgref_"+g.id+"_"+pool.id; try{ if(busy&&now-(+localStorage.getItem(tk)||0)<20*60e3) return; }catch(_){ return; }
         if(_bgQ.some(function(q){ return q.tk===tk; })) return;
         _bgQ.push({tk:tk, gid:g.id, url:pool.url+"?group="+encodeURIComponent(g.id)+"&user="+encodeURIComponent(me)+"&bg=1"});
       });

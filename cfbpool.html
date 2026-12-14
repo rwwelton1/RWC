@@ -8035,6 +8035,7 @@ function renderImportResults(weekId){
 
   h+='<div style="padding:6px 10px;border-top:1px solid var(--border2);display:flex;gap:5px;flex-wrap:wrap">';
   var _haveRanks=!!(Object.keys(RANKINGS_BY_ID||{}).length||Object.keys(RANKINGS||{}).length);
+  h+='<button id="b-imp-suggest" style="padding:3px 8px;border-radius:6px;border:2px solid var(--border);font-size:11px;font-weight:800;font-family:\'Nunito\',sans-serif;cursor:pointer;background:var(--gold);color:var(--text)">&#10024; Suggested</button>';
   h+='<button id="b-imp-top25"'+(_haveRanks?'':' disabled title="Rankings not loaded yet"')+' style="padding:3px 8px;border-radius:6px;border:2px solid var(--border);font-size:11px;font-weight:800;font-family:\'Nunito\',sans-serif;cursor:pointer;'+(_haveRanks?'':'opacity:.45;cursor:not-allowed;')+(ST.importTop25?'background:var(--gold);color:var(--text)':'background:var(--card,#fff);color:var(--muted)')+'"># '+x(_haveRanks?RANKINGS_SOURCE:"Top 25")+'</button>';
   CONFS.forEach(function(c){
     var active=ST.importConf===c.v;
@@ -10456,6 +10457,68 @@ function eiSwap(root){
   });
   var go = function(){ eiSwap(document.body); mo.observe(document.body, { childList: true, subtree: true, characterData: true }); };
   if(document.body) go(); else document.addEventListener("DOMContentLoaded", go);
+})();
+</script>
+<script id="sc-autosetup">
+/* CFB: weeks close themselves once every result is in (once per week, so a
+   reopened week stays open), and the import list gets a "Suggested" pick. */
+(function(){
+  var AS={closed:null, subbed:false};
+
+  function hasGames(w){ var g=(ST.games||{})[w]||{}; return GAME_IDS.some(function(id){ var x=g[id]; return x&&x.away&&x.home; }); }
+  function fmt(ts){ try{ return new Date(ts).toLocaleString("en-US",{weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}); }catch(e){ return ""; } }
+  function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
+  function ymd(ts){ var d=new Date(ts); return d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2)+"-"+("0"+d.getDate()).slice(-2); }
+  // Close out a week once every result is in. Each week is closed once only, so an
+  // admin who reopens a week keeps it open.
+  function closeWeeks(){
+    if(!AS.closedLoaded) return;
+    var now=Date.now(), did=false;
+    (ST.weekIds||[]).forEach(function(w){
+      if(ST.locked&&ST.locked[w]) return;
+      if(AS.closed&&AS.closed[w]) return;
+      var act=activeGames(w); if(!act.length) return;
+      var res=(ST.results||{})[w]||{};
+      if(!act.every(function(g){ return !!res[g]; })) return;
+      var lk=getLastKickoff(w); if(!lk||now<lk+4*3600e3) return;
+      if(!AS.closed) AS.closed={}; AS.closed[w]=now;
+      DB.ref(BASE+"/autoSetup/closed/"+w).set(now);
+      DB.ref(BASE+"/locked/"+w).set(true);
+      did=true;
+    });
+    if(did) setTimeout(function(){ try{ publishSeasonToHub(false); }catch(_){} }, 1500);
+  }
+
+  setInterval(function(){
+    try{
+      if(!DB||!BASE||typeof ST==="undefined"||!ST._weekInit) return;
+      if(!AS.subbed){ AS.subbed=true; DB.ref(BASE+"/autoSetup/closed").on("value",function(s){ AS.closed=s.val()||{}; AS.closedLoaded=true; }); }
+      closeWeeks();
+    }catch(e){}
+  }, /[?&]bg=1/.test(location.search)?1000:60e3);
+
+  // Suggested slate: ranked-vs-ranked first, then ranked teams in close games,
+  // then Power-4 conference games with tight spreads. The admin reviews, then Adds.
+  function rk(g,side){ var r=rankFor(g[side],g[side+"Id"]); return r&&r.rank?+r.rank:0; }
+  function score(g){
+    var a=rk(g,"away"), h=rk(g,"home"), s=0;
+    if(a) s+=26-a; if(h) s+=26-h; if(a&&h) s+=25;
+    var P4={"1":1,"4":1,"5":1,"8":1};
+    if(P4[g.awayConf]&&P4[g.homeConf]) s+=6;
+    if(g.awayConf&&g.awayConf===g.homeConf) s+=3;
+    var sp=Math.abs(parseFloat(g.spread)||0);
+    if(sp) s+=Math.max(0,10-sp)*1.2;
+    if(sp>=24) s-=8;
+    return s;
+  }
+  window.scSuggestCfb=function(){
+    var now=Date.now(), list=(ST.importGames||[]).map(function(g,i){ return {i:i, s:score(g), ok:!g.kickoffTs||g.kickoffTs>now}; })
+      .filter(function(o){ return o.ok; }).sort(function(a,b){ return b.s-a.s; }).slice(0,10);
+    ST.importSelected={}; list.forEach(function(o){ ST.importSelected[o.i]=true; });
+    ST.importConf=null; ST.importTop25=false;
+    try{ toast("&#10024; "+list.length+" games suggested — review, then Add"); draw(); }catch(_){}
+  };
+  document.addEventListener("click",function(e){ if(e.target.closest&&e.target.closest("#b-imp-suggest")) scSuggestCfb(); });
 })();
 </script>
 <script id="sc-bg">
