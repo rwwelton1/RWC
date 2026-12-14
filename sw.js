@@ -1,6 +1,6 @@
 /* Scorecery service worker — keeps the app files on the phone so pages open fast.
    Live data (Firebase, ESPN scores) always comes from the network. */
-var V = "scorecery-v3";
+var V = "scorecery-v4";
 var STAMPS = "scorecery-stamps-v1";
 var STATIC = "scorecery-static-v1";
 
@@ -34,6 +34,17 @@ self.addEventListener("fetch", function(e){
     return;
   }
 
+  // Shared app code (scorecery.js / scorecery.css): saved copy instantly, refreshed in the background.
+  if(new URL(url).origin === self.location.origin && /\.(js|css)(\?|$)/.test(url) && !/sw\.js/.test(url)){
+    e.respondWith(caches.open(V).then(function(c){
+      return c.match(req).then(function(hit){
+        var net = fetch(new Request(req.url,{cache:"no-cache"})).then(function(res){ if(res && res.ok) c.put(req, res.clone()); return res; });
+        if(hit){ e.waitUntil(net.catch(function(){})); return hit; }
+        return net.catch(function(){ return hit; });
+      });
+    }));
+    return;
+  }
   // Pages on this site: show the saved copy instantly, refresh it in the background,
   // and tell the page when a newer version has arrived (it offers a quick refresh).
   if(new URL(url).origin === self.location.origin && (req.mode === "navigate" || /\.html(\?|$)|\/$/.test(url))){

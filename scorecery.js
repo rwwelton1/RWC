@@ -1,0 +1,154 @@
+/* scorecery.js — shared by every Scorecery page. Loaded in <head>. Edit here, not in the pages. */
+
+(function(){
+  var KEY="sc_theme", mq=window.matchMedia?matchMedia("(prefers-color-scheme: dark)"):null;
+  function want(){ var m="auto"; try{ m=localStorage.getItem(KEY)||"auto"; }catch(e){} return m==="dark"||(m==="auto"&&mq&&mq.matches); }
+  function apply(){
+    var on=want(); document.documentElement.classList.toggle("sc-dark",on);
+    var tc=document.querySelector('meta[name="theme-color"]'); if(tc) tc.setAttribute("content",on?"#14161a":"#f5f0e8");
+  }
+  apply();
+  if(mq&&mq.addEventListener) mq.addEventListener("change",apply);
+  window.addEventListener("storage",function(e){ if(e.key===KEY) apply(); });
+  window.scTheme=function(v){ if(v===undefined){ try{ return localStorage.getItem(KEY)||"auto"; }catch(e){ return "auto"; } } try{ localStorage.setItem(KEY,v); }catch(e){} apply(); };
+})();
+
+
+// Background helper (sw.js): keeps app files on the phone; checks for updates whenever you come back.
+(function(){
+  if(!("serviceWorker" in navigator) || location.protocol!=="https:") return;
+  window.addEventListener("load",function(){
+    navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(function(r){
+      document.addEventListener("visibilitychange",function(){ if(document.visibilityState==="visible") r.update().catch(function(){}); });
+    }).catch(function(){});
+  });
+})();
+
+
+/* Safety net: if this page ever comes up blank (an old saved copy, or a tab the phone
+   froze in the background), reload it once instead of leaving an empty screen. */
+(function(){
+  function check(){
+    setTimeout(function(){
+      var r=document.getElementById("root")||document.getElementById("app");
+      if(document.querySelector(".boot-wrap,.boot-dots,.is-snap")) return;   // still starting up — not blank
+      var empty=!document.body||(!document.body.innerText.trim()&&!document.querySelector("img,canvas,svg,iframe"))||(r&&!r.innerHTML.trim());
+      if(!empty) return;
+      try{ var k="sc_blank_"+location.pathname, last=+sessionStorage.getItem(k)||0; if(Date.now()-last<60000) return; sessionStorage.setItem(k,Date.now()); }catch(_){ return; }
+      location.reload();
+    },6000);
+  }
+  addEventListener("load",check);
+  addEventListener("pageshow",function(e){ if(e.persisted) check(); });
+  document.addEventListener("visibilitychange",function(){ if(document.visibilityState==="visible") check(); });
+})();
+/* A newer copy of this page arrived in the background. If it lands in the first
+   moments after opening (before you've touched anything), swap to it quietly;
+   otherwise it's simply used next time. No banner. */
+(function(){
+  if(!("serviceWorker" in navigator)) return;
+  var t0=Date.now(), touched=false;
+  ["pointerdown","keydown","scroll"].forEach(function(ev){ addEventListener(ev,function(){ touched=true; },{once:true,passive:true}); });
+  navigator.serviceWorker.addEventListener("message",function(e){
+    var d=e.data||{}; if(d.type!=="sc-update") return;
+    var here=location.href.split("?")[0].split("#")[0]; if(d.url&&d.url!==here) return;
+    if(touched||Date.now()-t0>4000) return;
+    try{ var k="sc_upd_"+here, last=+sessionStorage.getItem(k)||0; if(Date.now()-last<60000) return; sessionStorage.setItem(k,Date.now()); }catch(_){ return; }
+    location.reload();
+  });
+})();
+
+
+/* Shared app shell: tab icons, bottom bar, swipe between tabs, smooth tab changes,
+   background caching. Works on any page that uses .page-bar/.ptab. */
+(function(){
+  if(!document.documentElement.classList.contains("sc-shell")) return;
+  var IC={
+    stand:'<path d="M5 20V10M12 20V4M19 20v-7"/>',
+    picks:'<path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/>',
+    bracket:'<path d="M3 5h5v5H3zM3 14h5v5H3zM16 9.5h5v5h-5zM8 7.5h4v9H8M12 12h4"/>',
+    group:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20a6.5 6.5 0 0 0-4-6"/>',
+    scores:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14M7 10v4M17 10v4"/>',
+    admin:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
+    chat:'<path d="M4 5h16v11H8l-4 4z"/>',
+    teams:'<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
+    field:'<circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/>',
+    dot:'<circle cx="12" cy="12" r="4"/>'
+  };
+  function pick(t){
+    t=(t||"").toLowerCase();
+    if(/stand|leader|board|rank|pool/.test(t)) return IC.stand;
+    if(/bracket/.test(t)) return IC.bracket;
+    if(/pick|ballot|lineup|roster|entry|my /.test(t)) return IC.picks;
+    if(/group|everyone|league|compare/.test(t)) return IC.group;
+    if(/score|live|result|game/.test(t)) return IC.scores;
+    if(/admin|setting/.test(t)) return IC.admin;
+    if(/chat|talk/.test(t)) return IC.chat;
+    if(/team/.test(t)) return IC.teams;
+    if(/field|player|golfer|draft/.test(t)) return IC.field;
+    return IC.dot;
+  }
+  function decorate(){
+    var bar=document.querySelector(".page-bar"); if(!bar) return;
+    document.body.classList.add("sc-has-bar");
+    bar.querySelectorAll(".ptab").forEach(function(b){
+      if(b.querySelector("svg")) return;
+      var lbl=(b.textContent||"").trim(), inner=b.innerHTML;
+      // A leading emoji would sit under the new icon; drop it from plain-text labels.
+      if(!b.children.length) inner=lbl.replace(/^[^A-Za-z0-9]+/,"")||lbl;
+      b.innerHTML='<svg class="sc-ic" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+pick(lbl)+'</svg><span>'+inner+'</span>';
+    });
+  }
+  var mo=new MutationObserver(function(){ mo.disconnect(); try{ decorate(); }finally{ mo.observe(document.body,{childList:true,subtree:true}); } });
+  function start(){ decorate(); mo.observe(document.body,{childList:true,subtree:true}); }
+  if(document.body) start(); else document.addEventListener("DOMContentLoaded",start);
+
+  function tabs(){ return Array.prototype.slice.call(document.querySelectorAll(".page-bar .ptab")); }
+  function idxOf(el){ return tabs().indexOf(el); }
+  // Smooth tab changes on pages that don't animate their own (Safari 18+, Chrome 111+).
+  var passing=false;
+  document.addEventListener("click",function(e){
+    var t=e.target&&e.target.closest?e.target.closest(".page-bar .ptab"):null;
+    if(!t||passing||t.classList.contains("active")) return;
+    try{ if(navigator.vibrate) navigator.vibrate(6); }catch(_){}
+    if(!document.startViewTransition||window.PFX||matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    e.stopPropagation(); e.preventDefault();
+    var cur=tabs().filter(function(b){ return b.classList.contains("active"); })[0];
+    var fwd=idxOf(t)>idxOf(cur);
+    document.documentElement.classList.remove("sc-fwd","sc-back"); document.documentElement.classList.add(fwd?"sc-fwd":"sc-back");
+    var vt=document.startViewTransition(function(){ passing=true; try{ t.click(); } finally{ passing=false; } });
+    vt.finished.then(function(){ document.documentElement.classList.remove("sc-fwd","sc-back"); });
+  },true);
+  // Swipe left/right to change tabs.
+  var sx=0,sy=0,st=0,ok=false,hint=null;
+  function sideScroller(el){
+    while(el&&el!==document.body){
+      if(el.matches&&el.matches(".page-bar,input,textarea,select,[contenteditable],.no-swipe")) return true;
+      if(el.scrollWidth>el.clientWidth+4){ var ox=getComputedStyle(el).overflowX; if(ox==="auto"||ox==="scroll") return true; }
+      el=el.parentNode;
+    }
+    return false;
+  }
+  document.addEventListener("touchstart",function(e){
+    if(e.touches.length!==1||!document.querySelector(".page-bar .ptab")){ ok=false; return; }
+    var t=e.touches[0]; sx=t.clientX; sy=t.clientY; st=Date.now();
+    ok=!sideScroller(e.target)&&sx>18&&sx<innerWidth-18&&!document.querySelector(".modal-ov,.bx-confetti");
+  },{passive:true});
+  document.addEventListener("touchmove",function(e){
+    if(!ok) return; var t=e.touches[0], dx=t.clientX-sx, dy=t.clientY-sy;
+    if(Math.abs(dy)>Math.abs(dx)*0.8&&Math.abs(dy)>12){ ok=false; if(hint) hint.style.opacity=0; return; }
+    if(Math.abs(dx)>30){
+      if(!hint){ hint=document.createElement("div"); hint.className="sc-swipe"; document.body.appendChild(hint); }
+      hint.innerHTML=dx<0?"&rsaquo;":"&lsaquo;"; hint.style.left=dx<0?"auto":"8px"; hint.style.right=dx<0?"8px":"auto";
+      hint.style.opacity=Math.min(1,(Math.abs(dx)-30)/60);
+    }
+  },{passive:true});
+  document.addEventListener("touchend",function(e){
+    if(hint) hint.style.opacity=0; if(!ok) return; ok=false;
+    var t=e.changedTouches[0], dx=t.clientX-sx, dy=t.clientY-sy;
+    if(Math.abs(dx)<80||Math.abs(dy)>Math.abs(dx)*0.6||Date.now()-st>700) return;
+    var ts=tabs(), i=-1; ts.forEach(function(b,k){ if(b.classList.contains("active")) i=k; });
+    var n=ts[i+(dx<0?1:-1)]; if(n) n.click();
+  },{passive:true});
+  window.addEventListener("pageshow",function(){ var r=document.getElementById("root"); if(r) r.style.opacity=""; });
+})();
