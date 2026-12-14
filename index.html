@@ -1972,12 +1972,12 @@ function _tfRankMove(g, rank){
   if(Date.now()-b.t>24*3600e3){ try{ localStorage.setItem(k,JSON.stringify({r:rank,t:Date.now()})); }catch(e){} }
   return mv;
 }
-// Red number on the Home Screen icon: picks you still owe across your groups.
+// Red number on the Home Screen icon: how many of your groups still need picks from you.
 function scSetBadge(n){
   try{ if(!navigator.setAppBadge) return; if(n>0) navigator.setAppBadge(n).catch(function(){}); else navigator.clearAppBadge().catch(function(){}); }catch(_){}
 }
 function todayFeed(groups){
-  var me=ME(), items=[], owed=0;
+  var me=ME(), items=[], owed={};   // groups where you still owe picks → app icon badge
   groups.forEach(function(g){
     if((g.players||[]).indexOf(me)<0) return;
     var url=function(pool){ return poolFileReady(pool.id)?pool.url+"?group="+encodeURIComponent(g.id)+"&user="+encodeURIComponent(me):null; };
@@ -1988,7 +1988,7 @@ function todayFeed(groups){
       var u=url(pool), key=TF_KEYS[pool.id], st=displayStatusFor(g,pool), nm=x(g.name||"Group");
       var due=key?_tfDue(g,key):null;
       if(due&&due.left){
-        owed+=due.left;
+        owed[g.id]=1;
         var hrs=(due.next-Date.now())/3600e3;
         items.push({p:hrs<6?0:1, act:true, urgent:hrs<6, tag:"Locks in "+_tfIn(due.next), t:due.left+" pick"+(due.left!==1?"s":"")+" left", s:pool.icon+" "+nm, u:u, go:"Make picks", sheet:(key==="bowlpool"?g.id:null)});
       }
@@ -1996,7 +1996,7 @@ function todayFeed(groups){
         var bn=_tfNode(g,"bowlpool"), br=bn&&bn.bracket, cfg=(br&&br.cfg)||{};
         var lk=Math.min(Number(cfg.lockTs)||9e15, Number(cfg.firstKick)||9e15);
         var made=Object.keys(((br&&br.picks)||{})[me]||{}).filter(function(k){ return br.picks[me][k]; }).length;
-        if(cfg.seeds&&!cfg.locked&&lk>Date.now()&&made<11) owed+=11-made;
+        if(cfg.seeds&&!cfg.locked&&lk>Date.now()&&made<11) owed[g.id]=1;
         if(cfg.seeds&&!cfg.locked&&lk>Date.now()&&made<11)
           items.push({p:(lk-Date.now())<6*3600e3?0:1, act:true, urgent:(lk-Date.now())<6*3600e3, tag:"Locks in "+_tfIn(lk), t:"Bracket "+made+"/11", s:"&#127942; "+nm, u:u, go:"Finish bracket"});
       }
@@ -2015,7 +2015,7 @@ function todayFeed(groups){
     var mv=_tfRankMove(g, rank);
     if(mv) items.push({p:2, tag:(mv>0?"&#9650; Up ":"&#9660; Down ")+Math.abs(mv), tone:mv>0?"up":"down", t:"Now #"+rank+" of "+n, s:x(g.name||"Group"), u:null, gid:g.id});
   });
-  scSetBadge(owed);
+  scSetBadge(Object.keys(owed).length);
   items.sort(function(a,b){ return a.p-b.p; });
   var seen={}; items=items.filter(function(it){ var k=it.t+it.s; if(seen[k]) return false; seen[k]=1; return true; });
   if(!items.length) return '';
@@ -2895,6 +2895,7 @@ window.addEventListener("message",function(e){
   var _f=document.querySelector("#ps-panel iframe");
   if(!e.data||!(_f&&e.source===_f.contentWindow)) return;
   if(e.data.sc==="home"){ psClose(); if(SC.screen!=="profile"){ SC.group=null; SC.screen="profile"; draw(); } }
+  if(e.data.sc==="swipe") apSwipeTab(e.data.dir==="next"?1:-1, "ps");
 });
 function psPreload(){
   if(document.getElementById("ps-panel")||!SC.currentUser||window.innerWidth>760) return;
@@ -3830,6 +3831,7 @@ function renderProfile() {
     h += '</a>';
   }
 
+  h += '<div id="my-picks"></div>';
   // Games — standalone minigames (CFB Dynasty). Pass the uid (stable identity), not the
   // display name, so saves attach to the account and survive renames.
   h += '<div class="games-row">';
@@ -4306,6 +4308,7 @@ function renderProfile() {
     try{
       var _tf=document.getElementById("today-feed");
       if(_tf){ var _sx=(_tf.querySelector(".tf-deck")||{}).scrollLeft||0; _tf.innerHTML=todayFeed(groups); var _dk=_tf.querySelector(".tf-deck"); if(_dk) _dk.scrollLeft=_sx; }
+      mpPaint(groups);
     }catch(_e){ console.warn("today feed",_e); }
     startCountdownTicker();
     // Swipe between groups. Re-renders happen often (scores, statuses), so keep
@@ -10432,18 +10435,65 @@ function eiSwap(root){
   setInterval(function(){ sync(false); },1000);
 })();
 </script>
+<style id="sc-mypicks-css">
+.mp-wrap{margin:4px 0 16px}
+.mp-head{display:flex;align-items:baseline;gap:8px;margin:0 2px 8px}
+.mp-head .section-label{margin:0}
+.mp-sub{font-size:11.5px;font-weight:800;color:var(--muted)}
+.mp-pill{margin-left:auto;font-size:11.5px;font-weight:900;padding:3px 9px;border-radius:999px;border:2px solid var(--border);background:var(--gold,#f5c518);color:#1a1a1a;box-shadow:2px 2px 0 var(--border)}
+.mp-pill.ok{background:var(--green-bg,#dcfce7);color:var(--green,#15803d)}
+.mp-day{font-size:11px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:12px 2px 6px}
+.mp-day:first-of-type{margin-top:2px}
+.mp-g{background:var(--card,#fff);border:2px solid var(--border);border-radius:13px;box-shadow:3px 3px 0 var(--border);padding:8px 9px 9px;margin-bottom:9px;border-left-width:6px;border-left-color:var(--gold,#f5c518);transition:border-color .2s}
+.mp-g.done{border-left-color:var(--border)}
+.mp-g.urgent:not(.done){border-left-color:var(--red,#ef4444)}
+.mp-meta{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:800;color:var(--muted);margin:0 1px 7px}
+.mp-meta .mp-pool{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mp-meta .mp-when{white-space:nowrap}
+.mp-g.urgent:not(.done) .mp-when{color:var(--red2,#b91c1c)}
+.mp-tm{display:flex;gap:7px}
+.mp-t{flex:1;min-width:0;display:flex;align-items:center;gap:7px;border:2px solid var(--border2,#e2dccf);background:var(--sc-lt,#faf6ec);border-radius:10px;padding:7px 8px;font-family:inherit;color:var(--text);cursor:pointer;text-align:left;transition:background .15s,border-color .15s,transform .1s}
+.mp-t:active{transform:scale(.97)}
+.mp-t img{width:24px;height:24px;object-fit:contain;flex:0 0 24px}
+.mp-t span{min-width:0;display:flex;flex-direction:column}
+.mp-t b{font-size:13.5px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mp-t small{font-size:11px;font-weight:800;color:var(--muted)}
+.mp-t.on{background:var(--gold,#f5c518);border-color:var(--border);color:#1a1a1a;box-shadow:2px 2px 0 var(--border)}
+.mp-t.on small{color:#4a4128}
+.mp-t.dr{flex:0 0 64px;justify-content:center}
+.mp-g.dim .mp-t:not(.on){opacity:.55}
+.mp-link{display:flex;align-items:center;justify-content:space-between;gap:8px;border:2px dashed var(--border2,#e2dccf);border-radius:10px;padding:9px 10px;font-size:13px;font-weight:900;color:var(--text);text-decoration:none}
+.mp-link small{font-weight:800;color:var(--muted)}
+.mp-more{width:100%;border:2px solid var(--border);background:var(--card,#fff);border-radius:11px;padding:9px;font:900 13px 'Nunito',sans-serif;color:var(--text);box-shadow:2px 2px 0 var(--border);cursor:pointer}
+</style>
 <style id="sc-push-css">
-#me-notify{margin-top:12px;text-align:left}
-.nt-card{background:var(--card,#fff);border:2px solid var(--border);border-radius:12px;box-shadow:3px 3px 0 var(--border);padding:11px 12px}
-.nt-top{display:flex;align-items:center;gap:8px}.nt-top b{flex:1;font-size:14px;font-weight:900}
-.nt-sub{font-size:12px;font-weight:700;color:var(--muted);line-height:1.4;margin-top:4px}
-.nt-btn{background:var(--gold,#f5c518);color:#1a1a1a;border:2px solid var(--border);border-radius:10px;box-shadow:2px 2px 0 var(--border);font:900 12.5px 'Nunito',sans-serif;padding:6px 12px;cursor:pointer}
-.nt-btn.ghost{background:var(--card,#fff);color:var(--muted);box-shadow:none}
-.nt-prefs{display:flex;flex-direction:column;gap:6px;margin-top:9px}
-.nt-pref{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:800;cursor:pointer;border:0;background:none;padding:0;font-family:inherit;color:var(--text);text-align:left}
-.nt-pref i{flex:0 0 36px;height:21px;border-radius:999px;border:2px solid var(--border);background:var(--border2,#ddd);position:relative;transition:background .15s}
-.nt-pref i:after{content:"";position:absolute;top:1px;left:1px;width:15px;height:15px;border-radius:50%;background:#fff;border:1.5px solid var(--border);transition:transform .15s}
-.nt-pref.on i{background:var(--green,#22c55e)}.nt-pref.on i:after{transform:translateX(15px)}
+#me-notify{margin:14px 0 16px;text-align:left}
+.nt-card{background:var(--card,#fff);border:2px solid var(--border);border-radius:14px;box-shadow:3px 3px 0 var(--border);overflow:hidden}
+.nt-head{display:flex;align-items:center;gap:10px;padding:12px 12px 11px}
+.nt-bell{flex:0 0 36px;height:36px;border-radius:10px;border:2px solid var(--border);background:var(--gold,#f5c518);color:#1a1a1a;display:flex;align-items:center;justify-content:center;box-shadow:2px 2px 0 var(--border)}
+.nt-bell.off{background:var(--sc-lt,#f3ecdd);color:var(--muted)}
+.nt-ht{flex:1;min-width:0}.nt-ht b{display:block;font-size:15px;font-weight:900;line-height:1.15}
+.nt-st{display:flex;align-items:center;gap:5px;font-size:11.5px;font-weight:800;color:var(--muted);margin-top:2px}
+.nt-dot{width:7px;height:7px;border-radius:50%;background:var(--green,#22c55e);box-shadow:0 0 0 3px rgba(34,197,94,.18)}
+.nt-link{border:0;background:none;color:var(--muted);font:800 12px 'Nunito',sans-serif;text-decoration:underline;text-underline-offset:2px;cursor:pointer;padding:4px}
+.nt-row{display:flex;align-items:center;gap:11px;width:100%;border:0;border-top:1.5px solid var(--border2,#e7e0d2);background:none;padding:10px 12px;font-family:inherit;color:var(--text);text-align:left;cursor:pointer}
+.nt-row:active{background:var(--sc-lt,#faf6ec)}
+.nt-ic{flex:0 0 30px;height:30px;border-radius:9px;display:flex;align-items:center;justify-content:center;border:1.5px solid var(--border2,#e7e0d2);background:var(--sc-lt,#faf6ec);color:var(--text);transition:background .2s,border-color .2s}
+.nt-row.on .nt-ic{background:var(--gold-bg,#fdf3c7);border-color:var(--border)}
+.nt-tx{flex:1;min-width:0}.nt-tx b{display:block;font-size:13.5px;font-weight:900;line-height:1.2}
+.nt-tx span{display:block;font-size:11.5px;font-weight:700;color:var(--muted);line-height:1.3;margin-top:1px}
+.nt-sw{flex:0 0 40px;height:24px;border-radius:999px;border:2px solid var(--border);background:var(--border2,#ddd);position:relative;transition:background .18s}
+.nt-sw:after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;border:1.5px solid var(--border);transition:transform .2s cubic-bezier(.3,1.4,.5,1)}
+.nt-row.on .nt-sw{background:var(--gold,#f5c518)}.nt-row.on .nt-sw:after{transform:translateX(16px)}
+.nt-row:not(.on) .nt-tx b{color:var(--muted)}
+.nt-body{padding:0 12px 13px}
+.nt-body p{margin:0 0 11px;font-size:12.5px;font-weight:700;color:var(--muted);line-height:1.45}
+.nt-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.nt-chip{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:800;padding:4px 9px;border-radius:999px;border:1.5px solid var(--border2,#e7e0d2);background:var(--sc-lt,#faf6ec)}
+.nt-cta{width:100%;background:var(--gold,#f5c518);color:#1a1a1a;border:2px solid var(--border);border-radius:11px;box-shadow:3px 3px 0 var(--border);font:900 14px 'Nunito',sans-serif;padding:10px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:7px}
+.nt-cta:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--border)}
+.nt-cta[disabled]{opacity:.7}
+.nt-err{color:var(--red2,#b91c1c);font-size:12px;font-weight:800;margin-top:8px}
 </style>
 <script id="sc-push">
 /* Notifications: the Me-tab switch. Saves this phone's push address to the player's
@@ -10494,20 +10544,44 @@ function eiSwap(root){
     var sub=S.sub, u=uid(); S.sub=null; paint(true);
     if(sub){ var j=sub.toJSON(); if(u&&DB) DB.ref("users/"+u+"/push/"+subId(j.endpoint)).remove().catch(function(){}); sub.unsubscribe().catch(function(){}); }
   }
+  var IC={
+    bell:'<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+    lock:'<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2"/><path d="M5 3 2 6M22 6l-3-3"/>',
+    slate:'<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8 14h3M8 17h6"/>',
+    results:'<path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/>',
+    standings:'<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/>',
+    pools:'<path d="M12 3l2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.5-4.8 2.5.9-5.4L4.2 8.7l5.4-.8z"/>'
+  };
+  function svg(k,sz){ return '<svg width="'+(sz||17)+'" height="'+(sz||17)+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'+IC[k]+'</svg>'; }
+  var ROWS=[
+    ["lock","Picks closing","2 hours before lock, plus game-day reminders"],
+    ["slate","New games","When a new week, round or matchweek is loaded"],
+    ["results","Results & recaps","Your record, rank moves and bowl-day recaps"],
+    ["standings","Winners & podiums","When a pool crowns its champion"],
+    ["pools","Pools opening","When event pools open, and on lock day"]
+  ];
   function card(){
-    var st=state(), h='<div class="nt-card"><div class="nt-top"><span style="font-size:18px">&#128276;</span><b>Notifications</b>';
-    if(st==="on") h+='<button class="nt-btn ghost" data-nt="off">Turn off</button></div>';
-    else if(st==="off") h+='<button class="nt-btn" data-nt="on"'+(S.busy?' disabled':'')+'>'+(S.busy?'Turning on…':'Turn on')+'</button></div>';
-    else if(st==="install") h+='<button class="nt-btn" data-nt="install">How to install</button></div>';
-    else h+='</div>';
+    var st=state(), h='<div class="nt-card">';
+    var sub=st==="on"?'<span class="nt-dot"></span>On for this phone':st==="denied"?'Blocked in Settings':st==="install"?'Needs the Scorecery app':st==="off"?'Off':'Not available here';
+    h+='<div class="nt-head"><span class="nt-bell'+(st==="on"?'':' off')+'">'+svg("bell",18)+'</span><div class="nt-ht"><b>Notifications</b><div class="nt-st">'+sub+'</div></div>';
+    if(st==="on") h+='<button class="nt-link" data-nt="off">Turn off</button>';
+    h+='</div>';
     if(st==="on"){
       var p=S.prefs||{};
-      h+='<div class="nt-prefs">'+PREFS.map(function(o){ var on=p[o[0]]!==false; return '<button class="nt-pref'+(on?' on':'')+'" data-nt-pref="'+o[0]+'"><i></i>'+o[1]+'</button>'; }).join('')+'</div>';
-    } else if(st==="off") h+='<div class="nt-sub">Heads-ups before picks lock, when new games load, your weekly results and rank, and when pools open or crown a winner. You choose which.</div>';
-    else if(st==="install") h+='<div class="nt-sub">On iPhone, notifications work from the Scorecery app. Add it to your Home Screen, open it from there, then turn them on here.</div>';
-    else if(st==="denied") h+='<div class="nt-sub">Notifications are blocked for Scorecery. Turn them on in your phone’s <b>Settings → Notifications → Scorecery</b>, then come back.</div>';
-    else h+='<div class="nt-sub">This browser can’t receive notifications.</div>';
-    if(S.err) h+='<div class="nt-sub" style="color:var(--red2,#b91c1c)">'+S.err+'</div>';
+      ROWS.forEach(function(r){ var on=p[r[0]]!==false;
+        h+='<button class="nt-row'+(on?' on':'')+'" data-nt-pref="'+r[0]+'" role="switch" aria-checked="'+on+'"><span class="nt-ic">'+svg(r[0])+'</span><span class="nt-tx"><b>'+r[1]+'</b><span>'+r[2]+'</span></span><span class="nt-sw"></span></button>'; });
+    } else {
+      h+='<div class="nt-body">';
+      if(st==="off"||st==="install"){
+        h+='<p>Never miss a lock. Get a heads-up before picks close, when new games drop, and when you win.</p>';
+        h+='<div class="nt-chips">'+[["lock","Lock reminders"],["slate","New games"],["results","Your rank"],["standings","Winners"]].map(function(c){ return '<span class="nt-chip">'+svg(c[0],13)+c[1]+'</span>'; }).join('')+'</div>';
+        if(st==="off") h+='<button class="nt-cta" data-nt="on"'+(S.busy?' disabled':'')+'>'+svg("bell",16)+(S.busy?'Turning on…':'Turn on notifications')+'</button>';
+        else h+='<p style="margin-top:-2px">On iPhone, notifications work from the Scorecery app on your Home Screen.</p><button class="nt-cta" data-nt="install">Add Scorecery to Home Screen</button>';
+      } else if(st==="denied") h+='<p>Notifications are blocked for Scorecery. Turn them on in <b>Settings → Notifications → Scorecery</b>, then come back.</p>';
+      else h+='<p>This browser can’t receive notifications.</p>';
+      if(S.err) h+='<div class="nt-err">'+S.err+'</div>';
+      h+='</div>';
+    }
     return h+'</div>';
   }
   function paint(force){
@@ -10557,6 +10631,144 @@ function eiSwap(root){
     }
   },300);
 })();
+</script>
+<script id="sc-tabswipe">
+/* Hard swipe left/right on Home, Create, Join, Me (and Admin) moves to the next tab,
+   in the same order as the bottom bar. Swipes on carousels, text boxes and the left
+   edge (that's "back") are left alone. Prophescore sends its own swipes via message. */
+function apSwipeTab(step, from){
+  var bs=[].slice.call(document.querySelectorAll(".app-tabbar .app-tab")); if(!bs.length) return;
+  var ids=bs.map(function(b){ return b.getAttribute("data-ap"); });
+  var cur=from||((bs.filter(function(b){ return b.classList.contains("on"); })[0]||{}).getAttribute&&bs.filter(function(b){ return b.classList.contains("on"); })[0].getAttribute("data-ap"));
+  var i=ids.indexOf(cur); if(i<0) return;
+  var n=ids[i+step]; if(!n||n==="admin") return;
+  apGo(n);
+}
+(function(){
+  var sx=0,sy=0,st=0,ok=false,hint=null;
+  function side(el){ while(el&&el!==document.body){ if(el.matches&&el.matches(".app-tabbar,input,textarea,select,[contenteditable],.no-swipe,.tf-deck,#profile-groups,.tk")) return true; if(el.scrollWidth>el.clientWidth+4){ var ox=getComputedStyle(el).overflowX; if(ox==="auto"||ox==="scroll") return true; } el=el.parentNode; } return false; }
+  document.addEventListener("touchstart",function(e){
+    ok=false; if(e.touches.length!==1||window.innerWidth>760||SC._psOpen) return;
+    if(!document.querySelector(".app-tabbar .app-tab.on")) return;            // not on a tab screen (e.g. inside a group)
+    // A pop-up is open (hidden ones stay in the page, so only count visible ones).
+    if([].some.call(document.querySelectorAll("#ic-sheet,#standings-share-modal,#wel-root,#pks-root,.modal-ov,[id$='-modal']"),function(m){ return m.offsetParent!==null||getComputedStyle(m).position==="fixed"&&getComputedStyle(m).display!=="none"&&getComputedStyle(m).visibility!=="hidden"; })) return;
+    var t=e.touches[0]; sx=t.clientX; sy=t.clientY; st=Date.now();
+    ok=sx>30&&sx<innerWidth-18&&!side(e.target);
+  },{passive:true});
+  document.addEventListener("touchmove",function(e){
+    if(!ok) return; var t=e.touches[0], dx=t.clientX-sx, dy=t.clientY-sy;
+    if(Math.abs(dy)>Math.abs(dx)*0.8&&Math.abs(dy)>12){ ok=false; if(hint) hint.style.opacity=0; return; }
+    if(Math.abs(dx)>30){
+      if(!hint){ hint=document.createElement("div"); hint.className="ap-edge"; document.body.appendChild(hint); }
+      hint.innerHTML=dx<0?"&rsaquo;":"&lsaquo;"; hint.style.left=dx<0?"auto":"6px"; hint.style.right=dx<0?"6px":"auto";
+      hint.style.opacity=Math.max(0,Math.min(1,(Math.abs(dx)-30)/60));
+    }
+  },{passive:true});
+  document.addEventListener("touchend",function(e){
+    if(hint) hint.style.opacity=0; if(!ok) return; ok=false;
+    var t=e.changedTouches[0], dx=t.clientX-sx, dy=t.clientY-sy;
+    if(Math.abs(dx)<90||Math.abs(dy)>Math.abs(dx)*0.5||Date.now()-st>650) return;
+    apSwipeTab(dx<0?1:-1);
+  },{passive:true});
+})();
+</script>
+<script id="sc-mypicks">
+/* Home → "Your picks": every game in the next 4 days across your NFL, Premier League
+   and Bowl Season pools, with one-tap picking right here. Picks save to the same place
+   the pool page uses, so they show up there instantly. CFB needs confidence points,
+   so its games link straight to that game in the pool. */
+var MP_DAYS=4, MP_KEYS={nfl:"nflpool", epl:"eplpool", bowl:"bowlpool", cfb:"cfbpool"};
+function _mpBase(g,key){
+  var n=g.data&&g.data[key]; if(!n) return null;
+  var path="groups/"+g.id+"/data/"+key, node=n;
+  if(n.seasons){ var y=Object.keys(n.seasons).sort().pop(); path+="/seasons/"+y; node=n.seasons[y]||{}; }
+  return {path:path, node:node};
+}
+function _mpRows(groups){
+  var me=ME(), now=Date.now(), end=now+MP_DAYS*864e5, rows=[];
+  (groups||[]).forEach(function(g){
+    if(!g||(g.players||[]).indexOf(me)<0) return;
+    groupPools(g).forEach(function(pool){
+      var key=MP_KEYS[pool.id]; if(!key||poolArchived(g,pool.id)) return;
+      if(displayStatusFor(g,pool)==="complete") return;
+      var b=_mpBase(g,key); if(!b||!b.node.games) return;
+      Object.keys(b.node.games).forEach(function(wk){
+        var gs=b.node.games[wk]||{}, pk=((b.node.picks||{})[wk]||{})[me]||{};
+        Object.keys(gs).forEach(function(id){
+          var gm=gs[id]||{}, ts=Number(gm.kickoffTs)||0;
+          if(!ts||ts<=now||ts>end||!gm.away||!gm.home||/^tbd/i.test(gm.away)||/^tbd/i.test(gm.home)) return;
+          rows.push({g:g, pool:pool, key:key, path:b.path, node:b.node, wk:wk, id:id, gm:gm, ts:ts, pick:pk[id]||null});
+        });
+      });
+    });
+  });
+  rows.sort(function(a,c){ return a.ts-c.ts || String(a.g.name).localeCompare(String(c.g.name)); });
+  return rows;
+}
+function _mpDone(r){ return !!(r.pick&&r.pick.side&&(r.key!=="cfbpool"||Number(r.pick.conf))); }
+function _mpDay(ts){
+  var d=new Date(ts), t=new Date(); t.setHours(0,0,0,0);
+  var diff=Math.round((new Date(d.getFullYear(),d.getMonth(),d.getDate())-t)/864e5);
+  return diff===0?"Today":diff===1?"Tomorrow":d.toLocaleDateString(undefined,{weekday:"long",month:"short",day:"numeric"});
+}
+function _mpTeam(r,sd){
+  var gm=r.gm, lg=sd==="away"?gm.awayLogo:gm.homeLogo, ab=(sd==="away"?gm.awayAbbrev:gm.homeAbbrev)||gm[sd];
+  var sub=r.key==="nflpool"?_psSpread(gm,sd):r.key==="eplpool"?(sd==="home"?"Home":"Away"):(sd==="home"?"Home":"Away");
+  return '<button class="mp-t'+(r.pick&&r.pick.side===sd?' on':'')+'" data-mp-side="'+sd+'">'+(lg?'<img src="'+x(lg)+'" alt="" loading="lazy" onerror="this.style.display=\'none\'">':'')+'<span><b>'+x(ab)+'</b><small>'+sub+'</small></span></button>';
+}
+function _mpRow(r,i){
+  var done=_mpDone(r), urgent=r.ts-Date.now()<6*3600e3;
+  var when=new Date(r.ts).toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"});
+  var title=r.gm.nick?x(r.gm.nick)+' &middot; ':'';
+  var h='<div class="mp-g'+(done?' done':'')+(urgent?' urgent':'')+(r.pick&&r.pick.side?' dim':'')+'" data-mp="'+i+'">';
+  h+='<div class="mp-meta"><span class="mp-pool">'+r.pool.icon+' '+title+x(r.g.name||"Group")+'</span><span class="mp-when">'+(urgent?'Locks '+_tfIn(r.ts)+' &middot; ':'')+when+'</span></div>';
+  if(r.key==="cfbpool"){
+    var u=r.pool.url+"?group="+encodeURIComponent(r.g.id)+"&user="+encodeURIComponent(ME())+"&week="+encodeURIComponent(r.wk)+"&game="+encodeURIComponent(r.id);
+    h+='<a class="mp-link" href="'+x(u)+'"><span>'+x((r.gm.awayAbbrev||r.gm.away)+' @ '+(r.gm.homeAbbrev||r.gm.home))+'</span><small>'+(done?'Picked &middot; edit':'Pick + confidence')+' &rsaquo;</small></a>';
+  } else if(r.key==="eplpool"){
+    h+='<div class="mp-tm">'+_mpTeam(r,"home")+'<button class="mp-t dr'+(r.pick&&r.pick.side==="draw"?' on':'')+'" data-mp-side="draw"><span><b>Draw</b></span></button>'+_mpTeam(r,"away")+'</div>';
+  } else h+='<div class="mp-tm">'+_mpTeam(r,"away")+_mpTeam(r,"home")+'</div>';
+  return h+'</div>';
+}
+var _mpCache=[];
+// Home can redraw from its saved copy before groups refresh; refill the list if it's empty.
+setInterval(function(){ var b=document.getElementById("my-picks"); if(b&&!b.__filled&&_allGroupsCache&&SC.screen==="profile") mpPaint(_allGroupsCache); },1200);
+function mpPaint(groups){
+  var box=document.getElementById("my-picks"); if(!box) return; box.__filled=true;
+  var rows=_mpRows(groups||_allGroupsCache); _mpCache=rows;
+  if(!rows.length){ box.innerHTML=""; return; }
+  var left=rows.filter(function(r){ return !_mpDone(r); }).length;
+  var LIMIT=10, all=!!SC._mpAll, show=all?rows:rows.slice(0,LIMIT);
+  var h='<div class="mp-wrap"><div class="mp-head"><div class="section-label">Your picks</div><span class="mp-sub">next '+MP_DAYS+' days</span>'+
+        '<span class="mp-pill'+(left?'':' ok')+'" id="mp-left">'+(left?left+' to make':'All set &#10003;')+'</span></div>';
+  var day="";
+  show.forEach(function(r,i){ var d=_mpDay(r.ts); if(d!==day){ day=d; h+='<div class="mp-day">'+x(d)+'</div>'; } h+=_mpRow(r,i); });
+  if(rows.length>LIMIT) h+='<button class="mp-more" data-mp-more="1">'+(all?'Show fewer':'Show all '+rows.length+' games')+'</button>';
+  box.innerHTML=h+'</div>';
+}
+document.addEventListener("click",function(e){
+  var more=e.target.closest&&e.target.closest("[data-mp-more]");
+  if(more){ SC._mpAll=!SC._mpAll; mpPaint(); return; }
+  var t=e.target.closest&&e.target.closest(".mp-t"); if(!t) return;
+  var card=t.closest(".mp-g"), r=_mpCache[+card.getAttribute("data-mp")]; if(!r) return;
+  if(r.ts<=Date.now()){ toast("&#128274; That game has kicked off","err"); return; }
+  var me=ME(), sd=t.getAttribute("data-mp-side"), same=!!(r.pick&&r.pick.side===sd);
+  var val=same?null:(r.key==="eplpool"?{side:sd}:{side:sd, conf:1});
+  // Update the screen straight away; Firebase catches up.
+  card.querySelectorAll(".mp-t").forEach(function(q){ q.classList.toggle("on", !same&&q===t); });
+  card.classList.toggle("done", !same); card.classList.toggle("dim", !same);
+  try{ if(navigator.vibrate) navigator.vibrate(8); }catch(_){}
+  var n=r.node; n.picks=n.picks||{}; n.picks[r.wk]=n.picks[r.wk]||{}; n.picks[r.wk][me]=n.picks[r.wk][me]||{};
+  if(val) n.picks[r.wk][me][r.id]=val; else delete n.picks[r.wk][me][r.id];
+  r.pick=val;
+  var left=_mpCache.filter(function(q){ return !_mpDone(q); }).length, pill=document.getElementById("mp-left");
+  if(pill){ pill.innerHTML=left?left+" to make":"All set &#10003;"; pill.classList.toggle("ok",!left); }
+  if(DB) DB.ref(r.path+"/picks/"+r.wk+"/"+me+"/"+r.id).set(val,function(err){ if(err) toast("Couldn&rsquo;t save that pick","err"); });
+  if(_grpCache[r.g.id]) delete _grpCache[r.g.id];
+  // Up next + the app icon badge follow along.
+  try{ var tf=document.getElementById("today-feed"); if(tf&&_allGroupsCache) tf.innerHTML=todayFeed(_allGroupsCache); }catch(_){}
+  if(!same){ var nm=sd==="draw"?"Draw":(r.gm[(sd==="away"?"awayAbbrev":"homeAbbrev")]||r.gm[sd]); toast("&#10003; "+x(nm),"ok"); }
+});
 </script>
 </body>
 </html>
