@@ -1104,6 +1104,14 @@ a.tf-card:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--border)
 .tf-card.down .tf-tag{background:var(--cream,#fdf8ee);color:var(--muted)}
 .tf-t{font-size:15px;font-weight:900;white-space:nowrap;line-height:1.15;margin-top:2px}
 .tf-s{font-size:11px;font-weight:700;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tf-card.act{background:var(--gold-bg,#fffbe8);border-color:var(--border);box-shadow:3px 3px 0 var(--gold-dark,#b89a00)}
+.tf-card.act .tf-tag{background:var(--gold,#e8c840);color:#111}
+.tf-card.act.urgent{background:var(--red-bg,#ffe8e8);box-shadow:3px 3px 0 var(--red,#c0392b)}
+.tf-card.act.urgent .tf-tag{background:var(--red2,#e85555);color:#fff;animation:tfPulse 1.6s ease-in-out infinite}
+@keyframes tfPulse{50%{opacity:.6}}
+.tf-go{margin-top:4px;font-size:11px;font-weight:900;color:var(--gold-dark,#b89a00)}
+.tf-card.act.urgent .tf-go{color:var(--red,#c0392b)}
+.tf-card:not(.act){box-shadow:2px 2px 0 var(--border)}
 .me-theme{display:inline-flex;gap:3px;margin-top:8px;padding:3px;border:2px solid var(--border);border-radius:999px;background:var(--card,#fff)}
 .me-theme button{border:0;background:none;border-radius:999px;padding:4px 10px;font-family:inherit;font-size:11px;font-weight:900;color:var(--muted);cursor:pointer}
 .me-theme button.on{background:var(--gold,#e8c840);color:#111}
@@ -1201,7 +1209,7 @@ body.ps-open{overflow:hidden}
   window.addEventListener("pageshow",function(){ var r=document.getElementById("root"); if(r) r.style.opacity=""; });
   // Background caching of the app files (needs sw.js next to this page).
   if("serviceWorker" in navigator && location.protocol==="https:"){
-    window.addEventListener("load",function(){ navigator.serviceWorker.register("sw.js").catch(function(){}); });
+    window.addEventListener("load",function(){ navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(function(r){ document.addEventListener("visibilitychange",function(){ if(document.visibilityState==="visible") r.update().catch(function(){}); }); }).catch(function(){}); });
   }
 })();
 </script>
@@ -1765,6 +1773,9 @@ var SC = {
   joinCode: "",
   error: "",
 };
+// Pool dates (season status, archive flags) from last visit, so archived pools never flash on screen before the live copy arrives.
+try{ var _pdc=localStorage.getItem("sc_pooldates"); if(_pdc) SC._poolDates=JSON.parse(_pdc); }catch(e){}
+function _savePoolDates(){ try{ if(SC._poolDates) localStorage.setItem("sc_pooldates",JSON.stringify(SC._poolDates)); }catch(e){} }
 
 var DB = null;
 var AUTH = null;
@@ -1943,20 +1954,20 @@ function todayFeed(groups){
       var due=key?_tfDue(g,key):null;
       if(due&&due.left){
         var hrs=(due.next-Date.now())/3600e3;
-        items.push({p:hrs<6?0:1, tag:"Locks in "+_tfIn(due.next), tone:hrs<6?"hot":"open", t:due.left+" pick"+(due.left!==1?"s":"")+" left", s:pool.icon+" "+nm, u:u});
+        items.push({p:hrs<6?0:1, act:true, urgent:hrs<6, tag:"Locks in "+_tfIn(due.next), t:due.left+" pick"+(due.left!==1?"s":"")+" left", s:pool.icon+" "+nm, u:u, go:"Make picks"});
       }
       if(pool.id==="bowl"){
         var bn=_tfNode(g,"bowlpool"), br=bn&&bn.bracket, cfg=(br&&br.cfg)||{};
         var lk=Math.min(Number(cfg.lockTs)||9e15, Number(cfg.firstKick)||9e15);
         var made=Object.keys(((br&&br.picks)||{})[me]||{}).filter(function(k){ return br.picks[me][k]; }).length;
         if(cfg.seeds&&!cfg.locked&&lk>Date.now()&&made<11)
-          items.push({p:(lk-Date.now())<6*3600e3?0:1, tag:"Bracket &middot; "+_tfIn(lk), tone:"open", t:made+"/11 picked", s:"&#127942; "+nm, u:u});
+          items.push({p:(lk-Date.now())<6*3600e3?0:1, act:true, urgent:(lk-Date.now())<6*3600e3, tag:"Locks in "+_tfIn(lk), t:"Bracket "+made+"/11", s:"&#127942; "+nm, u:u, go:"Finish bracket"});
       }
       if(!due){
         if(st==="open"){
           var pd=(SC._poolDates&&SC._poolDates[pool.id])||{}, lks=pd.lockDate||pool.lockDate;
           var lt=lks?(String(lks).indexOf("T")>=0?new Date(lks):new Date(lks+"T12:00:00")).getTime():0;
-          if(lt>Date.now()&&lt-Date.now()<72*3600e3) items.push({p:lt-Date.now()<6*3600e3?0:1, tag:"Locks in "+_tfIn(lt), tone:"open", t:x(pool.shortName||pool.name), s:pool.icon+" "+nm, u:u});
+          if(lt>Date.now()&&lt-Date.now()<72*3600e3) items.push({p:lt-Date.now()<6*3600e3?0:1, act:true, urgent:lt-Date.now()<6*3600e3, tag:"Locks in "+_tfIn(lt), t:x(pool.shortName||pool.name), s:pool.icon+" "+nm, u:u, go:"Make picks"});
         }
       }
       if(st==="locked"){
@@ -1975,7 +1986,12 @@ function todayFeed(groups){
   var h='<div class="tf-wrap"><div class="section-label tf-lbl">Up next</div><div class="tf-deck">';
   items.forEach(function(it){
     var tag='<span class="tf-tag">'+it.tag+'</span>';
-    h+='<'+(it.u?'a href="'+x(it.u)+'"':'div')+' class="tf-card '+it.tone+'">'+tag+'<b class="tf-t">'+it.t+'</b><span class="tf-s">'+it.s+'</span></'+(it.u?'a':'div')+'>';
+    // Only cards that need you are tappable: yellow normally, red inside 6 hours.
+    if(it.act&&it.u){
+      h+='<a href="'+x(it.u)+'" class="tf-card act'+(it.urgent?' urgent':'')+'">'+tag+'<b class="tf-t">'+it.t+'</b><span class="tf-s">'+it.s+'</span><span class="tf-go">'+it.go+' &rsaquo;</span></a>';
+    } else {
+      h+='<div class="tf-card '+(it.tone||'')+'">'+tag+'<b class="tf-t">'+it.t+'</b><span class="tf-s">'+it.s+'</span></div>';
+    }
   });
   return h+'</div></div>';
 }
@@ -8962,7 +8978,7 @@ document.addEventListener("click",function(e){
   var pd=SC._poolDates[pid], up={};
   if(t.hasAttribute("data-arch-now")){
     up["globalSettings/poolDates/"+pid+"/archivedAt"]=Date.now(); pd.archivedAt=Date.now();
-    DB.ref().update(up,function(err){ toast(err?"Could not archive":"&#128230; "+x(pool.shortName||pool.name)+" archived",err?"":"ok"); draw(); });
+    DB.ref().update(up,function(err){ _savePoolDates(); toast(err?"Could not archive":"&#128230; "+x(pool.shortName||pool.name)+" archived",err?"":"ok"); draw(); });
     return;
   }
   if(!confirm("Bring "+(pool.shortName||pool.name)+" back out of the archive?"+(pool.kind==="season"?" Its season status goes back to Preseason.":" Its status goes back to Soon."))) return;
@@ -8974,7 +8990,7 @@ document.addEventListener("click",function(e){
   } else {
     up["globalSettings/statuses/"+pid]="coming-soon"; if(!SC.globalStatuses) SC.globalStatuses={}; SC.globalStatuses[pid]="coming-soon";
   }
-  DB.ref().update(up,function(err){ toast(err?"Could not restore":"&#8635; "+x(pool.shortName||pool.name)+" restored",err?"":"ok"); draw(); });
+  DB.ref().update(up,function(err){ _savePoolDates(); toast(err?"Could not restore":"&#8635; "+x(pool.shortName||pool.name)+" restored",err?"":"ok"); draw(); });
 },false);
 
 // Has this pool been archived — stood down after its result was recorded?
@@ -9230,7 +9246,10 @@ function subscribeGlobalStatuses() {
   });
   // Load pool dates for timing hints + auto-snap
   DB.ref("globalSettings/poolDates").once("value", function(sn){
+    var _pdOld=JSON.stringify(SC._poolDates||{});
     SC._poolDates = sn.val() || {};
+    _savePoolDates();
+    if(JSON.stringify(SC._poolDates)!==_pdOld && (SC.screen==="profile"||SC.screen==="hub")){ _standingsCache={}; var _pg=document.getElementById("profile-groups"); if(_pg) _pg.__sig=null; scheduleDraw(); }
     autoSnapStatuses();
     // Season groups only qualify once seasonStatus is known. If this landed after
     // the splash rendered, that list is stale — redraw it.
@@ -9950,6 +9969,23 @@ function eiSwap(root){
   </div>
 </div>
 <script id="sc-update">
+/* Safety net: if this page ever comes up blank (an old saved copy, or a tab the phone
+   froze in the background), reload it once instead of leaving an empty screen. */
+(function(){
+  function check(){
+    setTimeout(function(){
+      var r=document.getElementById("root")||document.getElementById("app");
+      if(document.querySelector(".boot-wrap,.boot-dots,.is-snap")) return;   // still starting up — not blank
+      var empty=!document.body||(!document.body.innerText.trim()&&!document.querySelector("img,canvas,svg,iframe"))||(r&&!r.innerHTML.trim());
+      if(!empty) return;
+      try{ var k="sc_blank_"+location.pathname, last=+sessionStorage.getItem(k)||0; if(Date.now()-last<60000) return; sessionStorage.setItem(k,Date.now()); }catch(_){ return; }
+      location.reload();
+    },6000);
+  }
+  addEventListener("load",check);
+  addEventListener("pageshow",function(e){ if(e.persisted) check(); });
+  document.addEventListener("visibilitychange",function(){ if(document.visibilityState==="visible") check(); });
+})();
 /* A newer copy of this page arrived in the background. If it lands in the first
    moments after opening (before you've touched anything), swap to it quietly;
    otherwise it's simply used next time. No banner. */
