@@ -3,6 +3,37 @@
 <head>
 <meta charset="UTF-8"/>
 <script src="scorecery.js"></script>
+<script id="sc-espn-days">
+/* ESPN's soccer scoreboard no longer accepts a date RANGE (dates=A-B is rejected).
+   Any soccer range request on this page is split into one request per day and the
+   results merged, so every caller (import, results, live scores, auto-setup) works. */
+(function(){
+  var F=window.fetch.bind(window);
+  function ds(d){ return d.getFullYear()+("0"+(d.getMonth()+1)).slice(-2)+("0"+d.getDate()).slice(-2); }
+  function pd(x){ return new Date(+x.slice(0,4), +x.slice(4,6)-1, +x.slice(6,8)); }
+  window.fetch=function(u,o){
+    try{
+      var s=typeof u==="string"?u:(u&&u.url)||"";
+      var m=/\/sports\/soccer\//.test(s)&&s.match(/([?&])dates=(\d{8})-(\d{8})/);
+      if(m){
+        var days=[], b=pd(m[3]);
+        for(var d=pd(m[2]); d<=b&&days.length<40; d.setDate(d.getDate()+1)) days.push(ds(d));
+        return Promise.all(days.map(function(day){
+          return F(s.replace(m[0], m[1]+"dates="+day), o).then(function(r){ return r.ok?r.json():null; }).catch(function(){ return null; });
+        })).then(function(list){
+          var seen={}, ev=[], base=null, ok=false;
+          list.forEach(function(j){ if(!j) return; ok=true; if(!base) base=j; (j.events||[]).forEach(function(e){ var k=e.id||JSON.stringify(e).slice(0,80); if(!seen[k]){ seen[k]=1; ev.push(e); } }); });
+          if(!ok) throw new TypeError("ESPN unreachable");
+          ev.sort(function(a,b){ return String(a.date).localeCompare(String(b.date)); });
+          var out={}; for(var k in base) out[k]=base[k]; out.events=ev;
+          return new Response(JSON.stringify(out),{status:200,headers:{"Content-Type":"application/json"}});
+        });
+      }
+    }catch(e){}
+    return F(u,o);
+  };
+})();
+</script>
 
 <link rel="apple-touch-icon" sizes="512x512" href="/poolplay-icon.png">
 <link rel="icon" type="image/png" href="/poolplay-icon.png">
@@ -4704,7 +4735,7 @@ fetchRankings();
   window.scRolloverDue=rolloverDue;
   function rollover(t){
     try{ localStorage.setItem("sc_roll_"+BASE+"_"+t,String(Date.now())); }catch(_){}
-    var url=KIND==="nfl"?nflUrl(t,1,2):eplUrl(t+"-08-01",t+"-09-15");
+    var url=KIND==="nfl"?nflUrl(t,1,2):eplUrl(t+"-08-08",t+"-08-31");
     AS.running=true;
     getJSON(url).then(function(data){
       var now=Date.now(), games=(parseEspnSchedule(data)||[]).filter(function(g){ return g.kickoffTs&&g.kickoffTs>now; });
