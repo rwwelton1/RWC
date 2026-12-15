@@ -2771,9 +2771,19 @@ var _WC_PTS={groupWinner:2,qualifier:1,wildcard:1,perfectGroup:2};
 
 
 
+// One live listener per group at most, and only while that group's page is open.
+// (Each visit used to add another listener on the group's whole data, and every
+// pick saved from Home then rebuilt that data once per listener — the freeze.)
+var _grpSubs={};
+function scUnsubscribeGroups(keepId){
+  Object.keys(_grpSubs).forEach(function(k){ if(k===keepId) return; try{ _grpSubs[k].forEach(function(r){ r.off(); }); }catch(_){} delete _grpSubs[k]; });
+}
 function subscribeGroup(id) {
   if(!DB) return;
-  DB.ref("groups/"+id+"/data").on("value", function(sn){
+  scUnsubscribeGroups(id);
+  if(_grpSubs[id]&&_grpSubs[id].data) return;
+  var _ref=DB.ref("groups/"+id+"/data"); (_grpSubs[id]=_grpSubs[id]||[]).push(_ref); _grpSubs[id].data=true;
+  _ref.on("value", function(sn){
     if(SC.group && SC.group.id===id) {
       SC.group.data = sn.val() || {statuses:{},results:{}};
       
@@ -2810,7 +2820,9 @@ function subscribeGroup(id) {
 
 function subscribeGroupPlayers(id) {
   if(!DB) return;
-  DB.ref("groups/"+id+"/players").on("value", function(sn){
+  if(_grpSubs[id]&&_grpSubs[id].players) return;
+  var _pref=DB.ref("groups/"+id+"/players"); (_grpSubs[id]=_grpSubs[id]||[]).push(_pref); _grpSubs[id].players=true;
+  _pref.on("value", function(sn){
     if(SC.group && SC.group.id===id) {
       SC.group.players = sn.val() || [];
       // Re-subscribe WC data now that we have the players list
@@ -2900,7 +2912,11 @@ window.addEventListener("message",function(e){
 // Heavy background work (hidden Prophescore, background pool refreshes) shares the
 // phone's main thread with what you're tapping, so it waits until you've been still a moment.
 var SC_LAST_TOUCH=0;
-["touchstart","pointerdown","keydown","wheel"].forEach(function(ev){ document.addEventListener(ev,function(){ SC_LAST_TOUCH=Date.now(); },{passive:true,capture:true}); });
+["touchstart","pointerdown","keydown","wheel"].forEach(function(ev){ document.addEventListener(ev,function(){
+  SC_LAST_TOUCH=Date.now();
+  // A background refresh is mid-load: stop it so your tap isn't stuck behind it. It retries later.
+  var c=_bgNext&&_bgNext._cur; if(c&&!c.done) c.abort();
+},{passive:true,capture:true}); });
 function scWhenQuiet(fn, quiet){
   quiet=quiet||3000;
   (function wait(){
@@ -2917,7 +2933,7 @@ function psPreload(){
   if(location.hash==="#prophescore") go();
   else setTimeout(function(){
     if(document.visibilityState!=="visible") return;
-    scWhenQuiet(function(){ if(window.requestIdleCallback) requestIdleCallback(go,{timeout:4000}); else go(); }, 3500);
+    scWhenQuiet(function(){ if(window.requestIdleCallback) requestIdleCallback(go,{timeout:4000}); else go(); }, 12000);
   },3000);
 }
 
@@ -3183,19 +3199,26 @@ function bgRefreshMaybe(groups){
 }
 function _bgNext(){
   if(_bgBusy||!_bgQ.length) return;
-  if(Date.now()-SC_LAST_TOUCH<4000||document.visibilityState!=="visible"){ clearTimeout(_bgNext._t); _bgNext._t=setTimeout(_bgNext,1500); return; }
+  if(Date.now()-SC_LAST_TOUCH<10000||document.visibilityState!=="visible"||document.getElementById("pks-root")){ clearTimeout(_bgNext._t); _bgNext._t=setTimeout(_bgNext,2000); return; }
   var job=_bgQ.shift(); _bgBusy=true;
   try{ localStorage.setItem(job.tk, String(Date.now())); }catch(_){}
   var f=document.createElement("iframe");
   f.src=job.url; f.setAttribute("aria-hidden","true"); f.tabIndex=-1;
   f.style.cssText="position:fixed;left:-9999px;top:0;width:390px;height:700px;opacity:0;pointer-events:none;border:0";
   var finished=false;
+  var cur=_bgNext._cur={done:false, abort:function(){
+    if(finished) return; finished=true; cur.done=true; window.removeEventListener("message",onMsg);
+    try{ f.remove(); }catch(_){}
+    try{ localStorage.removeItem(job.tk); }catch(_){}
+    _bgQ.unshift(job); _bgBusy=false; setTimeout(_bgNext,3000);
+  }};
   function fin(){
-    if(finished) return; finished=true; window.removeEventListener("message",onMsg);
+    if(finished) return; finished=true; cur.done=true; window.removeEventListener("message",onMsg);
     setTimeout(function(){ f.remove(); },500);
     if(_grpCache[job.gid]) delete _grpCache[job.gid];
     var pg=document.getElementById("profile-groups"); if(pg) pg.__sig=null;
-    if(SC.screen==="profile"&&!document.getElementById("pks-root")) draw();
+    // Repaint Home with the fresh standings, but not under your finger.
+    scWhenQuiet(function(){ if(SC.screen==="profile"&&!document.getElementById("pks-root")) draw(); }, 2000);
     _bgBusy=false; setTimeout(_bgNext,3000);
   }
   function onMsg(e){ if(e.source===f.contentWindow&&e.data&&e.data.sc==="bg-done") fin(); }
@@ -3227,6 +3250,7 @@ function apAfterPaint(){
   if(!root.querySelector(".app-tabbar")){ var tb=appTabBar(); if(tb) root.insertAdjacentHTML("beforeend",tb); }
   document.body.classList.toggle("has-tabbar",!!root.querySelector(".app-tabbar"));
   document.body.setAttribute("data-screen",s);
+  if(s!=="hub"&&s!=="created"&&!SC.group) scUnsubscribeGroups(null);
   if(AP.last!==null&&AP.last!==s){
     var a=AP.rank[AP.last], b=AP.rank[s], cls=(a==null||b==null)?"ap-up":b>a?"ap-fwd":b<a?"ap-back":"ap-up";
     var rapid=Date.now()-(AP._navAt||0)<600; AP._navAt=Date.now();
