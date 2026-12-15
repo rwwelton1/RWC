@@ -39,15 +39,15 @@ export const PAY = {
 // ── the store ───────────────────────────────────────────────────────────────
 // k: emoji | theme | logo | card | font. p: price. v: the emoji, theme id, ESPN team id, or card id.
 export const CATALOG = {
-  // Themes recolour the whole site: accents, buttons and the SCORECERY logo.
-  th_ocean:    { k: "theme", p: 300, n: "Ocean",      v: "ocean",    c: ["#38bdf8", "#0369a1", "#0c4a6e"] },
-  th_forest:   { k: "theme", p: 300, n: "Forest",     v: "forest",   c: ["#4ade80", "#15803d", "#14532d"] },
-  th_sunset:   { k: "theme", p: 300, n: "Sunset",     v: "sunset",   c: ["#fb923c", "#e11d48", "#7c2d12"] },
-  th_bubble:   { k: "theme", p: 400, n: "Bubblegum",  v: "bubble",   c: ["#f472b6", "#a855f7", "#701a75"] },
-  th_ice:      { k: "theme", p: 400, n: "Ice",        v: "ice",      c: ["#a5f3fc", "#60a5fa", "#1e3a8a"] },
-  th_crimson:  { k: "theme", p: 500, n: "Crimson",    v: "crimson",  c: ["#f87171", "#b91c1c", "#450a0a"] },
-  th_neon:     { k: "theme", p: 600, n: "Neon",       v: "neon",     c: ["#a3e635", "#22d3ee", "#7e22ce"] },
-  th_royal:    { k: "theme", p: 800, n: "Royal Gold", v: "royal",    c: ["#fde047", "#a16207", "#3b0764"] },
+  // Themes change the whole look of the app (colours, fonts, cards, backgrounds). pv drives the store preview.
+  th_bcast07:    { k: "theme", p: 600, n: "Primetime '07",   v: "bcast07",    pv: { bg: "#0d0f13", card: "#1a1d23", ink: "#f5f5f5", acc: "#e1251b", f: "'Oswald',sans-serif", it: 1 }, d: "Mid-2000s sports broadcast: chrome, gloss and red lower-thirds" },
+  th_scoreboard: { k: "theme", p: 500, n: "Stadium Scoreboard", v: "scoreboard", pv: { bg: "#050505", card: "#0e0e0e", ink: "#ffcf4a", acc: "#ffb000", f: "'VT323',monospace" }, d: "Amber LED lights on black" },
+  th_gridiron:   { k: "theme", p: 400, n: "Gridiron",        v: "gridiron",   pv: { bg: "#2f7d32", card: "#ffffff", ink: "#102414", acc: "#ffd23f", f: "'Graduate',serif" }, d: "Turf, yard lines and varsity lettering" },
+  th_hardwood:   { k: "theme", p: 400, n: "Hardwood",        v: "hardwood",   pv: { bg: "#d9a066", card: "#fffaf2", ink: "#2a1806", acc: "#ff7a1a", f: "'Bungee',sans-serif" }, d: "Court planks and basketball orange" },
+  th_ballpark:   { k: "theme", p: 400, n: "Ballpark '55",    v: "ballpark",   pv: { bg: "#f3ead7", card: "#fffdf6", ink: "#1d2b4f", acc: "#c8102e", f: "'Yellowtail',cursive" }, d: "Vintage baseball: cream, navy and stitched script" },
+  th_rink:       { k: "theme", p: 400, n: "Center Ice",      v: "rink",       pv: { bg: "#eef6fb", card: "#ffffff", ink: "#0b2545", acc: "#d62828", f: "'Bebas Neue',sans-serif" }, d: "Fresh ice with red and blue lines" },
+  th_arcade:     { k: "theme", p: 500, n: "16-Bit Sports",   v: "arcade",     pv: { bg: "#0b0b2b", card: "#15154a", ink: "#f1f1ff", acc: "#ff3fa4", f: "'Press Start 2P',monospace" }, d: "Retro sports video game, pixels and all" },
+  th_boxscore:   { k: "theme", p: 300, n: "Box Score",       v: "boxscore",   pv: { bg: "#efece4", card: "#fbfaf6", ink: "#1a1a1a", acc: "#1a1a1a", f: "Georgia,serif", it: 1 }, d: "The morning sports page in black and white" },
   // Profile emojis (the free set stays free).
   em_alien:    { k: "emoji", p: 60,  v: "👽" }, em_robot:  { k: "emoji", p: 60,  v: "🤖" }, em_ghost:  { k: "emoji", p: 60,  v: "👻" },
   em_ninja:    { k: "emoji", p: 80,  v: "🥷" }, em_wizard: { k: "emoji", p: 80,  v: "🧙" }, em_pirate: { k: "emoji", p: 80,  v: "🏴‍☠️" },
@@ -134,15 +134,7 @@ export const CATALOG = {
   tf_marker: { k: "font", p: 250, n: "Sharpie", v: "marker" },
   tf_arcade: { k: "font", p: 250, n: "Arcade", v: "arcade" },
   tf_tall: { k: "font", p: 300, n: "Scoreboard", v: "tall" },
-  // more themes, name cards and fonts
-  th_maroon: { k: "theme", p: 400, n: "Maroon & Gold", v: "maroon", c: ["#f2c75c", "#7a1f2b", "#3b0a12"] },
-  th_navy: { k: "theme", p: 400, n: "Midnight Navy", v: "navy", c: ["#93c5fd", "#1e3a8a", "#0b1533"] },
-  th_orange: { k: "theme", p: 400, n: "Orange Crush", v: "orange", c: ["#ff8a1f", "#c2410c", "#431407"] },
-  th_purple: { k: "theme", p: 450, n: "Purple Reign", v: "purple", c: ["#c084fc", "#6d28d9", "#2e1065"] },
-  th_kelly: { k: "theme", p: 450, n: "Kelly Green", v: "kelly", c: ["#4ade80", "#047857", "#022c22"] },
-  th_carolina: { k: "theme", p: 450, n: "Carolina Blue", v: "carolina", c: ["#7bafd4", "#13294b", "#0a1528"] },
-  th_silver: { k: "theme", p: 500, n: "Silver Bullet", v: "silver", c: ["#d4d4d8", "#52525b", "#18181b"] },
-  th_blackgold: { k: "theme", p: 650, n: "Black & Gold", v: "blackgold", c: ["#facc15", "#111111", "#3f3f46"] },
+  // more name cards and fonts
   nc_chalk: { k: "card", p: 200, n: "Chalkboard", v: "chalk" },
   nc_denim: { k: "card", p: 200, n: "Denim", v: "denim" },
   nc_yard: { k: "card", p: 250, n: "Yard Lines", v: "yard" },

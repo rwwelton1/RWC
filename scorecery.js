@@ -3,19 +3,22 @@
 (function(){
   var KEY="sc_theme", mq=window.matchMedia?matchMedia("(prefers-color-scheme: dark)"):null;
   function want(){ var m="auto"; try{ m=localStorage.getItem(KEY)||"auto"; }catch(e){} return m==="dark"||(m==="auto"&&mq&&mq.matches); }
+  // Store themes that bring their own light or dark look (everything else follows Auto/Light/Dark).
+  var DARK_SKINS={bcast07:1,scoreboard:1,arcade:1}, LIGHT_SKINS={gridiron:1,hardwood:1,ballpark:1,rink:1,boxscore:1};
+  function curSkin(){ try{ return localStorage.getItem("sc_skin")||""; }catch(e){ return ""; } }
   function apply(){
-    var on=want(); document.documentElement.classList.toggle("sc-dark",on);
+    var sk=curSkin(), on=DARK_SKINS[sk]?true:LIGHT_SKINS[sk]?false:want(); document.documentElement.classList.toggle("sc-dark",on);
     var tc=document.querySelector('meta[name="theme-color"]'); if(tc) tc.setAttribute("content",on?"#14161a":"#f5f0e8");
   }
   apply();
   if(mq&&mq.addEventListener) mq.addEventListener("change",apply);
   window.addEventListener("storage",function(e){ if(e.key===KEY) apply(); });
   // Store themes: recolour accents and the logo (html[data-skin], styles in scorecery.css).
-  function skin(){ try{ var v=localStorage.getItem("sc_skin")||""; if(v) document.documentElement.setAttribute("data-skin",v); else document.documentElement.removeAttribute("data-skin"); }catch(e){} }
+  function skin(){ try{ var v=localStorage.getItem("sc_skin")||""; if(v) document.documentElement.setAttribute("data-skin",v); else document.documentElement.removeAttribute("data-skin"); }catch(e){} apply(); }
   skin(); window.addEventListener("storage",function(e){ if(e.key==="sc_skin") skin(); });
   window.scSkin=function(v){ if(v===undefined){ try{ return localStorage.getItem("sc_skin")||""; }catch(e){ return ""; } } try{ if(v) localStorage.setItem("sc_skin",v); else localStorage.removeItem("sc_skin"); }catch(e){} skin(); };
   // Team-style fonts sold in the Store. The stylesheet is tiny; each font only downloads when a name uses it.
-  try{ var fl=document.createElement("link"); fl.rel="stylesheet"; fl.href="https://fonts.googleapis.com/css2?family=Yellowtail&family=Graduate&family=Alfa+Slab+One&family=Rye&family=UnifrakturMaguntia&family=Black+Ops+One&family=Kaushan+Script&family=Permanent+Marker&family=Press+Start+2P&family=Teko:wght@600&family=Bebas+Neue&family=Bungee&family=Pacifico&family=Righteous&family=Special+Elite&family=Faster+One&family=Pirata+One&family=Monoton&display=swap"; (document.head||document.documentElement).appendChild(fl); }catch(e){}
+  try{ var fl=document.createElement("link"); fl.rel="stylesheet"; fl.href="https://fonts.googleapis.com/css2?family=Yellowtail&family=Graduate&family=Alfa+Slab+One&family=Rye&family=UnifrakturMaguntia&family=Black+Ops+One&family=Kaushan+Script&family=Permanent+Marker&family=Press+Start+2P&family=Teko:wght@600&family=Bebas+Neue&family=Bungee&family=Pacifico&family=Righteous&family=Special+Elite&family=Faster+One&family=Pirata+One&family=Monoton&family=VT323&family=Oswald:wght@600;700&display=swap"; (document.head||document.documentElement).appendChild(fl); }catch(e){}
   window.scTheme=function(v){ if(v===undefined){ try{ return localStorage.getItem(KEY)||"auto"; }catch(e){ return "auto"; } } try{ localStorage.setItem(KEY,v); }catch(e){} apply(); };
 })();
 
