@@ -186,13 +186,17 @@
 (function(){
   function typing(){ var a=document.activeElement; return !!(a&&(/^(TEXTAREA|SELECT)$/.test(a.tagName)||(a.tagName==="INPUT"&&!/^(checkbox|radio|button|submit|reset|range|color|file|image)$/i.test(a.type||"")))||(a&&a.isContentEditable)); }
   var de=document.documentElement;
+  // Only hide the bar when a keyboard is really up: a box can have focus with no keyboard
+  // (autofocus, or after the keyboard is dismissed), and the bar must stay then.
+  var VV=window.visualViewport;
+  function kbUp(){ return VV?(window.innerHeight-VV.height>120):true; }
   function settle(){
-    var t=typing(); de.classList.toggle("sc-typing",t);
+    var t=typing()&&kbUp(); de.classList.toggle("sc-typing",t);
     if(!t){ try{ window.scrollTo(window.pageXOffset, window.pageYOffset); }catch(_){} }
   }
-  document.addEventListener("focusin",function(){ if(typing()) de.classList.add("sc-typing"); });
+  document.addEventListener("focusin",function(){ if(typing()){ setTimeout(settle,350); setTimeout(settle,800); } });
   document.addEventListener("focusout",function(){ setTimeout(settle,90); });
-  if(window.visualViewport) visualViewport.addEventListener("resize",function(){ if(!typing()) settle(); });
+  if(VV) VV.addEventListener("resize",function(){ settle(); });
   document.addEventListener("visibilitychange",function(){ if(document.visibilityState==="visible") setTimeout(settle,50); });
   window.addEventListener("pageshow",function(){ setTimeout(settle,50); });
 })();
@@ -246,7 +250,10 @@
     var away=hiddenAt?Date.now()-hiddenAt:0; hiddenAt=0;
     // Long time away: start fresh, unless you're mid-typing something.
     var a=document.activeElement, typing=a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value;
-    if(standalone&&away>15*60e3&&!typing){ location.reload(); return; }
+    // Installed app away 20s+: reload rather than trust the old screen to repaint (iPhone
+    // sometimes brings it back black). Pages paint instantly from their saved copy.
+    var top=true; try{ top=window.self===window.top; }catch(_){ top=false; }
+    if(standalone&&top&&away>20e3&&!typing){ location.reload(); return; }
     revive();
   });
   window.addEventListener("pageshow",function(e){ if(e.persisted) revive(); });
