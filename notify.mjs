@@ -1,13 +1,15 @@
-// Scorecery notification sender. Runs every 15 minutes from GitHub Actions
+// Scorecery notification sender. Runs every 30 minutes from GitHub Actions
 // (.github/workflows/notify.yml). Reads Firebase, works out who needs a nudge,
 // and sends web push notifications to the phones players turned them on for.
 //
 // Players choose categories in the Me tab (users/<uid>/notify/<category> = false to mute):
+//   (each push also carries the badge: how many of your groups still need picks)
 //   lock      ⏰ picks closing soon, game-day digests, brackets about to lock
 //   slate     🏈 a new week / round / matchweek was loaded
 //   results   ✅ week finished (your record, who won it, your rank and moves), bowl-day recaps, brackets revealed
 //   standings 🏆 pool winners and podium finishes
 //   pools     🆕 an event pool opens or locks today
+//   psedge    Prophescore: a Large model edge within 6 hours of kickoff (opt-in: notify/psedge = true)
 //
 // Everything sent is logged under notifyLog/<group>/<pool>/ so nothing repeats.
 // The first time a group (or a pool in it) is seen, events are logged silently.
@@ -101,10 +103,10 @@ async function userOf(uid) {
   return users[uid];
 }
 let sent = 0, skipped = 0;
-const QUEUE = [], OWED = {};          // OWED[uid] = picks still to make (all groups) → app badge
+const QUEUE = [], OWED = {};          // OWED[uid] = {groupId: 1} for groups still needing picks → app badge
 async function send(uid, cat, payload) { QUEUE.push([uid, cat, payload]); }
 async function deliver(uid, cat, payload) {
-  payload = { ...payload, badge: OWED[uid] || 0 };
+  payload = { ...payload, badge: Object.keys(OWED[uid] || {}).length };
   const u = await userOf(uid);
   if (u.prefs[cat] === false || !Object.keys(u.push).length) { skipped++; return; }
   for (const [id, s] of Object.entries(u.push)) {
@@ -143,7 +145,7 @@ async function weekly(ctx, pid) {
     const upcoming = list.filter((x) => x.ts > NOW && x.ts - NOW < 7 * D);
     if (upcoming.length && !wkLocked) {
       const pk = await picksOf(w);
-      for (const uid of players) OWED[uid] = (OWED[uid] || 0) + upcoming.filter((x) => !done((pk[uid] || {})[x.id], cfg)).length;
+      for (const uid of players) if (upcoming.some((x) => !done((pk[uid] || {})[x.id], cfg))) (OWED[uid] ||= {})[gid] = 1;
     }
 
     // 🏈 New slate
@@ -259,7 +261,7 @@ async function weekly(ctx, pid) {
         for (const uid of players) {
           const n = Object.keys(bp[uid] || {}).length;
           if (n >= BRACKET_GAMES) continue;
-          if (lock - NOW < 7 * D) OWED[uid] = (OWED[uid] || 0) + (BRACKET_GAMES - n);
+          if (lock - NOW < 7 * D) (OWED[uid] ||= {})[gid] = 1;
           if (n === 0 && lock - NOW <= D) {
             const key = `bracket~empty~${lock}~${uid}`; if (log[key]) continue; log[key] = NOW; if (quiet) continue;
             await send(uid, "lock", { title: `🏆 Your CFP bracket locks in ${until(lock - NOW)}`, body: `${gname}: you haven't filled it out yet — it's half the pool.`, url: link(uid) + "&tab=bracket", tag: `bracket-${gid}` });
@@ -330,6 +332,30 @@ for (const gid of gids) {
   for (const pid of Object.keys(L)) for (const k of Object.keys(L[pid] || {})) if (k !== "~ranks" && typeof L[pid][k] === "number" && NOW - L[pid][k] > 30 * D) delete L[pid][k];
   if (!DRY && Object.keys(L).length) await db.ref(`notifyLog/${gid}`).set(L);
 }
+// ── Prophescore: Large edges, once per game, to players who opted in ─────────
+try {
+  const now = (await val("ps/now")) || {}, plog = (await val("notifyLog/_ps")) || {}, fresh = [];
+  const NAME = { nfl: "NFL", cfb: "CFB", cbb: "CBB", nhl: "NHL", epl: "EPL" };
+  for (const [sp, n] of Object.entries(now)) {
+    if (!n || NOW - (n.t || 0) > 12 * H) continue;
+    for (const g of n.games || []) {
+      if (g.st !== "pre" || (g.tier || 0) < 3 || g.ko - NOW > 6 * H || g.ko < NOW || plog[g.id]) continue;
+      const team = g.side === "home" ? g.h.ab : g.side === "away" ? g.a.ab : "Draw";
+      fresh.push({ id: g.id, sp, title: `Prophescore ${NAME[sp] || sp.toUpperCase()}: ${team} ${g.line}`,
+        body: `Large edge (${String(g.txt).replace(" pts", " pt")}) · ${g.a.ab} at ${g.h.ab}, ${etDayTime(g.ko)}${g.move > 0 ? " · line moving toward the model" : ""}`,
+        url: `${SITE}/ps${sp}.html`, tag: `ps-${g.id}` });
+    }
+  }
+  if (fresh.length) {
+    const uids = await keys("users"), opted = [];
+    for (const uid of uids) if ((await val(`users/${uid}/notify/psedge`)) === true) opted.push(uid);
+    for (const f of fresh) { for (const uid of opted) await send(uid, "psedge", f); plog[f.id] = NOW; }
+    console.log(`prophescore: ${fresh.length} large edges → ${opted.length} players`);
+  }
+  for (const k of Object.keys(plog)) if (NOW - plog[k] > 10 * D) delete plog[k];
+  if (!DRY) await db.ref("notifyLog/_ps").set(Object.keys(plog).length ? plog : null);
+} catch (e) { console.warn("prophescore alerts:", e.message); }
+
 for (const [uid, cat, payload] of QUEUE) await deliver(uid, cat, payload);
 console.log(`done: ${sent} sent, ${skipped} skipped (no phone or muted), ${gids.length} groups`);
 process.exit(0);
