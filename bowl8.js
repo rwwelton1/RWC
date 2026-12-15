@@ -218,7 +218,7 @@
     pa:      { blitz: -1, man: 0,  zone: -1, stuff: 2.5 },
     deep:    { blitz: 1,  man: .5, zone: -2.5,stuff: 1.5 }
   };
-  function gauss(r) { var u = 0, v = 0; while (!u) u = r(); while (!v) v = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+  function gauss(r) { return (r() + r() + r() + r() - 2) * 1.7320508; }   // ~normal, plain arithmetic only
 
   // A new game. me / cpu: { n, kit, off:[7], def:[7] } (R is worked out here)
   function newGame(seed, me, cpu) {
@@ -276,8 +276,10 @@
       else if (r() < Math.max(.15, Math.min(.95, P.comp + dp * .05))) play.yards = Math.max(1, Math.round(P.mean + dp * 2 + gauss(r) * P.sd * .7 + (r() < .05 ? 20 + r() * 40 : 0)));
       else play.res = "inc";
     }
-    // apply
-    var pts = 0;
+    return applyPlay(g, play);
+  }
+  function applyPlay(g, play) {
+    var offSide = play.side, defSide = other(offSide), P = OFF_PLAYS[play.off];
     if (play.res === "fum" || play.res === "int") { play.text = (play.res === "int" ? "INTERCEPTED!" : "FUMBLE!"); g.log.push(play); endDrive(g); return play; }
     g.yd += play.yards;
     if (g.yd >= 100) { play.res = "td"; play.yards = 100 - play.from; g.score[offSide] += 7; play.text = "TOUCHDOWN!"; g.log.push(play); endDrive(g); return play; }
@@ -291,6 +293,187 @@
     if (g.down === 4) { if (offSide === "me") g.need4th = true; else play.cpu4th = cpu4th(g); }
     g.log.push(play); return play;
   }
+
+  // ════════════════════════════════════════════════════════════════════
+  // ARCADE MODE: you play offense live; the CPU's drives are simulated.
+  // Field is in yards: x 0..53 across, y = yards from your own goal line.
+  // Fixed 30 ticks a second and plain arithmetic only (+ − × ÷ √), so a
+  // play replays exactly from its inputs on any phone and on the server.
+  // ════════════════════════════════════════════════════════════════════
+  var FW = 53, TICK = 30, ARC_MAX = 600;
+  var DIRS = [[0, 0], [0, 1], [.7071, .7071], [1, 0], [.7071, -.7071], [0, -1], [-.7071, -.7071], [-1, 0], [-.7071, .7071]];
+  function dst(a, b) { var dx = a.x - b.x, dy = a.y - b.y; return Math.sqrt(dx * dx + dy * dy); }
+  function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+  function moveTo(p, tx, ty, sp) {
+    var dx = tx - p.x, dy = ty - p.y, d = Math.sqrt(dx * dx + dy * dy);
+    if (d <= sp) { p.vx = dx; p.vy = dy; p.x = tx; p.y = ty; return; }
+    p.vx = dx / d * sp; p.vy = dy / d * sp; p.x += p.vx; p.y += p.vy;
+  }
+  function spd(c, base) { return (base + A(c, "spd") * .035) / TICK; }
+  // routes: waypoints relative to the player's start; "stop" = hold there, else keep going
+  var ARC = {
+    inside:  { run: 1, rb: [[0, 2], [-1, 6], [-1, 40]], blk: { 4: "d2", 3: "d3", 2: "d4" } },
+    outside: { run: 1, rb: [[5, 0], [13, 3], [15, 40]], blk: { 4: "d3", 3: "d5", 2: "d2" } },
+    slant:   { r: { 2: [[0, 4], [9, 12]], 3: [[0, 4], [-9, 12]], 4: [[0, 5], [7, 6]], 1: [[-7, 3], [-14, 4]] } },
+    screen:  { r: { 1: [[8, -1], [11, -1], "stop"], 2: [[0, 15]], 3: [[0, 15]] }, blk: { 4: "d3" } },
+    pa:      { fake: 1, r: { 2: [[0, 12], [8, 22]], 3: [[0, 10], [4, 17]], 4: [[0, 25]], 1: [[0, 3], "stop"] } },
+    deep:    { r: { 2: [[0, 40]], 3: [[0, 40]], 4: [[0, 9], "stop"], 1: [[3, 5], "stop"] } }
+  };
+  var ZONES = [null, null, [8, 11], [45, 11], [19, 6], [34, 6], [26.5, 19]];   // by defender index (0,1 = DL)
+  function arcStart(g, call) {
+    var y0 = g.yd, T = g.teams, P = ARC[call] || ARC.inside, rd = rng(g.seed + "~d" + g.plays);
+    var defCall = cpuCall(g, "def", rd);
+    var mk = function (c, x, y) { return { c: c, x: x, y: y, vx: 0, vy: 0, sx: x, sy: y, hist: [], stun: 0, tcd: 0, slow: 1, juke: 0 }; };
+    var me = T.me, cp = T.cpu, run = !!P.run;
+    var o = [mk(me.off[0], 26.5, y0 - (run ? 1.5 : 3)), mk(me.off[1], 26.5, y0 - 6), mk(me.off[2], 6, y0 - .5), mk(me.off[3], 47, y0 - .5),
+             mk(me.off[4], 33.5, y0 - .8), mk(me.off[5], 24.5, y0 - .8), mk(me.off[6], 28.5, y0 - .8)];
+    var d = [mk(cp.def[0], 24.5, y0 + 1), mk(cp.def[1], 28.5, y0 + 1), mk(cp.def[2], 21, y0 + 5), mk(cp.def[3], 32, y0 + 5),
+             mk(cp.def[4], 6, y0 + 6), mk(cp.def[5], 47, y0 + 6), mk(cp.def[6], 26.5, y0 + 14)];
+    o.forEach(function (p, i) { var rt = i === 1 && run ? P.rb : (P.r || {})[i]; p.route = rt ? rt.filter(function (w) { return w !== "stop"; }).map(function (w) { return [p.x + w[0], p.y + w[1]]; }) : null; p.stop = rt && rt[rt.length - 1] === "stop"; p.ri = 0; });
+    var st = { y0: y0, call: call, def: defCall, run: run, fake: !!P.fake, o: o, d: d, car: run ? 0 : 0, side: "o", t: 0, ball: null, r: rng(g.seed + "~a" + g.plays),
+               pairs: [], done: false, res: null, lastDir: 0, events: [], caught: -1, msg: "" };
+    var pair = function (oi, di) { st.pairs.push({ b: oi, d: di, on: true }); };
+    pair(5, 0); pair(6, 1);
+    Object.keys(P.blk || {}).forEach(function (k) { pair(+k, +P.blk[k].slice(1)); });
+    // man-coverage assignments and how far behind each defender reacts (route running vs coverage)
+    st.man = { 4: 2, 5: 3, 2: 4, 3: 1, 6: -1 };
+    st.lag = {}; [2, 3, 4, 5, 6].forEach(function (di) { var oi = st.man[di]; st.lag[di] = oi >= 0 ? clamp(Math.round(4 + (A(o[oi].c, "route") - A(d[di].c, "cov")) / 8), 1, 10) : 4; });
+    st.rush = { 0: 1, 1: 1 }; if (defCall === "blitz") { st.rush[2] = 1; st.rush[3] = 1; if (!run && call !== "screen" && call !== "slant") pair(1, 2); }
+    return st;
+  }
+  function carrier(st) { return st.car < 0 ? null : (st.side === "o" ? st.o : st.d)[st.car]; }
+  function lagged(p, k) { var h = p.hist; return h.length ? h[Math.max(0, h.length - 1 - k)] : p; }
+  function endPlay(st, res, msg) { st.done = true; st.res = res; st.msg = msg || ""; }
+  // one tick. dir: 0..8 (0 = let him run on his own), passTo: receiver index to throw to, or -1
+  function arcStep(st, dir, passTo) {
+    if (st.done) return;
+    var o = st.o, d = st.d, r = st.r, y0 = st.y0, t = st.t, car = carrier(st), qb = o[0];
+    dir = dir | 0; if (dir < 0 || dir > 8) dir = 0;
+    // throw?
+    if (passTo >= 1 && passTo <= 4 && !st.run && st.car === 0 && !st.ball && qb.y <= y0 + .5 && !(st.blocking && st.blocking[passTo])) {
+      var rc = o[passTo], bs = (17 + A(qb.c, "arm") / 10) / TICK, T = dst(qb, rc) / bs, tx, ty;
+      for (var it = 0; it < 2; it++) { tx = rc.x + rc.vx * T; ty = rc.y + rc.vy * T; T = Math.sqrt((tx - qb.x) * (tx - qb.x) + (ty - qb.y) * (ty - qb.y)) / bs; }
+      tx = clamp(tx, .5, FW - .5);
+      st.ball = { fx: qb.x, fy: qb.y, x: tx, y: ty, T: Math.max(4, Math.round(T)), t: 0, to: passTo, len: Math.sqrt((tx - qb.x) * (tx - qb.x) + (ty - qb.y) * (ty - qb.y)) };
+      st.car = -1; car = null;
+    }
+    // handoff on runs
+    if (st.run && st.car === 0 && (dst(o[0], o[1]) < 1.2 || t >= 10)) { st.car = 1; car = o[1]; }
+    var inAir = !!st.ball, live = car && !(st.side === "o" && st.car === 0 && car.y <= y0);   // live = a runner past the pocket
+    // blocks: a blocked defender moves slower until he sheds
+    d.forEach(function (p) { p.slow = 1; });
+    st.pairs.forEach(function (pr) {
+      if (!pr.on) return; var b = o[pr.b], q = d[pr.d]; if (b === car) { pr.on = false; return; }
+      var aim = car || qb, ax = aim.x - q.x, ay = aim.y - q.y, al = Math.sqrt(ax * ax + ay * ay) || 1;
+      moveTo(b, q.x + ax / al * .8, q.y + ay / al * .8, spd(b.c, 4.2) * .9);
+      if (dst(b, q) < 1.9) {
+        var dR = live ? A(q.c, "pow") : A(q.c, "rush"), bR = A(b.c, "block");
+        q.slow = Math.min(q.slow, clamp(.08 + (dR - bR) / 200, .03, .35));
+        if (r() < (live ? .004 : .0015) + Math.max(0, dR - bR) / (live ? 5000 : 7000)) pr.on = false;
+      }
+    });
+    var blk = {}; st.pairs.forEach(function (pr) { if (pr.on) blk[pr.b] = 1; }); st.blocking = blk;
+    // offense moves
+    o.forEach(function (p, i) {
+      if (blk[i]) return;
+      if (p === car) {
+        var sp = spd(p.c, 4.8);
+        if (dir) { var v = DIRS[dir]; if (dir !== st.lastDir) p.juke = 8; moveTo(p, p.x + v[0] * 9, p.y + v[1] * 9, sp); }
+        else if (i === 0 && !st.run && p.y <= y0) { if (t < 22) moveTo(p, 26.5, y0 - (st.fake ? 5 : 7), sp * .8); else { p.vx = 0; p.vy = 0; } }
+        else if (p.route && p.ri < p.route.length) { var w = p.route[p.ri]; moveTo(p, w[0], w[1], sp); if (dst(p, { x: w[0], y: w[1] }) < .3) p.ri++; }
+        else moveTo(p, p.x, p.y + 9, sp);
+        if (p.juke > 0) p.juke--;
+        return;
+      }
+      if (inAir && i === st.ball.to) { moveTo(p, st.ball.x, st.ball.y, spd(p.c, 4.8)); return; }
+      if (i === 0 || i >= 5) { if (i === 0 && st.run) moveTo(p, 24, y0 - 3, spd(p.c, 3)); return; }
+      if (st.fake && i === 1 && t < 14) { moveTo(p, 26.5, y0 + 1, spd(p.c, 4.6)); return; }
+      if (p.route && p.ri < p.route.length) { var w2 = p.route[p.ri]; moveTo(p, w2[0], w2[1], spd(p.c, 4.8)); if (dst(p, { x: w2[0], y: w2[1] }) < .3) p.ri++; }
+      else if (p.route && !p.stop) { var L = p.route.length, a = L > 1 ? p.route[L - 2] : [p.sx, p.sy], b2 = p.route[L - 1], dx = b2[0] - a[0], dy = b2[1] - a[1], dl = Math.sqrt(dx * dx + dy * dy) || 1;
+        moveTo(p, p.x + dx / dl * 9, p.y + dy / dl * 9, spd(p.c, 4.8)); }
+      else { p.vx = 0; p.vy = 0; }
+      p.x = clamp(p.x, .3, FW - .3);
+    });
+    // defense moves
+    d.forEach(function (p, i) {
+      if (p.stun > 0) { p.stun--; p.vx = 0; p.vy = 0; return; }
+      if (p.tcd > 0) p.tcd--;
+      var sp = spd(p.c, 4.6) * p.slow, tx = p.x, ty = p.y;
+      if (inAir && st.ball.t >= 5 && dst(p, st.ball) < 14) { tx = st.ball.x; ty = st.ball.y; sp *= 1.05; }
+      else if (live) { var dd = dst(p, car), k = Math.min(dd / (sp * 2.2 || 1), 14); tx = car.x + car.vx * k; ty = car.y + car.vy * k; }
+      else if (st.rush[i]) { tx = qb.x; ty = qb.y; if (st.fake && t < 12 && i >= 2) { tx = p.x; ty = y0 + 1; } }
+      else if (st.def === "stuff" && (i === 2 || i === 3) && t < 20) { tx = p.sx; ty = y0 + 1.5; }
+      else if (st.def === "zone" || st.def === "stuff") { var Z = ZONES[i], zx = Z[0], zy = y0 + Z[1], best = null, bd = 8;
+        for (var j = 1; j <= 4; j++) { var q = o[j], qd = Math.sqrt((q.x - zx) * (q.x - zx) + (q.y - zy) * (q.y - zy)); if (qd < bd && !blk[j]) { bd = qd; best = q; } }
+        if (best) { var lp = lagged(best, 6); tx = (lp.x + zx) / 2 + (lp.x - zx) * .3; ty = Math.max(lp.y + .6, (lp.y + zy) / 2); } else { tx = zx; ty = zy; } }
+      else { var oi = st.man[i];
+        if (oi < 0 || oi === undefined) { var deep = o[2]; for (var j2 = 3; j2 <= 4; j2++) if (o[j2].y > deep.y) deep = o[j2]; var lp2 = lagged(deep, 4); tx = (lp2.x + 26.5) / 2; ty = Math.max(lp2.y + 3, y0 + 8); }
+        else { var lp3 = lagged(o[oi], st.lag[i]); tx = lp3.x; ty = lp3.y + .8; } }
+      moveTo(p, tx, ty, sp); p.x = clamp(p.x, .3, FW - .3);
+    });
+    o.concat(d).forEach(function (p) { p.hist.push({ x: p.x, y: p.y }); if (p.hist.length > 12) p.hist.shift(); });
+    st.lastDir = dir; st.t++;
+    // the ball in the air
+    if (st.ball) { var B2 = st.ball; B2.t++;
+      if (B2.t >= B2.T) {
+        var rc2 = o[B2.to], near = null, nd = 99; d.forEach(function (p) { var q = Math.sqrt((p.x - B2.x) * (p.x - B2.x) + (p.y - B2.y) * (p.y - B2.y)); if (q < nd) { nd = q; near = p; } });
+        var dr = Math.sqrt((rc2.x - B2.x) * (rc2.x - B2.x) + (rc2.y - B2.y) * (rc2.y - B2.y));
+        var pick6 = function () { return nd < 1.3 && r() < .22 + (A(near.c, "cov") - 70) / 300; };
+        if (dr > 1.6) { if (pick6()) return endPlay(st, "int", "INTERCEPTED!"); return endPlay(st, "inc", "Incomplete"); }
+        var pc = clamp(.86 + (A(rc2.c, "hands") - 70) / 250 + (A(qb.c, "acc") - 70) / 300 - Math.max(0, 2.2 - nd) * .3 - B2.len / 150, .05, .97);
+        if (r() < pc) { st.ball = null; st.car = B2.to; st.caught = B2.to; rc2.x = B2.x; rc2.y = B2.y;
+          o.forEach(function (p, j) { if (j === B2.to || j === 0 || blk[j]) return; var bq = -1, bdd = 10; d.forEach(function (q, k) { var z = dst(p, q); if (z < bdd && !st.pairs.some(function (pr) { return pr.on && pr.d === k; })) { bdd = z; bq = k; } }); if (bq >= 0) st.pairs.push({ b: j, d: bq, on: true }); });
+          if (rc2.y >= 100) return endPlay(st, "td", "TOUCHDOWN!"); }
+        else if (pick6()) return endPlay(st, "int", "INTERCEPTED!");
+        else return endPlay(st, "inc", "Incomplete");
+      }
+      return;
+    }
+    car = carrier(st); if (!car) return;
+    if (car.x < 0.3 || car.x > FW - .3) return endPlay(st, car.y >= 100 ? "td" : car.y <= 0 ? "safety" : "oob", car.y >= 100 ? "TOUCHDOWN!" : "Out of bounds");
+    if (car.y >= 100) return endPlay(st, "td", "TOUCHDOWN!");
+    // tackles
+    for (var i3 = 0; i3 < d.length; i3++) { var p3 = d[i3]; if (p3.stun > 0 || p3.tcd > 0 || dst(p3, car) > .85) continue;
+      var pocket = st.car === 0 && car.y <= y0, pt;
+      if (pocket) pt = clamp(.8 + (A(p3.c, "rush") - A(car.c, "spd")) / 150, .4, .97);
+      else pt = clamp(.6 + (A(p3.c, "tackle") - (A(car.c, "pow") + A(car.c, "elu")) / 2) / 110 - (car.juke > 0 ? .18 : 0), .2, .93);
+      if (r() < pt) return endPlay(st, car.y <= 0 ? "safety" : pocket ? "sack" : "tackle", car.y <= 0 ? "SAFETY!" : pocket ? "SACKED!" : "");
+      p3.stun = 18; p3.tcd = 25; st.broke = (st.broke || 0) + 1;
+    }
+    if (st.t >= ARC_MAX) endPlay(st, st.car === 0 && car.y <= y0 ? "sack" : "tackle", "");
+  }
+  // turn a finished live play into a normal play result and apply it to the game
+  function arcApply(g, st) {
+    var car = carrier(st), yds = 0, res = st.res;
+    if (res === "tackle" || res === "oob" || res === "sack" || res === "safety" || res === "td") yds = Math.round((res === "td" ? 100 : car.y) - st.y0);
+    var play = { off: st.call, def: st.def, side: "me", kind: st.run ? "run" : "pass", from: g.yd, down: g.down, togo: g.togo, yards: yds,
+      res: res === "tackle" || res === "oob" ? "gain" : res, live: true, oob: res === "oob" };
+    if (play.res === "sack" && yds >= 0) play.res = "gain";
+    g.calls.push(st.call); g.plays++;
+    return applyPlay(g, play);
+  }
+  // the CPU's whole drive, simulated (your defense = auto calls)
+  function autoDef(g) { return cpuCall(g, "def", rng(g.seed + "~ad" + g.plays)); }
+  function cpuDrive(g) { var out = [], guard = 0;
+    while (g.pos === "cpu" && !g.over && guard++ < 60) { var p = runPlay(g, autoDef(g)); if (!p) break; if (p.cpu4th) p.k = fourth(g, p.cpu4th); out.push(p); }
+    return out; }
+  // replay a whole arcade game from its log (the coin job checks ladder wins with this)
+  function parseEv(s) { var ev = {}; String(s || "").split(",").forEach(function (x) { var m = /^(\d+)([dp])(\d+)$/.exec(x); if (m) (ev[m[1]] = ev[m[1]] || []).push([m[2], +m[3]]); }); return ev; }
+  function arcRun(g, call, evs) { var st = arcStart(g, call), dir = 0, ev = parseEv(evs);
+    while (!st.done) { var pass = -1; (ev[st.t] || []).forEach(function (x) { if (x[0] === "d") dir = x[1]; else pass = x[1]; }); arcStep(st, dir, pass); }
+    return st; }
+  function replayArcade(seed, me, cpu, log) {
+    var g = newGame(seed, me, cpu), L = String(log || "").split(";").filter(Boolean), i = 0, guard = 0;
+    while (!g.over && guard++ < 400) {
+      if (g.pos === "cpu") { cpuDrive(g); continue; }
+      var e = L[i++]; if (e == null) break;
+      if (g.need4th) { if (e.charAt(0) !== "4") break; fourth(g, e.slice(1)); continue; }
+      var k = e.indexOf(":"), call = k < 0 ? e : e.slice(0, k); if (!ARC[call]) break;
+      arcApply(g, arcRun(g, call, k < 0 ? "" : e.slice(k + 1)));
+    }
+    return g;
+  }
+
   function fgDist(g) { return 100 - g.yd + 17; }
   // 4th down choice: "go" | "fg" | "punt". Returns a result for kicks.
   function fourth(g, choice) {
@@ -335,7 +518,7 @@
 
   var API = { rng: rng, SLOTS: SLOTS, POS: POS, AT: AT, RAR: RAR, PACKS: PACKS, ORDER: ORDER, makeCard: makeCard, rollPack: rollPack, sellValue: sellValue,
     teamRatings: teamRatings, CPU: CPU, cpuTeam: cpuTeam, OFF_PLAYS: OFF_PLAYS, DEF_PLAYS: DEF_PLAYS, MATCH: MATCH, newGame: newGame, runPlay: runPlay, fourth: fourth, cpu4th: cpu4th, cpuCall: cpuCall, replay: replay, fgDist: fgDist,
-    ladderReward: ladderReward, LEGENDS: LEGENDS, legendCard: legendCard, REPEAT_WIN: REPEAT_WIN, REPEAT_PER_DAY: REPEAT_PER_DAY, TRAIN_MAX: TRAIN_MAX, trained: trained, boosted: boosted };
+    ladderReward: ladderReward, ARC: ARC, DIRS: DIRS, FW: FW, TICK: TICK, arcStart: arcStart, arcStep: arcStep, arcApply: arcApply, arcRun: arcRun, cpuDrive: cpuDrive, replayArcade: replayArcade, carrier: carrier, LEGENDS: LEGENDS, legendCard: legendCard, REPEAT_WIN: REPEAT_WIN, REPEAT_PER_DAY: REPEAT_PER_DAY, TRAIN_MAX: TRAIN_MAX, trained: trained, boosted: boosted };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   root.BOWL8 = API;
 })(typeof window !== "undefined" ? window : globalThis);

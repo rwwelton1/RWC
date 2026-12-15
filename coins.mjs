@@ -373,10 +373,11 @@ async function ladder(uid, stock) {
   const pick = (ids, side) => String(ids || "").split(",").map((id, i) => { const x = own[id]; return x && !feed[id] && x.pos === BOWL8.SLOTS[side][i] ? BOWL8.boosted(x, plus[id]) : null; });
   for (const [gid, gm] of Object.entries(games).sort((a, b) => (a[1].t || 0) - (b[1].t || 0))) {
     const k = safe(`g~${gid}`); if (L[k]) continue; L[k] = NOW; (B8ADD[uid] ||= []);   // mark processed
-    const idx = BOWL8.CPU.findIndex((t) => t.id === gm.cpu); if (idx < 0 || !gm.seed || !gm.calls) continue;
+    const idx = BOWL8.CPU.findIndex((t) => t.id === gm.cpu); if (idx < 0 || !gm.seed || !(gm.calls || gm.log)) continue;
     if (idx > 0 && !L[safe(`beat~${BOWL8.CPU[idx - 1].id}`)]) continue;               // must unlock in order
     const me = { n: "me", kit: gm.kit || 0, off: pick(gm.off, "off"), def: pick(gm.def, "def") };
-    const g = BOWL8.replay(gm.seed, me, BOWL8.cpuTeam(idx), String(gm.calls).split(","));
+    const g = gm.v === 2 ? BOWL8.replayArcade(gm.seed, me, BOWL8.cpuTeam(idx), gm.log || "")
+                         : BOWL8.replay(gm.seed, me, BOWL8.cpuTeam(idx), String(gm.calls).split(","));
     if (!g.over || g.score.me !== gm.me || g.score.cpu !== gm.them || g.score.me <= g.score.cpu) continue;   // not a real, finished win
     const T = BOWL8.CPU[idx], bk = safe(`beat~${T.id}`);
     if (!L[bk]) { L[bk] = NOW; const rw = BOWL8.ladderReward(idx);

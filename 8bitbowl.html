@@ -160,6 +160,18 @@ button{font-family:inherit;cursor:pointer;border:none;color:inherit}
 .call:active{transform:translate(2px,2px);box-shadow:1px 1px 0 #000}
 .call.go{background:#b3121b}.call.fg{background:#0b2a6f}.call.pt{background:#3a3f48}
 .call[disabled]{opacity:.35}
+.fwrap{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;touch-action:none;user-select:none;-webkit-user-select:none}
+.gcv2{image-rendering:pixelated;border:3px solid #fff;border-radius:4px;background:#2f8f3a;display:block}
+.fban{position:absolute;left:0;right:0;top:38%;text-align:center;font-family:'Press Start 2P',monospace;font-size:11px;line-height:1.7;color:#fff;text-shadow:2px 2px 0 #000,-1px -1px 0 #000;pointer-events:none}
+.fban.big{font-size:16px;color:#ffd34d;animation:pop .5s}
+.joy{position:absolute;width:76px;height:76px;margin:-38px 0 0 -38px;border-radius:50%;border:2px solid rgba(255,255,255,.5);background:rgba(0,0,0,.18);pointer-events:none;opacity:0;transition:opacity .1s}
+.joy.on{opacity:1}.joy i{position:absolute;left:50%;top:50%;width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;background:#ffd34d;border:2px solid #000}
+.gbot{min-height:86px;display:flex;flex-direction:column;justify-content:flex-end;gap:7px}
+.hint{font-family:'Press Start 2P',monospace;font-size:7px;line-height:1.7;text-align:center;color:#9aa3b2;padding:8px 0}
+.cpud{font-family:'Press Start 2P',monospace;font-size:7px;line-height:1.8;color:#cfd6e2;background:#151923;border:2px solid #39404f;border-radius:6px;padding:8px 10px}
+.cpud b{color:#fff;display:block}.cpul{color:#9aa3b2;margin:3px 0}.cpue{color:#ff8a8a!important}.cpue.good{color:#5dff8a!important}
+.call.wide{width:100%;padding:12px}
+.game .calls{margin-top:0}.game .call{padding:7px 4px}.game .call i{font-size:15px}
 .gtop{display:flex;justify-content:space-between;align-items:center}
 .gtop button{font-family:'Press Start 2P',monospace;font-size:8px;background:none;color:#aab;border:2px solid #556;border-radius:5px;padding:5px 7px}
 .final{text-align:center;display:flex;flex-direction:column;gap:12px;align-items:center;margin:auto 0}
@@ -310,136 +322,163 @@ function draw(){
   if(V==="players"){ var s=false; myCards().forEach(function(c){ if(!S.seen[c.id]){ S.seen[c.id]=1; s=true; } }); if(s) try{ localStorage.setItem("b8_seen",JSON.stringify(S.seen)); }catch(e){} }
 }
 
-// ── the game ──
-var G=null, GEL=null, ANIM=null;
+// ── the game: you play offense live (drag to run, tap a receiver to throw); the CPU's drives are simulated ──
+var G=null, GEL=null, ANIM=null, ST=null, INP={dir:0, pass:-1, act:false}, CW=216, CH=320, PX=4;
 function startGame(i){
   var me=myTeam(), cpu=B.cpuTeam(i); if(!cpu) return;
   var seed=(UID||"anon").slice(0,6)+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-  G=B.newGame(seed, me, cpu); G.cpuIdx=i; G.last=null; G.phase="call";
+  G=B.newGame(seed, me, cpu); G.cpuIdx=i; G.phase="call"; G.ilog=[]; G.banner="CALL YOUR PLAY"; ST=null;
   GEL=document.createElement("div"); GEL.className="game"; document.body.appendChild(GEL); document.documentElement.style.overflow="hidden";
-  gameDraw(); fieldDraw();
+  gameDraw();
 }
-function situ(){ if(G.over) return "FINAL"; var side=G.pos==="me"?"YOU":"CPU", own=G.yd<50?"OWN "+G.yd:G.yd===50?"MIDFIELD":"OPP "+(100-G.yd);
-  return side+" BALL &middot; "+["","1ST","2ND","3RD","4TH"][G.down]+" &amp; "+(G.yd+G.togo>=100?"GOAL":G.togo)+" &middot; "+own; }
+function situ(){ if(G.over) return "FINAL"; var own=G.yd<50?"OWN "+G.yd:G.yd===50?"MIDFIELD":"OPP "+(100-G.yd);
+  return ["","1ST","2ND","3RD","4TH"][G.down]+" &amp; "+(G.yd+G.togo>=100?"GOAL":G.togo)+" &middot; "+own; }
 function gameDraw(){
   if(!GEL) return; var me=G.teams.me, cpu=G.teams.cpu, KM=KITS[me.kit%KITS.length], KC=KITS[cpu.kit%KITS.length];
-  var drive=Math.min(G.drive+1,G.drives), h='<div class="gtop"><button data-gquit="1">QUIT</button><span class="situ" style="flex:1">'+(G.ot?"OVERTIME":"DRIVE "+drive+" OF "+G.drives)+'</span><span style="width:52px"></span></div>';
-  h+='<div class="sb"><div class="tm'+(G.pos==="me"&&!G.over?' has':'')+'" style="background:'+KM[1]+'"><span>'+x(abbr(me.n))+'</span><b>'+G.score.me+'</b></div><div class="mid">VS</div><div class="tm'+(G.pos==="cpu"&&!G.over?' has':'')+'" style="background:'+KC[1]+'"><span>'+x(cpu.short)+'</span><b>'+G.score.cpu+'</b></div></div>';
-  h+='<div class="situ" id="g-situ">'+situ()+'</div><canvas class="gcv" id="gcv" width="200" height="104"></canvas><div class="banner'+(G.bannerBig?' big':'')+'" id="g-ban">'+(G.banner||(G.pos==="me"?"CALL YOUR PLAY":"CALL YOUR DEFENSE"))+'</div>';
+  var mine=Math.min(Math.floor(G.drive/2)+1, Math.ceil(G.drives/2));
+  var h='<div class="gtop"><button data-gquit="1">QUIT</button><span class="situ" style="flex:1">'+(G.ot?"OVERTIME":"DRIVE "+mine+" OF "+Math.ceil(G.drives/2))+'</span><span style="width:52px"></span></div>';
+  h+='<div class="sb"><div class="tm has" style="background:'+KM[1]+'"><span>'+x(abbr(me.n))+'</span><b>'+G.score.me+'</b></div><div class="mid">VS</div><div class="tm" style="background:'+KC[1]+'"><span>'+x(cpu.short)+'</span><b>'+G.score.cpu+'</b></div></div>';
+  h+='<div class="situ">'+situ()+'</div><div class="fwrap" id="fwrap"><canvas class="gcv2" id="gcv" width="'+CW+'" height="'+CH+'"></canvas><div class="joy" id="joy"><i></i></div><div class="fban'+(G.bannerBig?' big':'')+'" id="g-ban">'+(G.banner||"")+'</div></div>';
+  h+='<div class="gbot">'+bottomHtml()+'</div>';
+  GEL.innerHTML=h; fitField(); fieldDraw(); bindField();
+}
+function bottomHtml(){
+  var cpu=G.teams.cpu;
   if(G.over){ var won=G.score.me>G.score.cpu, tie=G.score.me===G.score.cpu;
-    h+='<div class="final"><span class="px" style="color:'+(won?'#5dff8a':'#ff6b6b')+'">'+(won?'YOU WIN!':tie?'TIE GAME':'YOU LOSE')+'</span><span class="sc">'+G.score.me+' &ndash; '+G.score.cpu+'</span><div class="note" style="color:#cfd6e2">'+(won?'You beat '+x(cpu.n)+'.'+(G.cpuIdx<B.CPU.length-1?' '+x(B.CPU[G.cpuIdx+1].n)+' is unlocked.':' You beat the final boss!')+(S.ver&&S.ver[cpu.id]?' +'+B.REPEAT_WIN+' Scoins on the way.':' Your '+B.PACKS[B.ladderReward(G.cpuIdx).pack].n+' and '+B.ladderReward(G.cpuIdx).coins+' Scoins arrive within 30 minutes.'):'Tweak your lineup or your play calls and run it back.')+'</div>'+
-      '<div style="display:flex;gap:10px"><button class="call" data-again="1" style="padding:10px 14px"><span>PLAY AGAIN</span></button><button class="call pt" data-gquit="1" style="padding:10px 14px"><span>LADDER</span></button></div></div>';
-  } else if(G.phase==="anim") h+='<div class="calls" style="visibility:hidden"><button class="call"><i>.</i><span>.</span></button></div>';
-  else if(G.need4th){ var d=B.fgDist(G);
-    h+='<div class="calls">'+'<button class="call go" data-4="go"><i>&#10148;</i><span>GO FOR IT</span></button>'+'<button class="call fg" data-4="fg"'+(d>58?' disabled':'')+'><i>&#9650;</i><span>FIELD GOAL<br>'+d+' YDS</span></button>'+'<button class="call pt" data-4="punt"><i>&#8615;</i><span>PUNT</span></button></div>';
-  } else {
-    var P=G.pos==="me"?B.OFF_PLAYS:B.DEF_PLAYS;
-    h+='<div class="calls'+(G.pos==="me"?'':' d4')+'">'+Object.keys(P).map(function(k){ return '<button class="call" data-call="'+k+'"><i>'+P[k].icon+'</i><span>'+P[k].n.toUpperCase()+'</span></button>'; }).join("")+'</div>';
-  }
-  GEL.innerHTML=h; fieldDraw();
+    return '<div class="final"><span class="px" style="color:'+(won?'#5dff8a':'#ff6b6b')+'">'+(won?'YOU WIN!':tie?'TIE GAME':'YOU LOSE')+'</span><span class="sc">'+G.score.me+' &ndash; '+G.score.cpu+'</span><div class="note" style="color:#cfd6e2">'+(won?'You beat '+x(cpu.n)+'.'+(G.cpuIdx<B.CPU.length-1?' '+x(B.CPU[G.cpuIdx+1].n)+' is unlocked.':' You beat the final boss!')+(S.ver&&S.ver[cpu.id]?' +'+B.REPEAT_WIN+' Scoins on the way.':' Your '+B.PACKS[B.ladderReward(G.cpuIdx).pack].n+' and '+B.ladderReward(G.cpuIdx).coins+' Scoins arrive within 30 minutes.'):'Tweak your lineup and run it back.')+'</div>'+
+      '<div style="display:flex;gap:10px"><button class="call" data-again="1" style="padding:10px 14px"><span>PLAY AGAIN</span></button><button class="call pt" data-gquit="1" style="padding:10px 14px"><span>LADDER</span></button></div></div>'; }
+  if(G.phase==="cpu") return '<div class="cpud">'+(G.cpuSum||"")+'</div><button class="call go wide" data-ball="1"><span>'+(G.over?'SEE FINAL':'GET THE BALL')+'</span></button>';
+  if(G.phase==="live"||G.phase==="pre"||G.phase==="dead") return '<div class="hint">'+(ST&&ST.run?'DRAG ANYWHERE TO STEER THE RUNNER':'TAP A RECEIVER TO THROW &middot; DRAG TO SCRAMBLE')+'</div>';
+  if(G.need4th){ var d=B.fgDist(G);
+    return '<div class="calls"><button class="call go" data-4="go"><i>&#10148;</i><span>GO FOR IT</span></button><button class="call fg" data-4="fg"'+(d>58?' disabled':'')+'><i>&#9650;</i><span>FIELD GOAL<br>'+d+' YDS</span></button><button class="call pt" data-4="punt"><i>&#8615;</i><span>PUNT</span></button></div>'; }
+  var P=B.OFF_PLAYS; return '<div class="calls">'+Object.keys(P).map(function(k){ return '<button class="call" data-call="'+k+'"><i>'+P[k].icon+'</i><span>'+P[k].n.toUpperCase()+'</span></button>'; }).join("")+'</div>';
 }
-// field: 200x104 px. End zones 0-16 and 184-200; 1 yard = 1.68 px. Offense always drives to the right.
-function yx(yd){ return 16+yd*1.68; }
-function formation(side, los){ // returns 7 [x,y] spots for offense (side "o") or defense ("d")
-  var L=yx(los);
-  if(side==="o") return [[L-9,52],[L-17,52],[L-2,14],[L-2,90],[L-2,64],[L-2,46],[L-2,58]];
-  return [[L+4,46],[L+4,58],[L+12,38],[L+12,66],[L+6,14],[L+6,90],[L+26,52]];
-}
-function drawGuy(g,x,y,kit,ball){ var K=KITS[kit%KITS.length]; x=Math.round(x); y=Math.round(y);
-  g.fillStyle="#111"; g.fillRect(x-2,y-4,5,8); g.fillStyle=K[0]; g.fillRect(x-1,y-4,3,2); g.fillStyle=K[1]; g.fillRect(x-1,y-2,3,3); g.fillStyle=K[2]; g.fillRect(x-1,y+1,3,2);
-  if(ball){ g.fillStyle="#7a3e12"; g.fillRect(x+2,y-1,2,2); } }
-function fieldBase(g){
-  var me=G.teams.me, cpu=G.teams.cpu, offK=G.pos==="me"?me.kit:cpu.kit, defK=G.pos==="me"?cpu.kit:me.kit;
-  g.fillStyle="#2f8f3a"; g.fillRect(0,0,200,104);
-  for(var i=0;i<10;i++){ g.fillStyle=i%2?"#37a043":"#2f8f3a"; g.fillRect(yx(i*10),0,16.8,104); }
-  g.fillStyle=KITS[defK%KITS.length][1]; g.fillRect(184,0,16,104); g.fillStyle=KITS[offK%KITS.length][1]; g.fillRect(0,0,16,104);
-  g.fillStyle="rgba(255,255,255,.75)"; for(var y=0;y<=100;y+=10) g.fillRect(Math.round(yx(y)),0,1,104);
-  for(var t=1;t<100;t++){ if(t%10) { g.fillRect(Math.round(yx(t)),6,1,2); g.fillRect(Math.round(yx(t)),96,1,2); } }
-  return {offK:offK, defK:defK};
-}
-function fieldDraw(frame){
-  var cv=document.getElementById("gcv"); if(!cv||!G) return; var g=cv.getContext("2d"), k=fieldBase(g);
-  if(frame){ frame(g,k); return; }
+function fitField(){ var w=document.getElementById("fwrap"), cv=document.getElementById("gcv"); if(!w||!cv) return;
+  var W=w.clientWidth, H=w.clientHeight, s=Math.min(W/CW, H/CH); cv.style.width=Math.floor(CW*s)+"px"; cv.style.height=Math.floor(CH*s)+"px"; }
+window.addEventListener("resize",function(){ if(GEL){ fitField(); fieldDraw(); } });
+// camera: keeps the ball about 62% down the screen so you can see upfield
+var CAM=null;
+function camFor(y){ return Math.max(-10+(CH*.38)/PX, Math.min(110-(CH*.62)/PX, y)); }
+function sy(y){ return Math.round(CH*.62 - (y-CAM)*PX); }
+function sx(xv){ return Math.round(xv*PX+2); }
+function focusY(){ if(!ST) return G.yd; if(ST.ball){ var b=ST.ball, q=b.t/b.T; return b.fy+(b.y-b.fy)*q; } var c=B.carrier(ST); return c?c.y:G.yd; }
+function fieldDraw(){
+  var cv=document.getElementById("gcv"); if(!cv||!G) return; var g=cv.getContext("2d"), me=G.teams.me, cpu=G.teams.cpu;
+  var target=camFor(focusY()+3); CAM=CAM==null?target:CAM+(target-CAM)*.18;
+  g.fillStyle="#2f8f3a"; g.fillRect(0,0,CW,CH);
+  for(var yy=0;yy<100;yy+=5){ var a=sy(yy+5), b=sy(yy); if(b<0||a>CH) continue; g.fillStyle=(yy/5)%2?"#37a043":"#2f8f3a"; g.fillRect(0,a,CW,b-a); }
+  g.fillStyle=KITS[me.kit%KITS.length][1]; g.fillRect(0,sy(0),CW,sy(-10)-sy(0)); g.fillStyle=KITS[cpu.kit%KITS.length][1]; g.fillRect(0,sy(110),CW,sy(100)-sy(110));
+  g.fillStyle="rgba(255,255,255,.8)"; for(var L=0;L<=100;L+=5){ var p=sy(L); if(p<-2||p>CH+2) continue; g.fillRect(0,p,CW,L%10?1:1); }
+  g.fillStyle="rgba(255,255,255,.55)"; for(var t=1;t<100;t++){ if(t%5){ var q=sy(t); if(q<0||q>CH) continue; g.fillRect(sx(19.5)-1,q,3,1); g.fillRect(sx(33.5)-1,q,3,1); } }
+  g.font="bold 9px monospace"; g.fillStyle="rgba(255,255,255,.7)"; g.textAlign="center";
+  for(var n=10;n<100;n+=10){ var ny=sy(n); if(ny<6||ny>CH-2) continue; var lab=String(n<=50?n:100-n); g.fillText(lab,16,ny+3); g.fillText(lab,CW-16,ny+3); }
+  g.fillStyle="rgba(255,255,255,.9)"; g.font="bold 10px monospace"; var ez=sy(105); if(ez>8&&ez<CH) g.fillText(abbr(cpu.short||cpu.n),CW/2,ez+4);
   if(G.over) return;
-  var los=G.yd; g.fillStyle="#3b82f6"; g.fillRect(Math.round(yx(los)),0,1,104);
-  if(G.yd+G.togo<100){ g.fillStyle="#facc15"; g.fillRect(Math.round(yx(G.yd+G.togo)),0,1,104); }
-  formation("d",los).forEach(function(p){ drawGuy(g,p[0],p[1],k.defK); });
-  formation("o",los).forEach(function(p,i){ drawGuy(g,p[0],p[1],k.offK,i===0); });
+  var los=ST?ST.y0:G.yd; g.fillStyle="#3b82f6"; g.fillRect(0,sy(los),CW,2);
+  if(G.yd+G.togo<100&&(!ST||G.phase!=="dead")){ g.fillStyle="#facc15"; g.fillRect(0,sy((ST?ST.y0:G.yd)+G.togo),CW,2); }
+  var S0=ST||(G.pos==="me"&&!G.need4th?B.arcStart(G,"slant"):null); if(!S0) return;
+  var kO=me.kit, kD=cpu.kit, car=ST?B.carrier(ST):null;
+  if(ST&&G.phase==="pre"){ g.strokeStyle="rgba(255,255,255,.45)"; g.lineWidth=1; ST.o.forEach(function(p){ if(!p.route) return; g.beginPath(); g.moveTo(sx(p.x),sy(p.y)); p.route.forEach(function(w){ g.lineTo(sx(w[0]),sy(w[1])); }); g.stroke(); }); }
+  // open-receiver rings while the QB has the ball
+  if(ST&&G.phase==="live"&&!ST.run&&ST.car===0&&!ST.ball&&ST.o[0].y<=ST.y0){
+    for(var j=1;j<=4;j++){ if(ST.blocking&&ST.blocking[j]) continue; var r=ST.o[j], nd=99; ST.d.forEach(function(d){ var z=Math.sqrt((d.x-r.x)*(d.x-r.x)+(d.y-r.y)*(d.y-r.y)); if(z<nd) nd=z; });
+      g.strokeStyle=nd>3?"#5dff8a":nd>1.6?"#ffd34d":"#ff6b6b"; g.lineWidth=1.5; g.beginPath(); g.arc(sx(r.x),sy(r.y)-3,10,0,6.3); g.stroke(); } }
+  S0.d.forEach(function(p){ drawGuyV(g,sx(p.x),sy(p.y),kD,false,true,p.stun>0); });
+  S0.o.forEach(function(p,i){ drawGuyV(g,sx(p.x),sy(p.y),kO,p===car||(!ST&&i===0),false,false); });
+  if(car){ g.fillStyle="#ffd34d"; g.beginPath(); var cx=sx(car.x), cy=sy(car.y)-14; g.moveTo(cx-3,cy-3); g.lineTo(cx+3,cy-3); g.lineTo(cx,cy+1); g.fill(); }
+  if(ST&&ST.ball){ var b=ST.ball, q=Math.min(1,b.t/b.T), bx=b.fx+(b.x-b.fx)*q, by=b.fy+(b.y-b.fy)*q, hgt=4*q*(1-q)*Math.min(14,b.len*.5);
+    g.fillStyle="rgba(0,0,0,.35)"; g.fillRect(sx(bx)-1,sy(by),3,2); g.fillStyle="#7a3e12"; g.fillRect(sx(bx)-1,sy(by)-Math.round(hgt*PX/2)-2,3,4); g.fillStyle="#fff"; g.fillRect(sx(bx),sy(by)-Math.round(hgt*PX/2)-1,1,2); }
 }
-// animate one play, then call done()
-function animate(play, offK, defK, done){
-  var los=play.from, o=formation("o",los), d=formation("d",los), endYd=Math.max(-5,Math.min(103,los+(play.yards||0)));
-  var carrier=0, target=[yx(endYd),52], ballPath=null, dur=1500;
-  if(play.kind==="run"){ carrier=1; target=[yx(endYd), play.off==="outside"?24:52]; }
-  else if(play.res==="sack"){ carrier=0; target=[yx(endYd),52]; }
-  else { var rec=play.off==="screen"?1:play.off==="slant"?4:play.off==="pa"?2:3; carrier=rec;
-    var catchYd=play.res==="gain"||play.res==="td"?Math.max(los+1,endYd-(play.off==="screen"?play.yards*0.7:play.yards*0.2)):los+(OFF_DEPTH[play.off]||10);
-    ballPath={from:[yx(los-3),52], to:[yx(Math.min(103,catchYd)), play.off==="deep"?20:play.off==="slant"?38:o[rec][1]], at:.35};
-    target=[yx(endYd), ballPath.to[1]];
-    if(play.res==="int"){ target=[ballPath.to[0]-20, ballPath.to[1]]; }
-  }
-  var t0=null;
-  function step(ts){ if(!GEL||!G){ return; } if(t0==null) t0=ts; var t=Math.min(1,(ts-t0)/dur);
-    fieldDraw(function(g,k){
-      g.fillStyle="#3b82f6"; g.fillRect(Math.round(yx(los)),0,1,104);
-      var e=t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2;
-      // defenders converge on the ball
-      var bx, by;
-      if(ballPath&&t<ballPath.at+.25){ var q=Math.max(0,Math.min(1,(t-ballPath.at)/.25)); bx=ballPath.from[0]+(ballPath.to[0]-ballPath.from[0])*q; by=ballPath.from[1]+(ballPath.to[1]-ballPath.from[1])*q-Math.sin(q*Math.PI)*14; }
-      o.forEach(function(p,i){ var x0=p[0], y0=p[1], x1=x0+(i>=5||i===4?6:12)*e, y1=y0;
-        if(i===carrier){ if(ballPath&&t<ballPath.at+.25){ var q2=Math.min(1,t/(ballPath.at+.25)); x1=x0+(ballPath.to[0]-x0)*q2; y1=y0+(ballPath.to[1]-y0)*q2; } else { var q3=ballPath?(t-(ballPath.at+.25))/(1-(ballPath.at+.25)):e; x1=(ballPath?ballPath.to[0]:x0)+(target[0]-(ballPath?ballPath.to[0]:x0))*Math.max(0,q3); y1=(ballPath?ballPath.to[1]:y0)+(target[1]-(ballPath?ballPath.to[1]:y0))*Math.max(0,q3); } }
-        if(i===0&&ballPath){ x1=x0-6*Math.min(1,t*3); }
-        if(play.res==="sack"&&i===0){ x1=x0+(target[0]-x0)*e; }
-        drawGuy(g,x1,y1,k.offK,(i===carrier&&!(ballPath&&t<ballPath.at+.25)&&play.res!=="inc"&&play.res!=="int")); p._x=x1; p._y=y1; });
-      var cx=o[carrier]._x, cy=o[carrier]._y;
-      d.forEach(function(p,i){ var tx=(play.res==="int"&&i===4)?target[0]:cx+(i%2?3:-3), ty=(play.res==="int"&&i===4)?target[1]:cy+(i-3)*2;
-        var f=Math.min(1,e*1.1); drawGuy(g,p[0]+(tx-p[0])*f*.85,p[1]+(ty-p[1])*f*.85,k.defK,(play.res==="int"&&i===4&&t>.75)); });
-      if(bx!=null){ g.fillStyle="#7a3e12"; g.fillRect(Math.round(bx)-1,Math.round(by)-1,3,2); }
-      if(play.res==="inc"&&t>ballPath.at+.25){ g.fillStyle="#7a3e12"; g.fillRect(Math.round(ballPath.to[0])+3,Math.round(ballPath.to[1])+6,3,2); }
-      if(play.res==="td"&&t>.9){ g.fillStyle="rgba(255,211,77,"+(Math.sin(ts/60)*.3+.4)+")"; g.fillRect(184,0,16,104); }
-    });
-    if(t<1) ANIM=requestAnimationFrame(step); else setTimeout(done,350);
-  }
-  ANIM=requestAnimationFrame(step);
+// 8-bit player seen from above-ish, facing up (offense) or down (defense)
+function drawGuyV(g,x,y,kit,ball,down,dazed){ var K=KITS[kit%KITS.length];
+  g.fillStyle="rgba(0,0,0,.25)"; g.fillRect(x-4,y+3,10,2);
+  g.fillStyle="#111"; g.fillRect(x-5,y-11,11,15); g.fillStyle=K[0]; g.fillRect(x-4,y-10,9,5); g.fillStyle=K[1]; g.fillRect(x-4,y-5,9,5); g.fillRect(x-5,y-4,1,3); g.fillRect(x+5,y-4,1,3); g.fillStyle=K[2]; g.fillRect(x-4,y,9,3);
+  g.fillStyle=down?"#222":"#fff"; g.fillRect(x-2,down?y-6:y-10,5,1);
+  if(dazed){ g.fillStyle="#ffd34d"; g.fillRect(x-6,y-14,2,2); g.fillRect(x+5,y-14,2,2); }
+  if(ball){ g.fillStyle="#000"; g.fillRect(x+4,y-5,5,5); g.fillStyle="#9a4f17"; g.fillRect(x+5,y-4,3,3); } }
+// ── touch: drag = steer the ball carrier (8 directions); quick tap on a receiver = throw ──
+function bindField(){
+  var w=document.getElementById("fwrap"); if(!w) return; var t0=null, joy=document.getElementById("joy");
+  w.onpointerdown=function(e){ if(G.phase!=="live") return; t0={x:e.clientX,y:e.clientY,t:Date.now(),moved:false}; try{ w.setPointerCapture(e.pointerId); }catch(_){}
+    var R=w.getBoundingClientRect(); joy.style.left=(e.clientX-R.left)+"px"; joy.style.top=(e.clientY-R.top)+"px"; };
+  w.onpointermove=function(e){ if(!t0||G.phase!=="live") return; var dx=e.clientX-t0.x, dy=e.clientY-t0.y, L=Math.sqrt(dx*dx+dy*dy);
+    if(L>12){ t0.moved=true; var a=Math.atan2(dx,-dy), k=((Math.round(a/(Math.PI/4))%8)+8)%8; INP.dir=k+1; joy.classList.add("on"); var m=Math.min(L,34); joy.firstChild.style.transform="translate("+(dx/L*m)+"px,"+(dy/L*m)+"px)"; } };
+  w.onpointerup=w.onpointercancel=function(e){ if(!t0) return; var tap=!t0.moved&&Date.now()-t0.t<350; t0=null; INP.dir=0; joy.classList.remove("on"); joy.firstChild.style.transform="";
+    if(tap&&G.phase==="live"&&ST&&!ST.run&&ST.car===0&&!ST.ball){ var cv=document.getElementById("gcv"), R=cv.getBoundingClientRect(), s=CW/R.width, px=(e.clientX-R.left)*s, py=(e.clientY-R.top)*s;
+      var fx=(px-2)/PX, fy=CAM+(CH*.62-py)/PX, best=-1, bd=6; for(var j=1;j<=4;j++){ if(ST.blocking&&ST.blocking[j]) continue; var r=ST.o[j], z=Math.sqrt((r.x-fx)*(r.x-fx)+(r.y-fy)*(r.y-fy)); if(z<bd){ bd=z; best=j; } }
+      if(best>0) INP.pass=best; } };
 }
-var OFF_DEPTH={slant:9, screen:-2, pa:15, deep:30};
+// ── a play: pick a call → short "ready" → live 30 ticks/sec until the whistle ──
 function snap(call){
-  if(!G||G.phase!=="call") return;
-  var offK=G.pos==="me"?G.teams.me.kit:G.teams.cpu.kit, defK=G.pos==="me"?G.teams.cpu.kit:G.teams.me.kit, mine=G.pos;
-  var play=B.runPlay(G,call); if(!play) return;
-  G.phase="anim"; G.banner=(play.side==="me"?"YOU: ":"CPU: ")+B.OFF_PLAYS[play.off].n.toUpperCase()+" vs "+B.DEF_PLAYS[play.def].n.toUpperCase(); G.bannerBig=false; gameDraw();
-  try{ if(navigator.vibrate) navigator.vibrate(10); }catch(e){}
-  animate(play, offK, defK, function(){
-    var big=/td|int|fum|safety|sack/.test(play.res)||play.yards>=20;
-    G.banner=play.text.toUpperCase()+(play.first&&play.res!=="td"?" &middot; FIRST DOWN":""); G.bannerBig=big;
-    if(play.res==="td") try{ navigator.vibrate&&navigator.vibrate([40,40,80]); }catch(e){}
-    if(play.cpu4th){ var k=B.fourth(G,play.cpu4th); if(k&&k.res!=="go") G.banner+=" &middot; CPU "+k.text.toUpperCase(); else if(k) G.banner+=" &middot; CPU GOES FOR IT"; }
-    G.phase="call"; gameDraw(); if(G.over) gameOver();
-  });
+  if(!G||G.phase!=="call"||G.pos!=="me"||G.need4th) return;
+  ST=B.arcStart(G,call); ST.ev=[]; ST.rec=0; INP.dir=0; INP.pass=-1; G.phase="pre"; G.banner="READY&hellip;"; G.bannerBig=false; gameDraw();
+  setTimeout(function(){ if(!G||!ST) return; G.banner="HUT!"; G.phase="live"; setBan(); var bot=GEL.querySelector(".gbot"); if(bot) bot.innerHTML=bottomHtml(); try{ navigator.vibrate&&navigator.vibrate(10); }catch(e){} loop(); setTimeout(function(){ if(G&&G.phase==="live"){ G.banner=""; setBan(); } },500); },650);
+}
+function setBan(){ var b=document.getElementById("g-ban"); if(b){ b.innerHTML=G.banner||""; b.className="fban"+(G.bannerBig?" big":""); } }
+function loop(){
+  var last=performance.now(), acc=0, STEP=1000/B.TICK;
+  function frame(now){ if(!G||!ST||G.phase!=="live"){ return; }
+    acc+=Math.min(200,now-last); last=now;
+    while(acc>=STEP&&!ST.done){ acc-=STEP; var dir=INP.dir|0;
+      if(dir!==ST.rec){ ST.ev.push(ST.t+"d"+dir); ST.rec=dir; }
+      var pass=INP.pass; if(pass>0){ ST.ev.push(ST.t+"p"+pass); INP.pass=-1; }
+      var had=ST.ball; B.arcStep(ST,dir,pass>0?pass:-1);
+      if(had&&!ST.ball&&!ST.done){ try{ navigator.vibrate&&navigator.vibrate(15); }catch(e){} }
+    }
+    fieldDraw();
+    if(ST.done){ endLive(); return; }
+    ANIM=requestAnimationFrame(frame);
+  }
+  ANIM=requestAnimationFrame(frame);
+}
+function endLive(){
+  G.phase="dead"; var res=ST.res, msg=ST.msg;
+  var play=B.arcApply(G,ST); G.ilog.push(ST.call+":"+ST.ev.join(","));
+  var big=/td|int|safety|sack/.test(play.res)||play.yards>=20;
+  G.banner=(play.text||msg||"").toUpperCase()+(play.first&&play.res!=="td"?"<br>FIRST DOWN":""); G.bannerBig=big; setBan(); fieldDraw();
+  try{ navigator.vibrate&&navigator.vibrate(play.res==="td"?[40,40,80]:20); }catch(e){}
+  setTimeout(function(){ if(!G) return; ST=null; CAM=null; afterMyPlay(); },1100);
+}
+function afterMyPlay(){
+  if(G.over){ G.phase="call"; gameDraw(); gameOver(); return; }
+  if(G.pos==="cpu"){ runCpu(); return; }
+  G.phase="call"; G.banner=G.need4th?"4TH DOWN":""; G.bannerBig=false; gameDraw();
+}
+function runCpu(){
+  var before={me:G.score.me,cpu:G.score.cpu}, plays=B.cpuDrive(G), yds=0, last=plays[plays.length-1]||{};
+  plays.forEach(function(p){ if(p.res==="gain"||p.res==="td"||p.res==="sack") yds+=p.yards||0; });
+  var end=G.score.cpu-before.cpu>=7?"TOUCHDOWN":G.score.cpu-before.cpu===3?"FIELD GOAL":G.score.me>before.me?"SAFETY":last.res==="int"?"YOUR D PICKS IT OFF!":last.res==="fum"?"YOUR D RECOVERS A FUMBLE!":last.k&&last.k.res==="punt"?"PUNT":last.k&&last.k.res==="miss"?"MISSED FIELD GOAL":/downs/.test(last.text||"")?"STOPPED ON DOWNS":"DRIVE OVER";
+  G.cpuSum='<b>'+x(G.teams.cpu.short)+' DRIVE &middot; '+plays.length+' PLAYS, '+yds+' YDS</b><div class="cpul">'+plays.slice(-4).map(function(p){ return '<div>'+x(p.text||"")+'</div>'; }).join("")+'</div><b class="cpue'+(/YOUR D|STOPPED|PUNT|MISSED/.test(end)?' good':'')+'">'+end+'</b>';
+  G.phase="cpu"; G.banner=""; gameDraw(); if(G.over) gameOver();
 }
 function fourthDown(choice){
   if(!G||!G.need4th) return;
-  var k=B.fourth(G,choice); G.banner=k.res==="go"?"GOING FOR IT ON 4TH!":k.text.toUpperCase(); G.bannerBig=k.res==="fg"; gameDraw(); if(G.over) gameOver();
+  G.ilog.push("4"+choice); var k=B.fourth(G,choice);
+  if(k.res==="go"){ G.banner="GOING FOR IT!"; G.bannerBig=false; G.phase="call"; gameDraw(); return; }
+  G.banner=k.text.toUpperCase(); G.bannerBig=k.res==="fg"; gameDraw();
+  setTimeout(function(){ if(!G) return; if(G.over){ gameDraw(); gameOver(); } else if(G.pos==="cpu") runCpu(); else { G.phase="call"; gameDraw(); } },1000);
 }
 function gameOver(){
+  if(G.saved) return; G.saved=1;
   var won=G.score.me>G.score.cpu, c=B.CPU[G.cpuIdx], rec=(S.ladder||{})[c.id]||{}, me=G.teams.me;
   rec={w:(rec.w||0)+(won?1:0), l:(rec.l||0)+(won?0:1), best:Math.max(rec.best==null?-99:rec.best, G.score.me-G.score.cpu)};
   S.ladder=S.ladder||{}; S.ladder[c.id]=rec;
   if(DB&&UID){ var gid=G.seed.replace(/[^a-z0-9]/gi,"").slice(-16), up={};
     up["ladder/"+c.id]=rec;
-    up["games/"+gid]={cpu:c.id, seed:G.seed, calls:G.calls.join(","), me:G.score.me, them:G.score.cpu, off:me.off.map(function(q){ return q?q.id:""; }).join(","), def:me.def.map(function(q){ return q?q.id:""; }).join(","), kit:me.kit||0, t:Date.now()};
+    up["games/"+gid]={v:2, cpu:c.id, seed:G.seed, log:G.ilog.join(";"), me:G.score.me, them:G.score.cpu, off:me.off.map(function(q){ return q?q.id:""; }).join(","), def:me.def.map(function(q){ return q?q.id:""; }).join(","), kit:me.kit||0, t:Date.now()};
     DB.ref("bowl8/"+UID).update(up).catch(function(){}); }
 }
-function quitGame(){ if(ANIM) cancelAnimationFrame(ANIM); ANIM=null; if(GEL) GEL.remove(); GEL=null; G=null; document.documentElement.style.overflow=""; draw(); }
+function quitGame(){ if(ANIM) cancelAnimationFrame(ANIM); ANIM=null; ST=null; CAM=null; if(GEL) GEL.remove(); GEL=null; G=null; document.documentElement.style.overflow=""; draw(); }
 document.addEventListener("click",function(e){
   if(!GEL||!GEL.contains(e.target)) return;
-  var t=e.target.closest("[data-call],[data-4],[data-gquit],[data-again]"); if(!t) return;
+  var t=e.target.closest("[data-call],[data-4],[data-gquit],[data-again],[data-ball]"); if(!t) return;
   if(t.hasAttribute("data-call")) snap(t.getAttribute("data-call"));
   else if(t.hasAttribute("data-4")) fourthDown(t.getAttribute("data-4"));
+  else if(t.hasAttribute("data-ball")){ G.phase="call"; G.banner=G.over?"":"YOUR BALL"; gameDraw(); }
   else if(t.hasAttribute("data-again")){ var i=G.cpuIdx; quitGame(); startGame(i); }
   else if(t.hasAttribute("data-gquit")){ if(G&&!G.over&&!confirmQuit()) return; quitGame(); }
 });
-function confirmQuit(){ if(confirmQuit._t&&Date.now()-confirmQuit._t<2500) return true; confirmQuit._t=Date.now(); G.banner="TAP QUIT AGAIN TO LEAVE (COUNTS AS A LOSS)"; G.bannerBig=false; gameDraw(); return false; }
+function confirmQuit(){ if(confirmQuit._t&&Date.now()-confirmQuit._t<2500) return true; confirmQuit._t=Date.now(); G.banner="TAP QUIT AGAIN TO LEAVE"; G.bannerBig=false; setBan(); return false; }
 
 // ── opening a pack ──
 function openPack(src,id){
