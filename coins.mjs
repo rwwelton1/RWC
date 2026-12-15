@@ -10,6 +10,8 @@
 //
 // Secret: FIREBASE_SERVICE_ACCOUNT. DRY_RUN=1 prints instead of writing.
 import admin from "firebase-admin";
+import { createRequire } from "module";
+const BOWL8 = createRequire(import.meta.url)("./bowl8.js");   // 8-Bit Bowl's shared card rules
 
 const DB_URL = "https://rwc-picks-default-rtdb.firebaseio.com";
 const DRY = !!process.env.DRY_RUN, NOW = Date.now(), D = 864e5;
@@ -215,6 +217,17 @@ async function pay(uid, key, total, why) {
   L[k] = total; (ADD[uid] ||= []).push({ k, n: total - had, why });
 }
 
+// ── 8-Bit Bowl packs ─────────────────────────────────────────────────────────
+// Packs are rolled here (never in the app), stored under bowl8/<uid>/packs, and opened in the app.
+const B8_START = Date.parse("2026-12-08T00:00:00Z");   // only things that finish after launch earn packs
+const B8LED = {}, B8ADD = {};
+async function b8led(uid) { if (!(uid in B8LED)) B8LED[uid] = (await val(`bowl8/${uid}/led`)) || {}; return B8LED[uid]; }
+async function grantPack(uid, key, tier, why) {
+  if (!uid || !BOWL8.PACKS[tier]) return;
+  const L = await b8led(uid), k = safe(key); if (L[k]) return;
+  L[k] = NOW; (B8ADD[uid] ||= []).push({ k, tier, why });
+}
+
 // ── weekly pools: NFL, CFB, EPL, Bowl Season ─────────────────────────────────
 const WEEKLY = { nfl: { node: "nflpool", conf: false, unit: "week" }, cfb: { node: "cfbpool", conf: true, unit: "week" },
                  epl: { node: "eplpool", conf: false, unit: "matchweek" }, bowl: { node: "bowlpool", conf: false, unit: "bowl" } };
@@ -227,6 +240,7 @@ async function weekly(gid, pid, players, gname) {
   for (const [w, gs] of Object.entries(games || {})) {
     const res = (results || {})[w] || {}, ids = Object.keys(gs || {}).filter((id) => gs[id] && gs[id].away);
     const graded = ids.filter((id) => res[id]); if (!graded.length) continue;
+    const lastTs = Math.max(...ids.map((id) => Number(gs[id].kickoffTs) || 0));
     const picks = (await val(`${base}/picks/${w}`)) || {}, label = (labels || {})[w] || w, pts = {};
     for (const uid of players) {
       const mine = picks[uid] || {}; let n = 0, s = 0;
@@ -235,12 +249,21 @@ async function weekly(gid, pid, players, gname) {
         if (r === "push") { n += 1; s += c / 2; } else if (p.side === r) { n += PAY.correct; s += c; } });
       pts[uid] = s;
       await pay(uid, `wk~${gid}~${pid}~${tag}~${w}`, n, `${gname}: ${label} picks`);
+      // 8-Bit Bowl: a Bronze pack for playing the week, and another for every 5 correct picks
+      const right = graded.filter((id) => done(mine[id], cfg) && mine[id].side === res[id]).length;
+      if (n > 0 && ids.every((id) => res[id]) && lastTs >= B8_START) {
+        await grantPack(uid, `wk~${gid}~${pid}~${tag}~${w}`, "bronze", `${gname}: played ${label}`);
+        for (let i = 1; i <= Math.floor(right / 5); i++) await grantPack(uid, `wk5~${gid}~${pid}~${tag}~${w}~${i}`, "bronze", `${gname}: ${i * 5} right in ${label}`);
+      }
     }
     const ts = ids.map((id) => Number(gs[id].kickoffTs) || 0), last = Math.max(...ts);
     const final = ids.every((id) => res[id]) || ((locked || {})[w] && NOW > last + D);
     if (final && cfg.unit !== "bowl") {
       const best = Math.max(0, ...Object.values(pts));
-      if (best > 0) for (const uid of players) if (pts[uid] === best) await pay(uid, `ww~${gid}~${pid}~${tag}~${w}`, PAY.weekWin, `${gname}: won ${label}`);
+      if (best > 0) for (const uid of players) if (pts[uid] === best) {
+        await pay(uid, `ww~${gid}~${pid}~${tag}~${w}`, PAY.weekWin, `${gname}: won ${label}`);
+        if (last >= B8_START) await grantPack(uid, `ww~${gid}~${pid}~${tag}~${w}`, "silver", `${gname}: won ${label}`);
+      }
     }
   }
 }
@@ -253,6 +276,8 @@ async function finish(gid, pid, players, gname, poolName) {
   for (const uid of players) {
     const pl = r.first === uid ? 1 : r.second === uid ? 2 : r.third === uid ? 3 : (r.ranks && Number(r.ranks[uid])) || 0;
     if (!pl) continue;
+    if (pl === 1) await grantPack(uid, `pool~${gid}~${pid}~${id}`, players.length >= 6 ? "elite" : "gold", `${gname}: won ${poolName}`);
+    else if (pl <= 3) await grantPack(uid, `pool~${gid}~${pid}~${id}`, "silver", `${gname}: ${pl === 2 ? "2nd" : "3rd"} in ${poolName}`);
     await pay(uid, `pool~${gid}~${pid}~${id}`, PAY.place[pl] || PAY.finished, pl <= 3 ? `${gname}: ${["", "won", "2nd in", "3rd in"][pl]} ${poolName}` : `${gname}: finished ${poolName}`);
   }
 }
@@ -273,8 +298,9 @@ async function prophescore() {
       for (const [slate, byU] of Object.entries(picks || {})) {
         const R = (results || {})[slate] || {};
         for (const [uid, P] of Object.entries(byU || {})) {
-          let n = 0;
-          for (const [gid, p] of Object.entries(P || {})) { const r = R[gid]; if (!p || !r || r.as == null) continue; const g = grade(m, p, Number(r.as), Number(r.hs)); if (!g) continue; n += PAY.psPlay + (g === "W" ? PAY.psWin : 0); }
+          let n = 0, wins = 0, newest = 0;
+          for (const [gid, p] of Object.entries(P || {})) { const r = R[gid]; if (!p || !r || r.as == null) continue; const g = grade(m, p, Number(r.as), Number(r.hs)); if (!g) continue; n += PAY.psPlay + (g === "W" ? PAY.psWin : 0); if (g === "W") wins++; newest = Math.max(newest, Number(p.at) || 0); }
+          if (wins >= 3 && newest >= B8_START) await grantPack(uid, `ps~${sp}~${y}~${slate}`, "bronze", `Prophescore: ${wins} winners`);
           await pay(uid, `ps~${sp}~${y}~${slate}`, n, `Prophescore ${sp.toUpperCase()} plays`);
         }
       }
@@ -285,6 +311,8 @@ async function prophescore() {
 // ── run ─────────────────────────────────────────────────────────────────────
 const items = {}; for (const [id, it] of Object.entries(CATALOG)) items[id] = it;
 if (!DRY) await db.ref("store/items").set(items);
+const packPrices = {}; for (const [t, P] of Object.entries(BOWL8.PACKS)) if (P.price) packPrices[t] = { p: P.price, n: P.n };
+if (!DRY) await db.ref("store/packs").set(packPrices);
 
 const NAMES = { nfl: "NFL Pick'em", cfb: "CFB Pick'em", epl: "Premier League", bowl: "Bowl Season" };
 const lib = await val("globalSettings/poolNames").catch(() => null) || {};
@@ -302,6 +330,40 @@ for (const gid of await keys("groups")) {
   } catch (e) { console.warn("group", gid, e.message); }
 }
 await prophescore().catch((e) => console.warn("prophescore:", e.message));
+
+// ── 8-Bit Bowl: starter squad, a sealed pack of each kind on the shelf, and sold players ──
+const b8users = await keys("bowl8");
+for (const uid of b8users) {
+  try {
+    await grantPack(uid, "starter", "starter", "Your starter squad");
+    const stock = (await val(`bowl8/${uid}/stock`)) || {}, up = {};
+    for (const tier of Object.keys(packPrices)) {
+      const shelf = Object.values(stock[tier] || {}).filter((p) => p && !p.own);
+      if (!shelf.length) { const pid = `${tier}${NOW.toString(36)}${Math.random().toString(36).slice(2, 7)}`; const cards = {}; BOWL8.rollPack(tier, `${uid}~${pid}`).forEach((c) => { cards[c.id] = c; }); up[`stock/${tier}/${pid}`] = { tier, t: NOW, cards }; }
+    }
+    if (!DRY && Object.keys(up).length) await db.ref(`bowl8/${uid}`).update(up);
+    // sold players pay out once (only cards the player really owns)
+    const sold = (await val(`bowl8/${uid}/sold`)) || {};
+    if (Object.keys(sold).length) {
+      const packs = (await val(`bowl8/${uid}/packs`)) || {}, own = {};
+      Object.values(packs).forEach((p) => Object.values((p && p.cards) || {}).forEach((c) => { own[c.id] = c; }));
+      Object.values(stock).forEach((sh) => Object.values(sh || {}).forEach((p) => { if (p && p.own) Object.values(p.cards || {}).forEach((c) => { own[c.id] = c; }); }));
+      for (const cid of Object.keys(sold)) { const c = own[cid]; if (c) await pay(uid, `sell~${cid}`, BOWL8.sellValue(c), `Sold ${c.n} (${c.pos})`); }
+    }
+  } catch (e) { console.warn("bowl8", uid, e.message); }
+}
+let packsOut = 0;
+for (const [uid, list] of Object.entries(B8ADD)) {
+  const up = {};
+  for (const x of list) {
+    const pid = `${x.tier}${NOW.toString(36)}${Math.random().toString(36).slice(2, 7)}`, cards = {};
+    BOWL8.rollPack(x.tier, `${uid}~${x.k}~${pid}`).forEach((c) => { cards[c.id] = c; });
+    up[`packs/${pid}`] = { tier: x.tier, why: x.why, t: NOW, cards }; up[`led/${x.k}`] = NOW; packsOut++;
+  }
+  if (DRY) { console.log(`[dry] ${uid} packs:`, list.map((x) => x.tier + " (" + x.why + ")").join(", ")); continue; }
+  await db.ref(`bowl8/${uid}`).update(up);
+}
+console.log(`8-Bit Bowl: ${packsOut} packs handed out`);
 
 // write: ledger, totals, and a short log of recent earnings
 let paid = 0, people = 0;
