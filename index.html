@@ -2897,6 +2897,17 @@ window.addEventListener("message",function(e){
   if(e.data.sc==="home"){ psClose(); if(SC.screen!=="profile"){ SC.group=null; SC.screen="profile"; draw(); } }
   if(e.data.sc==="swipe") apSwipeTab(e.data.dir==="next"?1:-1, "ps");
 });
+// Heavy background work (hidden Prophescore, background pool refreshes) shares the
+// phone's main thread with what you're tapping, so it waits until you've been still a moment.
+var SC_LAST_TOUCH=0;
+["touchstart","pointerdown","keydown","wheel"].forEach(function(ev){ document.addEventListener(ev,function(){ SC_LAST_TOUCH=Date.now(); },{passive:true,capture:true}); });
+function scWhenQuiet(fn, quiet){
+  quiet=quiet||3000;
+  (function wait(){
+    if(document.visibilityState==="visible"&&Date.now()-SC_LAST_TOUCH>=quiet&&!document.getElementById("pks-root")) fn();
+    else setTimeout(wait,700);
+  })();
+}
 function psPreload(){
   if(document.getElementById("ps-panel")||!SC.currentUser||window.innerWidth>760) return;
   var ok=SC._psOn; if(!ok){ try{ ok=sessionStorage.getItem("ps_member_"+ME())==="1"; }catch(_){} }
@@ -2906,7 +2917,7 @@ function psPreload(){
   if(location.hash==="#prophescore") go();
   else setTimeout(function(){
     if(document.visibilityState!=="visible") return;
-    if(window.requestIdleCallback) requestIdleCallback(go,{timeout:4000}); else go();
+    scWhenQuiet(function(){ if(window.requestIdleCallback) requestIdleCallback(go,{timeout:4000}); else go(); }, 3500);
   },3000);
 }
 
@@ -3172,6 +3183,7 @@ function bgRefreshMaybe(groups){
 }
 function _bgNext(){
   if(_bgBusy||!_bgQ.length) return;
+  if(Date.now()-SC_LAST_TOUCH<4000||document.visibilityState!=="visible"){ clearTimeout(_bgNext._t); _bgNext._t=setTimeout(_bgNext,1500); return; }
   var job=_bgQ.shift(); _bgBusy=true;
   try{ localStorage.setItem(job.tk, String(Date.now())); }catch(_){}
   var f=document.createElement("iframe");
@@ -3217,7 +3229,8 @@ function apAfterPaint(){
   document.body.setAttribute("data-screen",s);
   if(AP.last!==null&&AP.last!==s){
     var a=AP.rank[AP.last], b=AP.rank[s], cls=(a==null||b==null)?"ap-up":b>a?"ap-fwd":b<a?"ap-back":"ap-up";
-    root.classList.remove("ap-fwd","ap-back","ap-up"); void root.offsetWidth; root.classList.add(cls);
+    var rapid=Date.now()-(AP._navAt||0)<600; AP._navAt=Date.now();
+    root.classList.remove("ap-fwd","ap-back","ap-up"); if(!rapid){ void root.offsetWidth; root.classList.add(cls); }
     clearTimeout(AP.t); AP.t=setTimeout(function(){ root.classList.remove("ap-fwd","ap-back","ap-up"); },450);
     var y=AP.scroll[s]||0; window.scrollTo(0,(s==="profile")?y:0);
   }
@@ -3235,8 +3248,11 @@ document.addEventListener("click",function(e){
   if(id!=="me"||SC.screen!=="trophy"){
     document.querySelectorAll(".app-tab").forEach(function(b){ b.classList.toggle("on",b===t); });
   }
+  // Tapping quickly through tabs only builds the one you stop on.
   if(AP._goT) cancelAnimationFrame(AP._goT);
-  AP._goT=requestAnimationFrame(function(){ AP._goT=null; setTimeout(function(){ apGo(id); },0); });
+  clearTimeout(AP._goTO);
+  var wait=Math.max(0,240-(Date.now()-(AP._lastGo||0)));
+  AP._goTO=setTimeout(function(){ AP._goT=requestAnimationFrame(function(){ AP._goT=null; AP._lastGo=Date.now(); apGo(id); }); },wait);
 },false);
 // Keep the profile's scroll spot when leaving it by any route.
 window.addEventListener("scroll",function(){ if(SC&&SC.screen==="profile") AP.scroll.profile=window.pageYOffset; },{passive:true});
@@ -10442,29 +10458,27 @@ function eiSwap(root){
 .mp-sub{font-size:11px;font-weight:800;color:var(--muted)}
 .mp-pill{margin-left:auto;font-size:11px;font-weight:900;padding:2px 8px;border-radius:999px;border:1.5px solid var(--border);background:var(--gold,#f5c518);color:#1a1a1a}
 .mp-pill.ok{background:var(--green-bg,#dcfce7);color:var(--green,#15803d)}
-.mp-day{font-size:10.5px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:9px 2px 4px}
-.mp-day:first-of-type{margin-top:0}
-.mp-g{background:var(--card,#fff);border:1.5px solid var(--border);border-radius:11px;box-shadow:2px 2px 0 var(--border);padding:5px 6px 6px;margin-bottom:6px;border-left-width:4px;border-left-color:var(--gold,#f5c518)}
-.mp-g.done{border-left-color:var(--border)}
-.mp-g.urgent:not(.done){border-left-color:var(--red,#ef4444)}
-.mp-meta{display:flex;align-items:center;gap:6px;font-size:10.5px;font-weight:800;color:var(--muted);margin:0 2px 4px;line-height:1.2}
-.mp-meta .mp-pool{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mp-meta .mp-when{white-space:nowrap}
+.mp-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+@media (max-width:340px){.mp-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.mp-g{min-width:0;display:flex;flex-direction:column;background:var(--card,#fff);border:1.5px solid var(--border);border-radius:10px;box-shadow:2px 2px 0 var(--border);padding:4px 4px 4px;border-top-width:4px;border-top-color:var(--gold,#f5c518)}
+.mp-g.done{border-top-color:var(--border)}
+.mp-g.urgent:not(.done){border-top-color:var(--red,#ef4444)}
+.mp-when{font-size:10px;font-weight:900;color:var(--text);margin:1px 2px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mp-g.urgent:not(.done) .mp-when{color:var(--red2,#b91c1c)}
-.mp-tm{display:flex;gap:5px}
-.mp-t{flex:1;min-width:0;display:flex;align-items:center;gap:6px;border:1.5px solid var(--border2,#e2dccf);background:var(--sc-lt,#faf6ec);border-radius:8px;padding:4px 7px;height:32px;font-family:inherit;color:var(--text);cursor:pointer;text-align:left;transition:background .15s,border-color .15s,transform .1s}
-.mp-t:active{transform:scale(.97)}
-.mp-t img{width:18px;height:18px;object-fit:contain;flex:0 0 18px}
-.mp-t span{min-width:0;display:flex;align-items:baseline;gap:5px;white-space:nowrap;overflow:hidden}
-.mp-t b{font-size:12.5px;font-weight:900}
-.mp-t small{font-size:10.5px;font-weight:800;color:var(--muted)}
+.mp-nm{font-size:9.5px;font-weight:800;color:var(--muted);margin:0 2px 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mp-tm{display:flex;flex-direction:column;gap:3px;margin-top:auto}
+.mp-t{width:100%;min-width:0;display:flex;align-items:center;gap:4px;border:1.5px solid var(--border2,#e2dccf);background:var(--sc-lt,#faf6ec);border-radius:6px;padding:0 5px;height:25px;font-family:inherit;color:var(--text);cursor:pointer;text-align:left;transition:background .15s,border-color .15s,transform .1s}
+.mp-t:active{transform:scale(.96)}
+.mp-t img{width:15px;height:15px;object-fit:contain;flex:0 0 15px}
+.mp-t b{font-size:11.5px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.mp-t small{margin-left:auto;font-size:9.5px;font-weight:800;color:var(--muted);white-space:nowrap}
 .mp-t.on{background:var(--gold,#f5c518);border-color:var(--border);color:#1a1a1a}
 .mp-t.on small{color:#4a4128}
-.mp-t.dr{flex:0 0 52px;justify-content:center}
-.mp-g.dim .mp-t:not(.on){opacity:.55}
-.mp-link{display:flex;align-items:center;justify-content:space-between;gap:8px;border:1.5px dashed var(--border2,#e2dccf);border-radius:8px;padding:0 9px;height:32px;font-size:12.5px;font-weight:900;color:var(--text);text-decoration:none}
-.mp-link small{font-size:10.5px;font-weight:800;color:var(--muted)}
-.mp-more{width:100%;border:1.5px solid var(--border);background:var(--card,#fff);border-radius:9px;padding:7px;font:900 12px 'Nunito',sans-serif;color:var(--text);box-shadow:2px 2px 0 var(--border);cursor:pointer}
+.mp-t.dr{height:20px;justify-content:center}.mp-t.dr b{font-size:10px}
+.mp-g.dim .mp-t:not(.on){opacity:.5}
+.mp-link{margin-top:auto;display:flex;flex-direction:column;justify-content:center;gap:1px;border:1.5px dashed var(--border2,#e2dccf);border-radius:6px;padding:3px 5px;min-height:53px;font-size:11px;font-weight:900;color:var(--text);text-decoration:none;line-height:1.2}
+.mp-link small{font-size:9.5px;font-weight:800;color:var(--muted)}
+.mp-more{margin-top:7px;width:100%;border:1.5px solid var(--border);background:var(--card,#fff);border-radius:9px;padding:7px;font:900 12px 'Nunito',sans-serif;color:var(--text);box-shadow:2px 2px 0 var(--border);cursor:pointer}
 </style>
 <style id="sc-push-css">
 #me-notify{margin:14px 0 16px;text-align:left}
@@ -10714,19 +10728,25 @@ function _mpDay(ts){
 function _mpTeam(r,sd){
   var gm=r.gm, lg=sd==="away"?gm.awayLogo:gm.homeLogo, ab=(sd==="away"?gm.awayAbbrev:gm.homeAbbrev)||gm[sd];
   var sub=r.key==="nflpool"?_psSpread(gm,sd):"";
-  return '<button class="mp-t'+(r.pick&&r.pick.side===sd?' on':'')+'" data-mp-side="'+sd+'">'+(lg?'<img src="'+x(lg)+'" alt="" loading="lazy" onerror="this.style.display=\'none\'">':'')+'<span><b>'+x(ab)+'</b>'+(sub?'<small>'+sub+'</small>':'')+'</span></button>';
+  return '<button class="mp-t'+(r.pick&&r.pick.side===sd?' on':'')+'" data-mp-side="'+sd+'">'+(lg?'<img src="'+x(lg)+'" alt="" loading="lazy" onerror="this.style.display=\'none\'">':'')+'<b>'+x(ab)+'</b>'+(sub?'<small>'+sub+'</small>':'')+'</button>';
+}
+function _mpWhen(ts){
+  var d=new Date(ts), t=new Date(); t.setHours(0,0,0,0);
+  var diff=Math.round((new Date(d.getFullYear(),d.getMonth(),d.getDate())-t)/864e5);
+  var day=diff===0?"Today":diff===1?"Tmrw":d.toLocaleDateString(undefined,{weekday:"short"});
+  var tm=d.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"}).replace(":00","").replace(/\s?([AP])M/i,function(_,a){ return a.toLowerCase(); });
+  return day+" "+tm;
 }
 function _mpRow(r,i){
   var done=_mpDone(r), urgent=r.ts-Date.now()<6*3600e3;
-  var when=new Date(r.ts).toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"});
-  var title=r.gm.nick?x(r.gm.nick)+' &middot; ':'';
-  var h='<div class="mp-g'+(done?' done':'')+(urgent?' urgent':'')+(r.pick&&r.pick.side?' dim':'')+'" data-mp="'+i+'">';
-  h+='<div class="mp-meta"><span class="mp-pool">'+r.pool.icon+' '+title+x(r.g.name||"Group")+'</span><span class="mp-when">'+(urgent?'Locks '+_tfIn(r.ts)+' &middot; ':'')+when+'</span></div>';
+  var nm=r.gm.nick?String(r.gm.nick).replace(/\s*Bowl$/i," Bowl"):(r.g.name||"Group");
+  var h='<div class="mp-g'+(done?' done':'')+(urgent?' urgent':'')+(r.pick&&r.pick.side?' dim':'')+'" data-mp="'+i+'" title="'+x((r.gm.nick?r.gm.nick+" · ":"")+(r.g.name||""))+'">';
+  h+='<div class="mp-when">'+(urgent?'&#9200; '+_tfIn(r.ts):_mpWhen(r.ts))+'</div><div class="mp-nm">'+r.pool.icon+' '+x(nm)+'</div>';
   if(r.key==="cfbpool"){
     var u=r.pool.url+"?group="+encodeURIComponent(r.g.id)+"&user="+encodeURIComponent(ME())+"&week="+encodeURIComponent(r.wk)+"&game="+encodeURIComponent(r.id);
-    h+='<a class="mp-link" href="'+x(u)+'"><span>'+x((r.gm.awayAbbrev||r.gm.away)+' @ '+(r.gm.homeAbbrev||r.gm.home))+'</span><small>'+(done?'Picked &middot; edit':'Pick + confidence')+' &rsaquo;</small></a>';
+    h+='<a class="mp-link" href="'+x(u)+'"><span>'+x(r.gm.awayAbbrev||r.gm.away)+'</span><span>@ '+x(r.gm.homeAbbrev||r.gm.home)+'</span><small>'+(done?'Edit':'Pick + conf')+' &rsaquo;</small></a>';
   } else if(r.key==="eplpool"){
-    h+='<div class="mp-tm">'+_mpTeam(r,"home")+'<button class="mp-t dr'+(r.pick&&r.pick.side==="draw"?' on':'')+'" data-mp-side="draw"><span><b>Draw</b></span></button>'+_mpTeam(r,"away")+'</div>';
+    h+='<div class="mp-tm">'+_mpTeam(r,"home")+'<button class="mp-t dr'+(r.pick&&r.pick.side==="draw"?' on':'')+'" data-mp-side="draw"><b>Draw</b></button>'+_mpTeam(r,"away")+'</div>';
   } else h+='<div class="mp-tm">'+_mpTeam(r,"away")+_mpTeam(r,"home")+'</div>';
   return h+'</div>';
 }
@@ -10738,11 +10758,11 @@ function mpPaint(groups){
   var rows=_mpRows(groups||_allGroupsCache); _mpCache=rows;
   if(!rows.length){ box.innerHTML=""; return; }
   var left=rows.filter(function(r){ return !_mpDone(r); }).length;
-  var LIMIT=10, all=!!SC._mpAll, show=all?rows:rows.slice(0,LIMIT);
+  var LIMIT=12, all=!!SC._mpAll, show=all?rows:rows.slice(0,LIMIT);
   var h='<div class="mp-wrap"><div class="mp-head"><div class="section-label">Your picks</div><span class="mp-sub">next '+MP_DAYS+' days</span>'+
-        '<span class="mp-pill'+(left?'':' ok')+'" id="mp-left">'+(left?left+' to make':'All set &#10003;')+'</span></div>';
-  var day="";
-  show.forEach(function(r,i){ var d=_mpDay(r.ts); if(d!==day){ day=d; h+='<div class="mp-day">'+x(d)+'</div>'; } h+=_mpRow(r,i); });
+        '<span class="mp-pill'+(left?'':' ok')+'" id="mp-left">'+(left?left+' to make':'All set &#10003;')+'</span></div><div class="mp-grid">';
+  show.forEach(function(r,i){ h+=_mpRow(r,i); });
+  h+='</div>';
   if(rows.length>LIMIT) h+='<button class="mp-more" data-mp-more="1">'+(all?'Show fewer':'Show all '+rows.length+' games')+'</button>';
   box.innerHTML=h+'</div>';
 }
