@@ -332,10 +332,19 @@ for (const gid of await keys("groups")) {
 await prophescore().catch((e) => console.warn("prophescore:", e.message));
 
 // ── 8-Bit Bowl: starter squad, a sealed pack of each kind on the shelf, and sold players ──
+let packsOut0 = 0;
 const b8users = await keys("bowl8");
 for (const uid of b8users) {
   try {
-    await grantPack(uid, "starter", "starter", "Your starter squad");
+    // starter squad: the page hands it out on first visit; here we make sure it's the real roll (or hand it out if missing)
+    { const L = await b8led(uid), sp = await val(`bowl8/${uid}/packs/starter`), want = {};
+      BOWL8.rollPack("starter", `${uid}~starter`).forEach((x) => { want[x.id] = x; });
+      const same = sp && sp.tier === "starter" && JSON.stringify(Object.keys(sp.cards || {}).sort().map((k) => sp.cards[k])) === JSON.stringify(Object.keys(want).sort().map((k) => want[k]));
+      const up = {};
+      if (sp && !same) { up["packs/starter/tier"] = "starter"; up["packs/starter/cards"] = want; }                 // tampered: put the real cards back
+      if (!sp && !L.starter) up["packs/starter"] = { tier: "starter", why: "Your starter squad", t: NOW, cards: want };
+      if (!L.starter) { up["led/starter"] = NOW; L.starter = NOW; }
+      if (Object.keys(up).length) { if (!sp) packsOut0++; if (!DRY) await db.ref(`bowl8/${uid}`).update(up); else console.log("[dry] starter", uid, Object.keys(up)); } }
     const stock = (await val(`bowl8/${uid}/stock`)) || {}, up = {};
     for (const tier of Object.keys(packPrices)) {
       const shelf = Object.values(stock[tier] || {}).filter((p) => p && !p.own);
@@ -348,11 +357,38 @@ for (const uid of b8users) {
       const packs = (await val(`bowl8/${uid}/packs`)) || {}, own = {};
       Object.values(packs).forEach((p) => Object.values((p && p.cards) || {}).forEach((c) => { own[c.id] = c; }));
       Object.values(stock).forEach((sh) => Object.values(sh || {}).forEach((p) => { if (p && p.own) Object.values(p.cards || {}).forEach((c) => { own[c.id] = c; }); }));
-      for (const cid of Object.keys(sold)) { const c = own[cid]; if (c) await pay(uid, `sell~${cid}`, BOWL8.sellValue(c), `Sold ${c.n} (${c.pos})`); }
+      const fedAway = (await val(`bowl8/${uid}/feed`)) || {};
+      for (const cid of Object.keys(sold)) { const c = own[cid]; if (c && !fedAway[cid]) await pay(uid, `sell~${cid}`, BOWL8.sellValue(c), `Sold ${c.n} (${c.pos})`); }
     }
+    await ladder(uid, stock).catch((e) => console.warn("ladder", uid, e.message));
   } catch (e) { console.warn("bowl8", uid, e.message); }
 }
-let packsOut = 0;
+// ── 8-Bit Bowl ladder: replay each submitted game; real wins pay out ──
+async function ladder(uid, stock) {
+  const games = (await val(`bowl8/${uid}/games`)) || {}; if (!Object.keys(games).length) return;
+  const L = await b8led(uid), packs = (await val(`bowl8/${uid}/packs`)) || {}, feed = (await val(`bowl8/${uid}/feed`)) || {}, own = {};
+  Object.values(packs).forEach((p) => Object.values((p && p.cards) || {}).forEach((x) => { own[x.id] = x; }));
+  Object.values(stock || {}).forEach((sh) => Object.values(sh || {}).forEach((p) => { if (p && p.own) Object.values(p.cards || {}).forEach((x) => { own[x.id] = x; }); }));
+  const plus = BOWL8.trained(feed), ver = {}, day = new Date(NOW).toISOString().slice(0, 10);
+  const pick = (ids, side) => String(ids || "").split(",").map((id, i) => { const x = own[id]; return x && !feed[id] && x.pos === BOWL8.SLOTS[side][i] ? BOWL8.boosted(x, plus[id]) : null; });
+  for (const [gid, gm] of Object.entries(games).sort((a, b) => (a[1].t || 0) - (b[1].t || 0))) {
+    const k = safe(`g~${gid}`); if (L[k]) continue; L[k] = NOW; (B8ADD[uid] ||= []);   // mark processed
+    const idx = BOWL8.CPU.findIndex((t) => t.id === gm.cpu); if (idx < 0 || !gm.seed || !gm.calls) continue;
+    if (idx > 0 && !L[safe(`beat~${BOWL8.CPU[idx - 1].id}`)]) continue;               // must unlock in order
+    const me = { n: "me", kit: gm.kit || 0, off: pick(gm.off, "off"), def: pick(gm.def, "def") };
+    const g = BOWL8.replay(gm.seed, me, BOWL8.cpuTeam(idx), String(gm.calls).split(","));
+    if (!g.over || g.score.me !== gm.me || g.score.cpu !== gm.them || g.score.me <= g.score.cpu) continue;   // not a real, finished win
+    const T = BOWL8.CPU[idx], bk = safe(`beat~${T.id}`);
+    if (!L[bk]) { L[bk] = NOW; const rw = BOWL8.ladderReward(idx);
+      await grantPack(uid, `ladder~${T.id}`, rw.pack, `Beat ${T.n}`); await pay(uid, `ladder~${T.id}`, rw.coins, `8-Bit Bowl: beat ${T.n}`); }
+    else { const dk = safe(`rep~${day}`), n = Number(L[dk + "_n"]) || 0;
+      if (n < BOWL8.REPEAT_PER_DAY) { L[dk + "_n"] = n + 1; await pay(uid, `rep~${gid}`, BOWL8.REPEAT_WIN, `8-Bit Bowl: beat ${T.n} again`); } }
+    ver[T.id] = true;
+  }
+  if (!DRY) { const up = {}; for (const kk of Object.keys(L)) if (/^(g~|beat~|rep~)/.test(kk)) up[`led/${kk}`] = L[kk]; Object.keys(ver).forEach((t) => { up[`ver/${t}`] = true; }); if (Object.keys(up).length) await db.ref(`bowl8/${uid}`).update(up); }
+}
+
+let packsOut = packsOut0;
 for (const [uid, list] of Object.entries(B8ADD)) {
   const up = {};
   for (const x of list) {
