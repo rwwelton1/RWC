@@ -92,17 +92,250 @@
       all.forEach(function (pos, i) { out.push(makeCard(seed + "s" + i, pos, i === star ? "r" : "c")); });
       return out;
     }
-    for (var i = 0; i < T.cards; i++) out.push(makeCard(seed + "c" + i, rollPos(r), rollRarity(r, T.odds)));
+    for (var i = 0; i < T.cards; i++) out.push(maybeLegend(makeCard(seed + "c" + i, rollPos(r), rollRarity(r, T.odds)), seed + "c" + i));
     if (T.min) {   // guarantee: lift the best card up to the floor if nothing reached it
       var floor = ORDER.indexOf(T.min), best = 0;
       out.forEach(function (c, i) { if (ORDER.indexOf(c.r) > ORDER.indexOf(out[best].r)) best = i; });
-      if (ORDER.indexOf(out[best].r) < floor) out[best] = makeCard(seed + "c" + best + "g", out[best].pos, T.min);
+      if (ORDER.indexOf(out[best].r) < floor) out[best] = maybeLegend(makeCard(seed + "c" + best + "g", out[best].pos, T.min), seed + "c" + best + "g");
     }
     return out;
   }
+  // ── Legends: one-of-a-kind cards from the ladder teams' real seasons. Real number, team
+  //    and stat line; the name on the card is an invented nickname. ──
+  var LEGENDS = [
+    { k: "gt90qb",  team: "gt90",  pos: "QB", num: 10, nick: "Flats Field General",    ovr: 88, top: "iq",    arch: "Field General", line: "2,008 pass yds, 13 TD · 277 rush yds, 6 TD" },
+    { k: "gt90s",   team: "gt90",  pos: "S",  num: 1,  nick: "Jacket Enforcer",        ovr: 87, top: "tackle", arch: "Enforcer",     line: "5 INT, led the ACC · Unanimous All-American" },
+    { k: "byu84qb", team: "byu84", pos: "QB", num: 6,  nick: "The Provo Gunslinger",   ovr: 89, top: "arm",   arch: "Gunslinger",    line: "3,875 pass yds, 33 TD, 11 INT · Led the nation" },
+    { k: "byu84te", team: "byu84", pos: "TE", num: 12, nick: "Seam Stretcher",         ovr: 86, top: "hands", arch: "Receiving TE",  line: "60 rec, 1,023 yds, 7 TD" },
+    { k: "neb95qb", team: "neb95", pos: "QB", num: 15, nick: "Option General",         ovr: 91, top: "spd",   arch: "Scrambler",     line: "1,362 pass yds, 17 TD · 604 rush yds, 14 TD" },
+    { k: "neb95dl", team: "neb95", pos: "DL", num: 98, nick: "Blackshirt Bulldozer",   ovr: 89, top: "rush",  arch: "Edge Rusher",   line: "44 tackles, 15 TFL, 4 sacks" },
+    { k: "vt99qb",  team: "vt99",  pos: "QB", num: 7,  nick: "The Blacksburg Blur",    ovr: 93, top: "spd",   arch: "Scrambler",     line: "1,840 pass yds, 12 TD · 585 rush yds, 8 TD" },
+    { k: "vt99dl",  team: "vt99",  pos: "DL", num: 56, nick: "The Edge Rocket",        ovr: 92, top: "rush",  arch: "Edge Rusher",   line: "17 sacks (Big East record), 59 tackles" },
+    { k: "mia01rb", team: "mia01", pos: "RB", num: 28, nick: "Cane Cutter",            ovr: 90, top: "elu",   arch: "Workhorse",     line: "1,200 rush yds, 10 TD, 5.5 per carry" },
+    { k: "mia01s",  team: "mia01", pos: "S",  num: 20, nick: "The Pick Artist",        ovr: 95, top: "cov",   arch: "Center Fielder",line: "9 INT, 3 returned for TD, 18 PBU" },
+    { k: "tex05qb", team: "tex05", pos: "QB", num: 10, nick: "Burnt Orange Magician",  ovr: 95, top: "spd",   arch: "Scrambler",     line: "3,036 pass yds, 26 TD · 1,050 rush yds, 12 TD" },
+    { k: "tex05s",  team: "tex05", pos: "S",  num: 7,  nick: "Forty Acres Missile",    ovr: 90, top: "spd",   arch: "Hybrid S",      line: "Nation's top DB · Title-game defensive MVP" },
+    { k: "aub10qb", team: "aub10", pos: "QB", num: 2,  nick: "The Plains Freight Train", ovr: 96, top: "spd", arch: "Scrambler",     line: "2,854 pass yds, 30 TD · 1,473 rush yds, 20 TD" },
+    { k: "aub10dl", team: "aub10", pos: "DL", num: 90, nick: "Interior Wrecking Ball", ovr: 91, top: "pow",   arch: "Power Rusher",  line: "60 tackles, 24 TFL, 11.5 sacks" },
+    { k: "fsu13qb", team: "fsu13", pos: "QB", num: 5,  nick: "The Garnet Gun",         ovr: 94, top: "arm",   arch: "Gunslinger",    line: "4,057 pass yds, 40 TD, 10 INT" },
+    { k: "fsu13wr", team: "fsu13", pos: "WR", num: 1,  nick: "Big Target",             ovr: 89, top: "jump",  arch: "Jump Ball",     line: "54 rec, 1,011 yds, 15 TD" },
+    { k: "lsu19qb", team: "lsu19", pos: "QB", num: 9,  nick: "The Bayou Surgeon",      ovr: 96, top: "acc",   arch: "Field General", line: "5,671 pass yds, 60 TD, 6 INT" },
+    { k: "lsu19wr", team: "lsu19", pos: "WR", num: 1,  nick: "Deep Ball Bandit",       ovr: 94, top: "spd",   arch: "Deep Threat",   line: "84 rec, 1,780 yds, 20 TD" },
+    { k: "ind25qb", team: "ind25", pos: "QB", num: 15, nick: "Cream & Crimson Comet",  ovr: 95, top: "acc",   arch: "Field General", line: "3,535 pass yds, 41 TD, 6 INT · 16-0" }
+  ];
+  function legendCard(L, seed) {
+    var T = CPU.filter(function (t) { return t.id === L.team; })[0] || {}, r = rng("legend~" + L.k), at = {};
+    POS[L.pos].at.forEach(function (k) { at[k] = Math.max(60, Math.min(99, L.ovr + (k === L.top ? 5 : between(r, -6, 2)))); });
+    return { id: String(seed).replace(/[^a-zA-Z0-9]/g, "").slice(-14), pos: L.pos, r: "l", ovr: L.ovr, at: at, arch: L.arch,
+      n: L.nick, num: L.num, home: T.n || "", lg: L.k, line: L.line,
+      look: { skin: between(r, 0, 5), kit: T.kit || 0, hair: between(r, 0, 3) } };
+  }
+  // A Legend-rarity pull has a 1 in 3 chance to be one of the Legends instead of a made-up player.
+  function maybeLegend(card, seed) {
+    if (!card || card.r !== "l") return card;
+    var r = rng(seed + "~lg"); if (r() >= 1 / 3) return card;
+    return legendCard(LEGENDS[Math.floor(r() * LEGENDS.length)], seed);
+  }
   function sellValue(card) { return (RAR[card.r] || RAR.c).sell; }
 
-  var API = { rng: rng, SLOTS: SLOTS, POS: POS, AT: AT, RAR: RAR, PACKS: PACKS, ORDER: ORDER, makeCard: makeCard, rollPack: rollPack, sellValue: sellValue };
+
+  // ════════════════════════════════════════════════════════════════════
+  // TEAMS & GAME ENGINE. Every play is decided by: the two calls, the two
+  // teams' ratings, and a seeded roll — so a game replays exactly from its
+  // seed and call list (the coin job uses that to check ladder wins).
+  // ════════════════════════════════════════════════════════════════════
+  function avg(a) { a = a.filter(function (v) { return v != null; }); return a.length ? a.reduce(function (s, v) { return s + v; }, 0) / a.length : 40; }
+  function A(c, k) { return c && c.at && c.at[k] != null ? c.at[k] : (c ? c.ovr : 40); }
+  // off / def: arrays of 7 cards in SLOTS order (missing = null)
+  function teamRatings(off, def) {
+    off = off || []; def = def || [];
+    var qb = off[0], rb = off[1], wr = [off[2], off[3]], te = off[4], ol = [off[5], off[6]];
+    var dl = [def[0], def[1]], lb = [def[2], def[3]], cb = [def[4], def[5]], sf = def[6];
+    var R = {
+      pass: avg([A(qb, "arm"), A(qb, "acc"), A(qb, "iq")]) * .45 + avg([A(wr[0], "hands"), A(wr[0], "route"), A(wr[0], "spd"), A(wr[1], "hands"), A(wr[1], "route"), A(wr[1], "spd"), A(te, "hands")]) * .35 + avg([A(ol[0], "block"), A(ol[1], "block")]) * .2,
+      run: avg([A(rb, "spd"), A(rb, "pow"), A(rb, "elu")]) * .45 + avg([A(ol[0], "block"), A(ol[0], "pow"), A(ol[1], "block"), A(ol[1], "pow")]) * .35 + A(te, "block") * .1 + A(qb, "spd") * .1,
+      pro: avg([A(ol[0], "block"), A(ol[1], "block"), A(te, "block"), A(ol[0], "iq"), A(ol[1], "iq")]),
+      rush: avg([A(dl[0], "rush"), A(dl[1], "rush"), A(lb[0], "rush"), A(lb[1], "rush")]),
+      runD: avg([A(dl[0], "pow"), A(dl[1], "pow"), A(lb[0], "tackle"), A(lb[1], "tackle"), A(sf, "tackle")]),
+      cov: avg([A(cb[0], "cov"), A(cb[0], "spd"), A(cb[1], "cov"), A(cb[1], "spd"), A(sf, "cov"), A(lb[0], "cov"), A(lb[1], "cov")])
+    };
+    R.ovrO = Math.round(avg(off.map(function (c) { return c ? c.ovr : 40; })));
+    R.ovrD = Math.round(avg(def.map(function (c) { return c ? c.ovr : 40; })));
+    R.ovr = Math.round((R.ovrO + R.ovrD) / 2);
+    for (var k in R) R[k] = Math.round(R[k]);
+    return R;
+  }
+
+  // ── CPU opponents: classic teams with made-up players ──
+  var CPU = [
+    { id: "gt90",  n: "1990 Georgia Tech",  short: "GT '90",   ovr: 60, style: "option",  kit: 10, blurb: "Triple option, old-school grit" },
+    { id: "byu84", n: "1984 BYU",           short: "BYU '84",  ovr: 65, style: "air",     kit: 7,  blurb: "Throw it every down" },
+    { id: "neb95", n: "1995 Nebraska",      short: "NEB '95",  ovr: 69, style: "power",   kit: 0,  blurb: "Option power and a brick-wall line" },
+    { id: "vt99",  n: "1999 Virginia Tech", short: "VT '99",   ovr: 74, style: "defense", kit: 6,  blurb: "Speed QB, swarming defense" },
+    { id: "mia01", n: "2001 Miami",         short: "MIA '01",  ovr: 78, style: "balanced",kit: 9,  blurb: "Future pros everywhere" },
+    { id: "tex05", n: "2005 Texas",         short: "TEX '05",  ovr: 80, style: "dual",    kit: 3,  blurb: "The QB can beat you two ways" },
+    { id: "aub10", n: "2010 Auburn",        short: "AUB '10",  ovr: 82, style: "spread",  kit: 1,  blurb: "Spread run with a bulldozer QB" },
+    { id: "fsu13", n: "2013 Florida State", short: "FSU '13",  ovr: 85, style: "balanced",kit: 6,  blurb: "Loaded on both sides" },
+    { id: "lsu19", n: "2019 LSU",           short: "LSU '19",  ovr: 88, style: "air",     kit: 4,  blurb: "Unstoppable air attack" },
+    { id: "ind25", n: "2025 Indiana",       short: "IND '25",  ovr: 91, style: "balanced",kit: 0,  blurb: "The final boss" }
+  ];
+  var STYLE_LEAN = { option: { run: 7, pass: -7 }, air: { pass: 7, run: -5 }, power: { run: 6, runD: 3 }, defense: { cov: 5, rush: 4, runD: 4 },
+                     balanced: {}, dual: { run: 4, pass: 3 }, spread: { run: 5, pass: 2 } };
+  function cardAt(seed, pos, ovr) {
+    var rar = ovr >= 86 ? "l" : ovr >= 78 ? "e" : ovr >= 68 ? "r" : "c", c = makeCard(seed, pos, rar), r = rng(seed + "o");
+    var target = Math.max(45, Math.min(97, ovr + between(r, -4, 4))), d = target - c.ovr;
+    c.ovr = target; for (var k in c.at) c.at[k] = Math.max(35, Math.min(99, c.at[k] + d));
+    return c;
+  }
+  function cpuTeam(i) {
+    var T = CPU[i]; if (!T) return null;
+    var off = SLOTS.off.map(function (p, j) { return cardAt("cpu~" + T.id + "~o" + j, p, T.ovr); });
+    var def = SLOTS.def.map(function (p, j) { return cardAt("cpu~" + T.id + "~d" + j, p, T.ovr); });
+    LEGENDS.forEach(function (L) { if (L.team !== T.id) return; var side = POS[L.pos].side === "off" ? off : def, slots = SLOTS[POS[L.pos].side];
+      var j = slots.indexOf(L.pos); if (j < 0) return; var c = legendCard(L, "cpu~" + T.id + "~" + L.k), d = Math.min(97, T.ovr + 6) - c.ovr;
+      c.ovr += d; for (var k in c.at) c.at[k] = Math.max(35, Math.min(99, c.at[k] + d)); side[j] = c; });
+    var R = teamRatings(off, def), L = STYLE_LEAN[T.style] || {};
+    for (var k in L) R[k] = Math.max(30, Math.min(99, R[k] + L[k]));
+    return { id: T.id, n: T.n, short: T.short, style: T.style, kit: T.kit, blurb: T.blurb, off: off, def: def, R: R };
+  }
+
+  // ── plays ──
+  var OFF_PLAYS = {
+    inside: { n: "Inside Run", kind: "run",  mean: 5,   sd: 3.5,  icon: "↑" },
+    outside:{ n: "Outside Run",kind: "run",  mean: 5.5, sd: 6.5,  icon: "↗" },
+    slant:  { n: "Slant",      kind: "pass", comp: .72, mean: 9.5, sd: 5,  icon: "⤴" },
+    screen: { n: "Screen",     kind: "pass", comp: .80, mean: 6.5, sd: 7.5,  icon: "↩" },
+    pa:     { n: "Play-Action",kind: "pass", comp: .58, mean: 16, sd: 8,  icon: "⇢" },
+    deep:   { n: "Deep Bomb",  kind: "pass", comp: .38, mean: 34, sd: 12, icon: "⇑" }
+  };
+  var DEF_PLAYS = { blitz: { n: "Blitz", icon: "»" }, man: { n: "Man", icon: "⊕" }, zone: { n: "Zone", icon: "▦" }, stuff: { n: "Run Stuff", icon: "▬" } };
+  // + helps the offense, − helps the defense
+  var MATCH = {
+    inside:  { blitz: 0,  man: 1,  zone: 1,  stuff: -3 },
+    outside: { blitz: 1.5,man: 0,  zone: 1,  stuff: -2 },
+    slant:   { blitz: 1.5,man: -1, zone: 1,  stuff: 1 },
+    screen:  { blitz: 2.5,man: 0,  zone: -.5,stuff: 0 },
+    pa:      { blitz: -1, man: 0,  zone: -1, stuff: 2.5 },
+    deep:    { blitz: 1,  man: .5, zone: -2.5,stuff: 1.5 }
+  };
+  function gauss(r) { var u = 0, v = 0; while (!u) u = r(); while (!v) v = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+
+  // A new game. me / cpu: { n, kit, off:[7], def:[7] } (R is worked out here)
+  function newGame(seed, me, cpu) {
+    var g = { seed: String(seed), plays: 0, log: [], calls: [], score: { me: 0, cpu: 0 }, drive: 0, drives: 8, ot: 0,
+      teams: { me: me, cpu: cpu }, R: { me: me.R || teamRatings(me.off, me.def), cpu: cpu.R || teamRatings(cpu.off, cpu.def) },
+      pos: "me", yd: 25, down: 1, togo: 10, over: false, need4th: false };
+    return g;
+  }
+  function other(s) { return s === "me" ? "cpu" : "me"; }
+  function endDrive(g, kickoff) {
+    g.drive++; g.pos = other(g.pos); g.yd = 25; g.down = 1; g.togo = 10; g.need4th = false;
+    if (g.drive >= g.drives) {
+      if (g.score.me !== g.score.cpu || g.ot >= 3) g.over = true;
+      else { g.ot++; g.drives += 2; }     // overtime: one more drive each
+    }
+  }
+  // CPU picks a call for its side, by style and situation
+  function cpuCall(g, side, r) {
+    var T = g.teams.cpu, st = T.style || "balanced", w;
+    if (side === "off") {
+      w = { inside: 3, outside: 2, slant: 3, screen: 1.5, pa: 1.5, deep: 1 };
+      if (st === "option" || st === "power") { w.inside += 3; w.outside += 3; w.pa += 1; w.deep -= .5; }
+      if (st === "air") { w.slant += 2; w.deep += 2; w.pa += 1; w.inside -= 1.5; }
+      if (st === "spread" || st === "dual") { w.outside += 2; w.screen += 1; }
+      if (g.togo >= 8) { w.deep += 1.5; w.pa += 1; w.inside -= 1; }
+      if (g.togo <= 2) { w.inside += 3; w.deep -= .5; }
+    } else {
+      w = { blitz: 2, man: 3, zone: 3, stuff: 2 };
+      if (st === "defense") w.blitz += 2;
+      if (g.togo <= 2) w.stuff += 3;
+      if (g.togo >= 8) { w.zone += 2; w.stuff -= 1; }
+    }
+    var tot = 0, k; for (k in w) { w[k] = Math.max(.2, w[k]); tot += w[k]; }
+    var xx = r() * tot; for (k in w) { xx -= w[k]; if (xx <= 0) return k; } return Object.keys(w)[0];
+  }
+  // Run one snap. myCall = the human's call for whichever side they're on.
+  // Returns the play: { off, def, kind, yards, res: gain|inc|sack|int|fum|td|safety, text }
+  function runPlay(g, myCall) {
+    if (g.over || g.need4th) return null;
+    var r = rng(g.seed + "~" + g.plays), offSide = g.pos, defSide = other(offSide);
+    var offCall = offSide === "me" ? myCall : cpuCall(g, "off", r);
+    var defCall = defSide === "me" ? myCall : cpuCall(g, "def", r);
+    if (!OFF_PLAYS[offCall] || !DEF_PLAYS[defCall]) return null;
+    g.calls.push(myCall); g.plays++;
+    var P = OFF_PLAYS[offCall], RO = g.R[offSide], RD = g.R[defSide], m = MATCH[offCall][defCall];
+    var play = { off: offCall, def: defCall, side: offSide, kind: P.kind, from: g.yd, down: g.down, togo: g.togo, yards: 0, res: "gain" };
+    if (P.kind === "run") {
+      var d = (RO.run - RD.runD) / 13 + m;
+      if (r() < .015 - d * .002) { play.res = "fum"; }
+      else play.yards = Math.round(P.mean + d * 1.5 + gauss(r) * P.sd + (r() < .04 + Math.max(0, d) * .01 ? 15 + r() * 40 : 0));
+    } else {
+      var dp = (RO.pass - RD.cov) / 13 + m, sack = .05 + (defCall === "blitz" ? .09 : 0) + (RD.rush - RO.pro) / 450 - (offCall === "screen" || offCall === "slant" ? .03 : 0);
+      if (r() < Math.max(.01, sack)) { play.res = "sack"; play.yards = -Math.round(4 + r() * 6); }
+      else if (r() < Math.max(.005, .03 - dp * .006 + (offCall === "deep" ? .02 : 0))) play.res = "int";
+      else if (r() < Math.max(.15, Math.min(.95, P.comp + dp * .05))) play.yards = Math.max(1, Math.round(P.mean + dp * 2 + gauss(r) * P.sd * .7 + (r() < .05 ? 20 + r() * 40 : 0)));
+      else play.res = "inc";
+    }
+    // apply
+    var pts = 0;
+    if (play.res === "fum" || play.res === "int") { play.text = (play.res === "int" ? "INTERCEPTED!" : "FUMBLE!"); g.log.push(play); endDrive(g); return play; }
+    g.yd += play.yards;
+    if (g.yd >= 100) { play.res = "td"; play.yards = 100 - play.from; g.score[offSide] += 7; play.text = "TOUCHDOWN!"; g.log.push(play); endDrive(g); return play; }
+    if (g.yd <= 0) { play.res = "safety"; g.score[defSide] += 2; play.text = "SAFETY!"; g.log.push(play); endDrive(g); return play; }
+    if (play.res === "inc") play.text = "Incomplete";
+    else if (play.res === "sack") play.text = "SACKED for " + (-play.yards);
+    else play.text = P.n + " for " + play.yards + (play.yards === 1 || play.yards === -1 ? " yard" : " yards");
+    if (play.yards >= g.togo && play.res !== "inc") { g.down = 1; g.togo = Math.min(10, 100 - g.yd); play.first = true; }
+    else { g.down++; g.togo -= play.yards; if (play.res === "inc") g.togo += 0; }
+    if (g.down > 4) { play.text += " · turnover on downs"; g.log.push(play); endDrive(g); return play; }
+    if (g.down === 4) { if (offSide === "me") g.need4th = true; else play.cpu4th = cpu4th(g); }
+    g.log.push(play); return play;
+  }
+  function fgDist(g) { return 100 - g.yd + 17; }
+  // 4th down choice: "go" | "fg" | "punt". Returns a result for kicks.
+  function fourth(g, choice) {
+    var side = g.pos; g.need4th = false;
+    if (choice === "go") { g.calls.push("go"); return { res: "go" }; }
+    var r = rng(g.seed + "~k" + g.plays); g.plays++; g.calls.push(choice);
+    if (choice === "fg") {
+      var dist = fgDist(g), ok = r() < Math.max(.05, Math.min(.97, 1.02 - (dist - 18) * .018));
+      if (ok) g.score[side] += 3;
+      var out = { res: ok ? "fg" : "miss", side: side, dist: dist, text: ok ? dist + "-yard field goal is GOOD" : dist + "-yard field goal is NO GOOD" };
+      g.log.push(out); endDrive(g); return out;
+    }
+    var o = { res: "punt", side: side, text: "Punt" }; g.log.push(o); endDrive(g); return o;
+  }
+  function cpu4th(g) {
+    var dist = fgDist(g);
+    if (g.togo <= 2 && g.yd >= 45) return "go";
+    if (dist <= 50) return "fg";
+    if (g.togo <= 1 && g.yd >= 35) return "go";
+    return "punt";
+  }
+  // Replay a game from its seed and the human's call list (for checking results).
+  function replay(seed, me, cpu, calls) {
+    var g = newGame(seed, me, cpu), i = 0, guard = 0;
+    while (!g.over && i < calls.length && guard++ < 400) {
+      var c = calls[i++];
+      if (g.need4th) { fourth(g, c); continue; }
+      if (c === "go" || c === "fg" || c === "punt") continue;
+      var p = runPlay(g, c);
+      if (p && p.cpu4th) fourth(g, p.cpu4th);
+    }
+    return g;
+  }
+
+  // ── ladder rewards (first win over each team), and small repeat-win Scoins ──
+  function ladderReward(i) { return { pack: i >= 9 ? "elite" : i >= 3 ? "gold" : "silver", coins: 50 * (i + 1) }; }
+  var REPEAT_WIN = 10, REPEAT_PER_DAY = 3;
+  // ── training: feed a spare player into another for +1 (max +5) ──
+  var TRAIN_MAX = 5;
+  function trained(feed) { var n = {}; Object.keys(feed || {}).forEach(function (k) { var t = feed[k]; if (t) n[t] = Math.min(TRAIN_MAX, (n[t] || 0) + 1); }); return n; }
+  function boosted(card, plus) { if (!card || !plus) return card; var c = JSON.parse(JSON.stringify(card)); c.ovr = Math.min(99, c.ovr + plus); for (var k in c.at) c.at[k] = Math.min(99, c.at[k] + plus); c.plus = plus; return c; }
+
+  var API = { rng: rng, SLOTS: SLOTS, POS: POS, AT: AT, RAR: RAR, PACKS: PACKS, ORDER: ORDER, makeCard: makeCard, rollPack: rollPack, sellValue: sellValue,
+    teamRatings: teamRatings, CPU: CPU, cpuTeam: cpuTeam, OFF_PLAYS: OFF_PLAYS, DEF_PLAYS: DEF_PLAYS, MATCH: MATCH, newGame: newGame, runPlay: runPlay, fourth: fourth, cpu4th: cpu4th, cpuCall: cpuCall, replay: replay, fgDist: fgDist,
+    ladderReward: ladderReward, LEGENDS: LEGENDS, legendCard: legendCard, REPEAT_WIN: REPEAT_WIN, REPEAT_PER_DAY: REPEAT_PER_DAY, TRAIN_MAX: TRAIN_MAX, trained: trained, boosted: boosted };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   root.BOWL8 = API;
 })(typeof window !== "undefined" ? window : globalThis);
