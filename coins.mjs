@@ -37,7 +37,7 @@ export const PAY = {
 };
 
 // ── the store ───────────────────────────────────────────────────────────────
-// k: emoji | theme | logo | card. p: price. v: the emoji, theme id, ESPN team id, or card id.
+// k: emoji | theme | logo | card | font. p: price. v: the emoji, theme id, ESPN team id, or card id.
 export const CATALOG = {
   // Themes recolour the whole site: accents, buttons and the SCORECERY logo.
   th_ocean:    { k: "theme", p: 300, n: "Ocean",      v: "ocean",    c: ["#38bdf8", "#0369a1", "#0c4a6e"] },
@@ -123,6 +123,17 @@ export const CATALOG = {
   nc_neon: { k: "card", p: 400, n: "Neon Sign", v: "neon" },
   nc_camo: { k: "card", p: 400, n: "Camo", v: "camo" },
   nc_gold: { k: "card", p: 750, n: "Solid Gold", v: "gold" },
+  // Team-style fonts: your name (and your comments) in a college-athletics style lettering.
+  tf_script: { k: "font", p: 400, n: "Crimson Script", v: "script" },
+  tf_varsity: { k: "font", p: 300, n: "Varsity Block", v: "varsity" },
+  tf_slab: { k: "font", p: 300, n: "Gameday Slab", v: "slab" },
+  tf_western: { k: "font", p: 350, n: "Burnt Orange Western", v: "western" },
+  tf_gothic: { k: "font", p: 450, n: "Old English", v: "gothic" },
+  tf_stencil: { k: "font", p: 300, n: "Stencil Ops", v: "stencil" },
+  tf_retro: { k: "font", p: 350, n: "Retro Script", v: "retro" },
+  tf_marker: { k: "font", p: 250, n: "Sharpie", v: "marker" },
+  tf_arcade: { k: "font", p: 250, n: "Arcade", v: "arcade" },
+  tf_tall: { k: "font", p: 300, n: "Scoreboard", v: "tall" },
 };
 
 // ── the ledger ──────────────────────────────────────────────────────────────
