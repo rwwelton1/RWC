@@ -10,6 +10,10 @@
   apply();
   if(mq&&mq.addEventListener) mq.addEventListener("change",apply);
   window.addEventListener("storage",function(e){ if(e.key===KEY) apply(); });
+  // Store themes: recolour accents and the logo (html[data-skin], styles in scorecery.css).
+  function skin(){ try{ var v=localStorage.getItem("sc_skin")||""; if(v) document.documentElement.setAttribute("data-skin",v); else document.documentElement.removeAttribute("data-skin"); }catch(e){} }
+  skin(); window.addEventListener("storage",function(e){ if(e.key==="sc_skin") skin(); });
+  window.scSkin=function(v){ if(v===undefined){ try{ return localStorage.getItem("sc_skin")||""; }catch(e){ return ""; } } try{ if(v) localStorage.setItem("sc_skin",v); else localStorage.removeItem("sc_skin"); }catch(e){} skin(); };
   window.scTheme=function(v){ if(v===undefined){ try{ return localStorage.getItem(KEY)||"auto"; }catch(e){ return "auto"; } } try{ localStorage.setItem(KEY,v); }catch(e){} apply(); };
 })();
 
