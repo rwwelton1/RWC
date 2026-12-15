@@ -15,7 +15,7 @@
   skin(); window.addEventListener("storage",function(e){ if(e.key==="sc_skin") skin(); });
   window.scSkin=function(v){ if(v===undefined){ try{ return localStorage.getItem("sc_skin")||""; }catch(e){ return ""; } } try{ if(v) localStorage.setItem("sc_skin",v); else localStorage.removeItem("sc_skin"); }catch(e){} skin(); };
   // Team-style fonts sold in the Store. The stylesheet is tiny; each font only downloads when a name uses it.
-  try{ var fl=document.createElement("link"); fl.rel="stylesheet"; fl.href="https://fonts.googleapis.com/css2?family=Yellowtail&family=Graduate&family=Alfa+Slab+One&family=Rye&family=UnifrakturMaguntia&family=Black+Ops+One&family=Kaushan+Script&family=Permanent+Marker&family=Press+Start+2P&family=Teko:wght@600&display=swap"; (document.head||document.documentElement).appendChild(fl); }catch(e){}
+  try{ var fl=document.createElement("link"); fl.rel="stylesheet"; fl.href="https://fonts.googleapis.com/css2?family=Yellowtail&family=Graduate&family=Alfa+Slab+One&family=Rye&family=UnifrakturMaguntia&family=Black+Ops+One&family=Kaushan+Script&family=Permanent+Marker&family=Press+Start+2P&family=Teko:wght@600&family=Bebas+Neue&family=Bungee&family=Pacifico&family=Righteous&family=Special+Elite&family=Faster+One&family=Pirata+One&family=Monoton&display=swap"; (document.head||document.documentElement).appendChild(fl); }catch(e){}
   window.scTheme=function(v){ if(v===undefined){ try{ return localStorage.getItem(KEY)||"auto"; }catch(e){ return "auto"; } } try{ localStorage.setItem(KEY,v); }catch(e){} apply(); };
 })();
 

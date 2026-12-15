@@ -134,7 +134,48 @@ export const CATALOG = {
   tf_marker: { k: "font", p: 250, n: "Sharpie", v: "marker" },
   tf_arcade: { k: "font", p: 250, n: "Arcade", v: "arcade" },
   tf_tall: { k: "font", p: 300, n: "Scoreboard", v: "tall" },
+  // more themes, name cards and fonts
+  th_maroon: { k: "theme", p: 400, n: "Maroon & Gold", v: "maroon", c: ["#f2c75c", "#7a1f2b", "#3b0a12"] },
+  th_navy: { k: "theme", p: 400, n: "Midnight Navy", v: "navy", c: ["#93c5fd", "#1e3a8a", "#0b1533"] },
+  th_orange: { k: "theme", p: 400, n: "Orange Crush", v: "orange", c: ["#ff8a1f", "#c2410c", "#431407"] },
+  th_purple: { k: "theme", p: 450, n: "Purple Reign", v: "purple", c: ["#c084fc", "#6d28d9", "#2e1065"] },
+  th_kelly: { k: "theme", p: 450, n: "Kelly Green", v: "kelly", c: ["#4ade80", "#047857", "#022c22"] },
+  th_carolina: { k: "theme", p: 450, n: "Carolina Blue", v: "carolina", c: ["#7bafd4", "#13294b", "#0a1528"] },
+  th_silver: { k: "theme", p: 500, n: "Silver Bullet", v: "silver", c: ["#d4d4d8", "#52525b", "#18181b"] },
+  th_blackgold: { k: "theme", p: 650, n: "Black & Gold", v: "blackgold", c: ["#facc15", "#111111", "#3f3f46"] },
+  nc_chalk: { k: "card", p: 200, n: "Chalkboard", v: "chalk" },
+  nc_denim: { k: "card", p: 200, n: "Denim", v: "denim" },
+  nc_yard: { k: "card", p: 250, n: "Yard Lines", v: "yard" },
+  nc_diamond: { k: "card", p: 250, n: "Ballpark", v: "diamond" },
+  nc_pennant: { k: "card", p: 300, n: "Pennant", v: "pennant" },
+  nc_check: { k: "card", p: 300, n: "Checkered Flag", v: "check" },
+  nc_plaid: { k: "card", p: 350, n: "Plaid", v: "plaid" },
+  nc_galaxy: { k: "card", p: 450, n: "Galaxy", v: "galaxy" },
+  nc_lava: { k: "card", p: 450, n: "Lava", v: "lava" },
+  nc_holo: { k: "card", p: 600, n: "Holographic", v: "holo" },
+  tf_bebas: { k: "font", p: 250, n: "Tall Caps", v: "bebas" },
+  tf_bungee: { k: "font", p: 300, n: "Block Party", v: "bungee" },
+  tf_surf: { k: "font", p: 300, n: "Surf Script", v: "surf" },
+  tf_righteous: { k: "font", p: 300, n: "Throwback", v: "righteous" },
+  tf_type: { k: "font", p: 250, n: "Typewriter", v: "type" },
+  tf_speed: { k: "font", p: 400, n: "Speedway", v: "speed" },
+  tf_pirate: { k: "font", p: 400, n: "Jolly Roger", v: "pirate" },
+  tf_neon: { k: "font", p: 500, n: "Neon Tube", v: "neon" },
 };
+
+// Retro and 2000s logos: every image in logos/retro and logos/2000s goes in the store.
+// The file name becomes the team name, so dropping a new file in the folder adds it.
+import { readdirSync } from "fs";
+const NOISE = /\b(logos?|primary|alternate|alt|secondary|wordmark|helmet|athletics|university|college|ncaa|football|old|retro|\d{4}s?)\b/gi;
+function teamName(file) {
+  const n = file.replace(/\.[a-z0-9]+$/i, "").replace(/[_\-.]+/g, " ").replace(NOISE, " ").replace(/\s+/g, " ").trim();
+  return n.replace(/\b([a-z])/g, (m) => m.toUpperCase()) || file;
+}
+for (const [era, label, price] of [["retro", "Retro", 300], ["2000s", "2000s", 200]]) {
+  let files = []; try { files = readdirSync(`logos/${era}`).filter((f) => /\.(png|svg|webp|gif|jpe?g)$/i.test(f)); } catch {}
+  for (const f of files) CATALOG[`l${era === "retro" ? "r" : "2"}_${f.replace(/\.[a-z0-9]+$/i, "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 60)}`] = { k: "logo", p: price, n: teamName(f), v: `logos/${era}/${f}`, era: label };
+  if (files.length) console.log(`store: ${files.length} ${label} logos`);
+}
 
 // ── the ledger ──────────────────────────────────────────────────────────────
 const LED = {}, ADD = {};                 // what's been paid / what to add this run
