@@ -1,6 +1,6 @@
 /* Scorecery service worker — keeps the app files on the phone so pages open fast.
    Live data (Firebase, ESPN scores) always comes from the network. */
-var V = "scorecery-v6";
+var V = "scorecery-v7";
 var STAMPS = "scorecery-stamps-v1";
 var STATIC = "scorecery-static-v1";
 
@@ -45,37 +45,19 @@ self.addEventListener("fetch", function(e){
     }));
     return;
   }
-  // Pages on this site: show the saved copy instantly, refresh it in the background,
-  // and tell the page when a newer version has arrived (it offers a quick refresh).
+  // Pages on this site: newest version first (so uploads show up right away), the saved
+  // copy if the network is slow (2.5s) or offline.
   if(new URL(url).origin === self.location.origin && (req.mode === "navigate" || /\.html(\?|$)|\/$/.test(url))){
     var key = url.split("?")[0].split("#")[0];
-    e.respondWith(Promise.all([caches.open(V), caches.open(STAMPS)]).then(function(cs){
-      var c=cs[0], st=cs[1];
-      return c.match(key).then(function(hit){
-        // Only ever serve a real page from the cache.
-        if(hit && !/html/i.test(hit.headers.get("content-type")||"")){ c.delete(key); hit=null; }
-        // A navigation request can't be re-issued with options, so ask for the URL afresh.
-        var net = fetch(new Request(req.url, {cache:"no-cache", credentials:"same-origin"})).then(function(res){
-          if(res && res.ok && /html/i.test(res.headers.get("content-type")||"")){
-            var fresh = res.clone();
-            res.clone().text().then(function(body){
-              var stamp = body.length + ":" + body.slice(-400);
-              return st.match(key).then(function(old){
-                return (old ? old.text() : Promise.resolve("")).then(function(prev){
-                  c.put(key, fresh);
-                  st.put(key, new Response(stamp, {headers:{"content-type":"text/plain"}}));
-                  if(hit && prev && prev !== stamp){
-                    self.clients.matchAll({type:"window"}).then(function(cl){ cl.forEach(function(w){ w.postMessage({type:"sc-update", url:key}); }); });
-                  }
-                });
-              });
-            });
-          }
-          return res;
-        });
-        if(hit){ e.waitUntil(net.catch(function(){})); return hit; }
-        return net.catch(function(){ return hit || fetch(req); });
+    e.respondWith(caches.open(V).then(function(c){
+      var net = fetch(new Request(req.url, {cache:"no-cache", credentials:"same-origin"})).then(function(res){
+        if(res && res.ok && /html/i.test(res.headers.get("content-type")||"")) c.put(key, res.clone());
+        return res;
       });
+      var slow = new Promise(function(r){ setTimeout(r, 2500); }).then(function(){ return c.match(key); });
+      return Promise.race([net.catch(function(){ return c.match(key); }), slow.then(function(hit){ return hit || net; })])
+        .then(function(res){ if(res) { e.waitUntil(net.catch(function(){})); return res; } return net; })
+        .catch(function(){ return c.match(key).then(function(h){ return h || fetch(req); }); });
     }));
   }
 });
