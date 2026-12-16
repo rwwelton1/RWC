@@ -228,7 +228,7 @@
     var g = { seed: String(seed), plays: 0, log: [], calls: [], score: { me: 0, cpu: 0 }, drive: 0, drives: 8, ot: 0,
       teams: { me: me, cpu: cpu }, R: { me: me.R || teamRatings(me.off, me.def), cpu: cpu.R || teamRatings(cpu.off, cpu.def) },
       pos: "me", yd: 25, down: 1, togo: 10, over: false, need4th: false, st: {} };
-    if (v >= 3) { g.v = 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
+    if (v >= 3) { g.v = v >= 7 ? 7 : v >= 6 ? 6 : v >= 5 ? 5 : v >= 4 ? 4 : 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
     return g;
   }
   function other(s) { return s === "me" ? "cpu" : "me"; }
@@ -238,10 +238,10 @@
     if (g.pos === "me") { g.needKR = true; g.yd = 0; }
     else { var r = rng(g.seed + "~ko" + g.plays + "~" + g.drive); g.yd = 18 + Math.floor(r() * 15); }
   }
-  function spend(g, s) { if (g.v !== 3 || g.ot || g.over) return; g.clk -= s; if (g.clk <= 0) { g.clk = 0; g.qEnd = true; } }
+  function spend(g, s) { if (!(g.v >= 3) || g.ot || g.over) return; g.clk -= s; if (g.clk <= 0) { g.clk = 0; g.qEnd = true; } }
   // end of a quarter / half / game, once the play that ran the clock out is over
   function periodCheck(g) {
-    if (g.v !== 3 || g.ot || g.over || !g.qEnd) return null;
+    if (!(g.v >= 3) || g.ot || g.over || !g.qEnd) return null;
     g.qEnd = false; g.runoff = 0;
     if (g.q === 1 || g.q === 3) { g.q++; g.clk = QLEN; return "q"; }
     if (g.q === 2) { g.q = 3; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drive++; g.pos = "cpu"; g.down = 1; g.need4th = false; kickoff(g); g.togo = Math.min(10, 100 - g.yd); return "half"; }
@@ -258,7 +258,7 @@
   function stat(g, c, k, n) { if (!g.st || !c || !c.id) return; var s = g.st[c.id] = g.st[c.id] || {}; s[k] = (s[k] || 0) + n; }
   function endDrive(g, next) {
     g.drive++; g.pos = other(g.pos); g.down = 1; g.togo = 10; g.need4th = false; g.runoff = 0;
-    if (g.v === 3 && !g.ot) {
+    if (g.v >= 3 && !g.ot) {
       if (next === "ko") kickoff(g); else { g.needKR = false; g.yd = clamp(Math.round(next == null ? 25 : next), 1, 99); }
       g.togo = Math.min(10, 100 - g.yd); return;
     }
@@ -321,13 +321,13 @@
     if (g.yd <= 0) { play.res = "safety"; g.score[defSide] += 2; play.text = "SAFETY!"; g.log.push(play); endDrive(g, "ko"); return fin(g, play); }
     if (play.res === "inc") play.text = "Incomplete";
     else if (play.res === "sack") play.text = "SACKED for " + (-play.yards);
-    else play.text = P.n + " for " + play.yards + (play.yards === 1 || play.yards === -1 ? " yard" : " yards");
+    else play.text = ((play.live && PLAY_NAMES[play.off]) || (P && P.n) || "Play") + " for " + play.yards + (play.yards === 1 || play.yards === -1 ? " yard" : " yards");
     if (play.yards >= g.togo && play.res !== "inc") { g.down = 1; g.togo = Math.min(10, 100 - g.yd); play.first = true; }
     else { g.down++; g.togo -= play.yards; if (play.res === "inc") g.togo += 0; }
     if (g.down > 4) { play.text += " · turnover on downs"; g.log.push(play); endDrive(g, 100 - g.yd); return fin(g, play); }
     if (g.down === 4) { if (offSide === "me") g.need4th = true; else play.cpu4th = cpu4th(g); }
     g.log.push(play);
-    if (g.v === 3 && !g.ot && (play.res === "gain" || play.res === "sack") && !play.oob) { if (offSide === "cpu") spend(g, RUNOFF); else g.runoff = RUNOFF; }
+    if (g.v >= 3 && !g.ot && (play.res === "gain" || play.res === "sack") && !play.oob) { if (offSide === "cpu") spend(g, RUNOFF); else g.runoff = RUNOFF; }
     return fin(g, play);
   }
 
@@ -354,19 +354,34 @@
     slant:   { r: { 2: [[0, 4], [9, 12]], 3: [[0, 4], [-9, 12]], 4: [[0, 5], [7, 6]], 1: [[-7, 3], [-14, 4]] } },
     screen:  { r: { 1: [[8, -1], [11, -1], "stop"], 2: [[0, 15]], 3: [[0, 15]] }, blk: { 4: "d3" } },
     pa:      { fake: 1, r: { 2: [[0, 12], [8, 22]], 3: [[0, 10], [4, 17]], 4: [[0, 25]], 1: [[0, 3], "stop"] } },
-    deep:    { r: { 2: [[0, 40]], 3: [[0, 40]], 4: [[0, 9], "stop"], 1: [[3, 5], "stop"] } }
+    deep:    { r: { 2: [[0, 40]], 3: [[0, 40]], 4: [[0, 9], "stop"], 1: [[3, 5], "stop"] } },
+    // added with the v4 playbook (random play each snap + Change Play)
+    sweepL:  { run: 1, rb: [[-5, 0], [-13, 3], [-15, 40]], blk: { 4: "d2", 2: "d4", 3: "d6" } },
+    counter: { run: 1, rb: [[3, 1], [-3, 4], [-4, 40]], blk: { 4: "d3", 2: "d4", 3: "d5" } },
+    power:   { run: 1, rb: [[2, 2], [5, 6], [5, 40]], blk: { 4: "d3", 3: "d5", 2: "d2" } },
+    curls:   { r: { 2: [[0, 11], [2, 9], "stop"], 3: [[0, 11], [-2, 9], "stop"], 4: [[0, 7], [-1, 6], "stop"], 1: [[-6, 2], [-9, 3], "stop"] } },
+    outs:    { r: { 2: [[0, 7], [-4, 7], "stop"], 3: [[0, 7], [4, 7], "stop"], 4: [[0, 4], [0, 16]], 1: [[5, 2], [9, 3], "stop"] } },
+    mesh:    { r: { 2: [[0, 3], [30, 7]], 3: [[0, 3], [-30, 6]], 4: [[0, 12], [6, 20]], 1: [[-5, 2], "stop"] } },
+    post:    { r: { 2: [[0, 12], [7, 24]], 3: [[0, 12], [-7, 24]], 4: [[0, 5], [5, 6], "stop"], 1: [[3, 4], "stop"] } },
+    wheel:   { r: { 1: [[8, 1], [13, 4], [13, 30]], 3: [[0, 6], [-6, 11]], 2: [[0, 40]], 4: [[0, 8], [-6, 10], "stop"] } }
   };
+  var PLAY_NAMES = { inside: "HB Dive", outside: "Sweep Right", sweepL: "Sweep Left", counter: "Counter", power: "Power", slant: "Slants", screen: "RB Screen",
+    pa: "Play Action", deep: "Go Routes", curls: "Curls", outs: "Quick Outs", mesh: "Mesh", post: "Double Post", wheel: "Wheel" };
   var ZONES = [null, null, [8, 11], [45, 11], [19, 6], [34, 6], [26.5, 19]];   // by defender index (0,1 = DL)
   var KR_GAP = 32, KR_PAIRS = [[4, 0], [6, 3], [2, 4], [5, 6]];
   function krStart(g) {   // live kickoff return: your returner (RB slot) catches at your 4, coverage team comes down
-    var me = g.teams.me, cp = g.teams.cpu, y0 = 4;
+    var me = g.teams.me, cp = g.teams.cpu, y0 = 4, off = me.off.slice();
+    if (g.v >= 7) {   // v7: your fastest RB or WR returns kicks
+      var bi = 1; [2, 3].forEach(function (i) { if (off[i] && (!off[bi] || A(off[i], "spd") > A(off[bi], "spd"))) bi = i; });
+      if (bi !== 1) { var tmp = off[1]; off[1] = off[bi]; off[bi] = tmp; }
+    }
     var mk = function (c, x, y) { return { c: c, x: x, y: y, vx: 0, vy: 0, sx: x, sy: y, hist: [], stun: 0, tcd: 0, slow: 1, juke: 0, route: null, ri: 0 }; };
-    var o = [mk(me.off[5], 18, y0 + 13), mk(me.off[1], 26.5, y0), mk(me.off[6], 35, y0 + 13), mk(me.off[4], 26.5, y0 + 17),
-             mk(me.off[2], 10, y0 + 20), mk(me.off[3], 43, y0 + 20), mk(me.off[0], 26.5, y0 + 8)];
+    var o = [mk(off[5], 18, y0 + 13), mk(off[1], 26.5, y0), mk(off[6], 35, y0 + 13), mk(off[4], 26.5, y0 + 17),
+             mk(off[2], 10, y0 + 20), mk(off[3], 43, y0 + 20), mk(off[0], 26.5, y0 + 8)];
     var d = [6, 13, 20, 26.5, 33, 40, 47].map(function (x, i) { return mk(cp.def[i], x, y0 + KR_GAP); });
     var st = { y0: y0, call: "kr", def: "kr", run: true, kr: true, fake: false, o: o, d: d, car: 1, side: "o", t: 0, ball: null,
                r: rng(g.seed + "~kr" + g.plays + "~" + g.drive), pairs: [], done: false, res: null, lastDir: 0, events: [], caught: -1, msg: "", man: {}, lag: {}, rush: {} };
-    KR_PAIRS.forEach(function (q) { st.pairs.push({ b: q[0], d: q[1], on: true }); });
+    st.v4 = g.v >= 4; KR_PAIRS.forEach(function (q) { st.pairs.push({ b: q[0], d: q[1], on: true }); });
     return st;
   }
   function arcStart(g, call) {
@@ -388,19 +403,35 @@
     // man-coverage assignments and how far behind each defender reacts (route running vs coverage)
     st.man = { 4: 2, 5: 3, 2: 4, 3: 1, 6: -1 };
     st.lag = {}; [2, 3, 4, 5, 6].forEach(function (di) { var oi = st.man[di]; st.lag[di] = oi >= 0 ? clamp(Math.round(4 + (A(o[oi].c, "route") - A(d[di].c, "cov")) / 8), 1, 10) : 4; });
-    st.rush = { 0: 1, 1: 1 }; if (defCall === "blitz") { st.rush[2] = 1; st.rush[3] = 1; if (!run && call !== "screen" && call !== "slant") pair(1, 2); }
+    st.v4 = g.v >= 4; st.v5 = g.v >= 5; st.v6 = g.v >= 6; st.rush = { 0: 1, 1: 1 }; if (defCall === "blitz") { st.rush[2] = 1; st.rush[3] = 1; if (!run && call !== "screen" && call !== "slant") pair(1, 2); }
     return st;
   }
   function carrier(st) { return st.car < 0 ? null : (st.side === "o" ? st.o : st.d)[st.car]; }
   function lagged(p, k) { var h = p.hist; return h.length ? h[Math.max(0, h.length - 1 - k)] : p; }
   function endPlay(st, res, msg) { st.done = true; st.res = res; st.msg = msg || ""; }
   // one tick. dir: 0..8 (0 = let him run on his own), passTo: receiver index to throw to, or -1
-  function arcStep(st, dir, passTo) {
+  function arcStep(st, dir, passTo, aim, scr) {
     if (st.done) return;
     var o = st.o, d = st.d, r = st.r, y0 = st.y0, t = st.t, car = carrier(st), qb = o[0];
     dir = dir | 0; if (dir < 0 || dir > 8) dir = 0;
-    // throw?
-    if (passTo >= 1 && passTo <= 4 && !st.run && st.car === 0 && !st.ball && qb.y <= y0 + .5 && !(st.blocking && st.blocking[passTo])) {
+    if (st.v4 && scr && st.car === 0 && !st.run && !st.ball) st.scr = true;
+    // v4: aimed throw — aim = [dx, dy] in tenths of a yard from the QB (pull back to aim; length = power)
+    if (st.v4 && aim && !st.run && st.car === 0 && !st.ball && qb.y <= y0 + .5) {
+      var adx = aim[0] / 10, ady = aim[1] / 10, ad = Math.sqrt(adx * adx + ady * ady), maxd = 30 + A(qb.c, "arm") * .3;
+      if (ad >= 2) {
+        if (ad > maxd) { adx = adx * maxd / ad; ady = ady * maxd / ad; ad = maxd; }
+        var spr2 = (.015 + (100 - A(qb.c, "acc")) / 2000) * ad;
+        var tx2 = clamp(qb.x + adx + (r() + r() - 1) * spr2 * 1.5, .5, FW - .5), ty2 = qb.y + ady + (r() + r() - 1) * spr2;
+        var to = -1, tb = 7, want = aim[2] | 0;
+        if (st.v6 && want >= 1 && want <= 4 && !(st.blocking && st.blocking[want])) { to = want; tb = -1; }   // v6: the receiver you tapped goes for it
+        for (var j0 = 1; j0 <= 4 && tb >= 0; j0++) { if (st.blocking && st.blocking[j0]) continue; var q0 = o[j0], z0 = Math.sqrt((q0.x - tx2) * (q0.x - tx2) + (q0.y - ty2) * (q0.y - ty2)); if (z0 < tb) { tb = z0; to = j0; } }
+        var bs2 = (17 + A(qb.c, "arm") / 10) / TICK, L2 = Math.sqrt((tx2 - qb.x) * (tx2 - qb.x) + (ty2 - qb.y) * (ty2 - qb.y));
+        st.ball = { fx: qb.x, fy: qb.y, x: tx2, y: ty2, T: Math.max(4, Math.round(L2 / bs2)), t: 0, to: to, len: L2 };
+        st.threw = to > 0 ? to : -1; st.car = -1; car = null;
+      }
+    }
+    // throw? (tap-a-receiver, v3 and older)
+    if (!st.v4 && passTo >= 1 && passTo <= 4 && !st.run && st.car === 0 && !st.ball && qb.y <= y0 + .5 && !(st.blocking && st.blocking[passTo])) {
       var rc = o[passTo], bs = (17 + A(qb.c, "arm") / 10) / TICK, T = dst(qb, rc) / bs, tx, ty;
       for (var it = 0; it < 2; it++) { tx = rc.x + rc.vx * T; ty = rc.y + rc.vy * T; T = Math.sqrt((tx - qb.x) * (tx - qb.x) + (ty - qb.y) * (ty - qb.y)) / bs; }
       tx = clamp(tx, .5, FW - .5);
@@ -420,7 +451,7 @@
       if (dst(b, q) < 1.9) {
         var dR = live ? A(q.c, "pow") : A(q.c, "rush"), bR = A(b.c, "block");
         q.slow = Math.min(q.slow, clamp(.08 + (dR - bR) / 200, .03, .35));
-        if (r() < (live ? .004 : .0015) + Math.max(0, dR - bR) / (live ? 5000 : 7000)) pr.on = false;
+        if (r() < (live ? .004 : st.v5 ? .001 : .0015) + Math.max(0, dR - bR) / (live ? 5000 : st.v5 ? 9000 : 7000)) pr.on = false;
       }
     });
     var blk = {}; st.pairs.forEach(function (pr) { if (pr.on) blk[pr.b] = 1; }); st.blocking = blk;
@@ -429,9 +460,12 @@
       if (blk[i]) return;
       if (p === car) {
         var sp = spd(p.c, 4.8);
-        if (dir) { var v = DIRS[dir]; if (dir !== st.lastDir) p.juke = 8; moveTo(p, p.x + v[0] * 9, p.y + v[1] * 9, sp); }
-        else if (i === 0 && !st.run && p.y <= y0) { if (t < 22) moveTo(p, 26.5, y0 - (st.fake ? 5 : 7), sp * .8); else { p.vx = 0; p.vy = 0; } }
-        else if (p.route && p.ri < p.route.length) { var w = p.route[p.ri]; moveTo(p, w[0], w[1], sp); if (dst(p, { x: w[0], y: w[1] }) < .3) p.ri++; }
+        if (dir) { var v = DIRS[dir]; if (dir !== st.lastDir) p.juke = 8;
+          if (st.v4 && i === 0 && dir === 5 && !st.scr) moveTo(p, p.x, Math.max(y0 - 10, p.y - 9), sp * .55);   // dropping back while aiming
+          else moveTo(p, p.x + v[0] * 9, p.y + v[1] * 9, sp);
+          if (st.v4 && i !== 0) st.manual = true; }
+        else if (i === 0 && !st.run && p.y <= y0 && !st.scr) { if (t < 22) moveTo(p, 26.5, y0 - (st.fake ? 5 : 7), sp * .8); else { p.vx = 0; p.vy = 0; } }
+        else if (p.route && p.ri < p.route.length && !st.manual) { var w = p.route[p.ri]; moveTo(p, w[0], w[1], sp); if (dst(p, { x: w[0], y: w[1] }) < .3) p.ri++; }
         else moveTo(p, p.x, p.y + 9, sp);
         if (p.juke > 0) p.juke--;
         return;
@@ -450,7 +484,7 @@
       if (p.stun > 0) { p.stun--; p.vx = 0; p.vy = 0; return; }
       if (p.tcd > 0) p.tcd--;
       var sp = spd(p.c, 4.6) * p.slow * (st.kr ? 1.1 : 1), tx = p.x, ty = p.y;
-      if (inAir && st.ball.t >= 5 && dst(p, st.ball) < 14) { tx = st.ball.x; ty = st.ball.y; sp *= 1.05; }
+      if (inAir && st.ball.t >= (st.v6 ? 7 : st.v5 ? 9 : 5) && dst(p, st.ball) < (st.v6 ? 13 : st.v5 ? 11 : 14)) { tx = st.ball.x; ty = st.ball.y; sp *= 1.05; }
       else if (live) { var dd = dst(p, car), k = Math.min(dd / (sp * 2.2 || 1), 14); tx = car.x + car.vx * k; ty = car.y + car.vy * k; }
       else if (st.rush[i]) { tx = qb.x; ty = qb.y; if (st.fake && t < 12 && i >= 2) { tx = p.x; ty = y0 + 1; } }
       else if (st.def === "stuff" && (i === 2 || i === 3) && t < 20) { tx = p.sx; ty = y0 + 1.5; }
@@ -467,12 +501,12 @@
     // the ball in the air
     if (st.ball) { var B2 = st.ball; B2.t++;
       if (B2.t >= B2.T) {
-        var rc2 = o[B2.to], near = null, nd = 99; d.forEach(function (p) { var q = Math.sqrt((p.x - B2.x) * (p.x - B2.x) + (p.y - B2.y) * (p.y - B2.y)); if (q < nd) { nd = q; near = p; } });
-        var dr = Math.sqrt((rc2.x - B2.x) * (rc2.x - B2.x) + (rc2.y - B2.y) * (rc2.y - B2.y));
-        var pick6 = function () { return nd < 1.3 && r() < .22 + (A(near.c, "cov") - 70) / 300; };
-        if (dr > 1.6) { if (pick6()) return endPlay(st, "int", "INTERCEPTED!"); return endPlay(st, "inc", "Incomplete"); }
-        var pc = clamp(.86 + (A(rc2.c, "hands") - 70) / 250 + (A(qb.c, "acc") - 70) / 300 - Math.max(0, 2.2 - nd) * .3 - B2.len / 150, .05, .97);
-        if (r() < pc) { st.ball = null; st.car = B2.to; st.caught = B2.to; rc2.x = B2.x; rc2.y = B2.y;
+        var rc2 = B2.to > 0 ? o[B2.to] : null, near = null, nd = 99; d.forEach(function (p) { var q = Math.sqrt((p.x - B2.x) * (p.x - B2.x) + (p.y - B2.y) * (p.y - B2.y)); if (q < nd) { nd = q; near = p; } });
+        var dr = rc2 ? Math.sqrt((rc2.x - B2.x) * (rc2.x - B2.x) + (rc2.y - B2.y) * (rc2.y - B2.y)) : 99;
+        var pick6 = function () { return nd < (st.v6 ? 1 : st.v5 ? 1 : 1.3) && r() < (st.v6 ? .16 : st.v5 ? .15 : .22) + (A(near.c, "cov") - 70) / 300; };
+        if (dr > (st.v5 ? 2.6 : st.v4 ? 2.1 : 1.6)) { if (pick6()) return endPlay(st, "int", "INTERCEPTED!"); return endPlay(st, "inc", "Incomplete"); }
+        var pc = clamp((st.v6 ? .88 : .86) + (A(rc2.c, "hands") - 70) / 250 + (A(qb.c, "acc") - 70) / 300 - Math.max(0, (st.v6 ? 1.8 : st.v5 ? 1.8 : 2.2) - nd) * (st.v6 ? .26 : st.v5 ? .22 : .3) - B2.len / (st.v6 ? 220 : st.v5 ? 220 : 150), .05, .97);
+        if (r() < pc) { st.ball = null; st.car = B2.to; st.caught = B2.to; rc2.x = B2.x; rc2.y = B2.y; if (st.v4) rc2.route = null;
           o.forEach(function (p, j) { if (j === B2.to || j === 0 || blk[j]) return; var bq = -1, bdd = 10; d.forEach(function (q, k) { var z = dst(p, q); if (z < bdd && !st.pairs.some(function (pr) { return pr.on && pr.d === k; })) { bdd = z; bq = k; } }); if (bq >= 0) st.pairs.push({ b: j, d: bq, on: true }); });
           if (rc2.y >= 100) return endPlay(st, "td", "TOUCHDOWN!"); }
         else if (pick6()) return endPlay(st, "int", "INTERCEPTED!");
@@ -525,12 +559,15 @@
   function autoDef(g) { return cpuCall(g, "def", rng(g.seed + "~ad" + g.plays)); }
   function cpuDrive(g) { var out = [], guard = 0, q0 = g.q;
     while (g.pos === "cpu" && !g.over && guard++ < 60) { var p = runPlay(g, autoDef(g)); if (!p) break; if (p.cpu4th) p.k = fourth(g, p.cpu4th); out.push(p);
-      if (g.v === 3 && q0 <= 2 && g.q >= 3) break; }
+      if (g.v >= 3 && q0 <= 2 && g.q >= 3) break; }
     return out; }
   // replay a whole arcade game from its log (the coin job checks ladder wins with this)
-  function parseEv(s) { var ev = {}; String(s || "").split(",").forEach(function (x) { var m = /^(\d+)([dp])(\d+)$/.exec(x); if (m) (ev[m[1]] = ev[m[1]] || []).push([m[2], +m[3]]); }); return ev; }
+  // events: <tick>d<dir> steer · <tick>p<i> tap-throw (old) · <tick>t<dx>_<dy> aimed throw · <tick>s QB scramble
+  function parseEv(s) { var ev = {}; String(s || "").split(",").forEach(function (x) { var m = /^(\d+)([dp])(\d+)$/.exec(x); if (m) { (ev[m[1]] = ev[m[1]] || []).push([m[2], +m[3]]); return; }
+      m = /^(\d+)s$/.exec(x); if (m) { (ev[m[1]] = ev[m[1]] || []).push(["s", 1]); return; }
+      m = /^(\d+)t(-?\d+)_(-?\d+)(?:_(\d))?$/.exec(x); if (m) (ev[m[1]] = ev[m[1]] || []).push(["t", [clamp(+m[2], -900, 900), clamp(+m[3], -900, 900), +(m[4] || 0)]]); }); return ev; }
   function arcRun(g, call, evs) { var st = arcStart(g, call), dir = 0, ev = parseEv(evs);
-    while (!st.done) { var pass = -1; (ev[st.t] || []).forEach(function (x) { if (x[0] === "d") dir = x[1]; else pass = x[1]; }); arcStep(st, dir, pass); }
+    while (!st.done) { var pass = -1, aim = null, scr = false; (ev[st.t] || []).forEach(function (x) { if (x[0] === "d") dir = x[1]; else if (x[0] === "p") pass = x[1]; else if (x[0] === "t") aim = x[1]; else scr = true; }); arcStep(st, dir, pass, aim, scr); }
     return st; }
   function replayArcade(seed, me, cpu, log, v) {
     var g = newGame(seed, me, cpu, v), L = String(log || "").split(";").filter(Boolean), i = 0, guard = 0;
@@ -558,14 +595,14 @@
     var r = rng(g.seed + "~k" + g.plays); g.plays++; g.calls.push(choice);
     if (choice === "fg") {
       var dist = fgDist(g), ok;
-      if (g.v === 3) { if (acc == null) acc = side === "cpu" ? Math.round(55 + r() * 45) : 50; ok = acc >= fgNeed(dist); spend(g, 5); }
+      if (g.v >= 3) { if (acc == null) acc = side === "cpu" ? Math.round(55 + r() * 45) : 50; ok = acc >= fgNeed(dist); spend(g, 5); }
       else ok = r() < Math.max(.05, Math.min(.97, 1.02 - (dist - 18) * .018));
       if (ok) g.score[side] += 3;
       var out = { res: ok ? "fg" : "miss", side: side, dist: dist, acc: acc, text: ok ? dist + "-yard field goal is GOOD" : dist + "-yard field goal is NO GOOD" };
       g.log.push(out); endDrive(g, ok ? "ko" : Math.max(20, 107 - g.yd)); return fin(g, out);
     }
     var o = { res: "punt", side: side, text: "Punt" };
-    if (g.v === 3) { spend(g, 6); var land = g.yd + 36 + Math.floor(r() * 10); o.text = land >= 100 ? "Punt · touchback" : "Punt downed at the " + yl(100 - land) + " (theirs)"; g.log.push(o); endDrive(g, land >= 100 ? 20 : 100 - land); return fin(g, o); }
+    if (g.v >= 3) { spend(g, 6); var land = g.yd + 36 + Math.floor(r() * 10); o.text = land >= 100 ? "Punt · touchback" : "Punt downed at the " + yl(100 - land) + " (theirs)"; g.log.push(o); endDrive(g, land >= 100 ? 20 : 100 - land); return fin(g, o); }
     g.log.push(o); endDrive(g); return o;
   }
   function cpu4th(g) {
@@ -599,7 +636,7 @@
   var API = { rng: rng, SLOTS: SLOTS, POS: POS, AT: AT, RAR: RAR, PACKS: PACKS, ORDER: ORDER, makeCard: makeCard, rollPack: rollPack, sellValue: sellValue,
     teamRatings: teamRatings, CPU: CPU, cpuTeam: cpuTeam, OFF_PLAYS: OFF_PLAYS, DEF_PLAYS: DEF_PLAYS, MATCH: MATCH, newGame: newGame, runPlay: runPlay, fourth: fourth, cpu4th: cpu4th, cpuCall: cpuCall, replay: replay, fgDist: fgDist,
     ladderReward: ladderReward, ARC: ARC, DIRS: DIRS, FW: FW, TICK: TICK, arcStart: arcStart, arcStep: arcStep, arcApply: arcApply, arcRun: arcRun, cpuDrive: cpuDrive, replayArcade: replayArcade, carrier: carrier, LEGENDS: LEGENDS, legendCard: legendCard, REPEAT_WIN: REPEAT_WIN, REPEAT_PER_DAY: REPEAT_PER_DAY, TRAIN_MAX: TRAIN_MAX, trained: trained, boosted: boosted,
-    krApply: krApply, settle: settle, fgNeed: fgNeed, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl };
+    krApply: krApply, PLAY_NAMES: PLAY_NAMES, settle: settle, fgNeed: fgNeed, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   root.BOWL8 = API;
 })(typeof window !== "undefined" ? window : globalThis);
