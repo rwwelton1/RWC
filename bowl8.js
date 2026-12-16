@@ -85,7 +85,7 @@
       look: { skin: between(r, 0, 5), kit: between(r, 0, 11), hair: between(r, 0, 3) } };
   }
   // Roll a whole pack. Returns an array of cards.
-  function rollPack(tier, seed) {
+  function rollPack(tier, seed, prefer) {
     var T = PACKS[tier], r = rng(seed + "~pack"), out = [];
     if (tier === "starter") {
       var all = SLOTS.off.concat(SLOTS.def), star = between(r, 0, all.length - 1);
@@ -99,6 +99,7 @@
       out.forEach(function (c, i) { if (ORDER.indexOf(c.r) > ORDER.indexOf(out[best].r)) best = i; });
       if (ORDER.indexOf(out[best].r) < floor) { out[best] = maybeLegend(makeCard(seed + "c" + best + "g", out[best].pos, T.min), seed + "c" + best + "g"); if (!out[best].lg) realize(out[best], out[best].id); }
     }
+    if (prefer && prefer.length) out.forEach(function (c) { favor(c, prefer); });
     return out;
   }
   // ── Legends: one-of-a-kind cards from the ladder teams' real seasons. Real number, team
@@ -303,6 +304,21 @@
     return c;
   }
   // Undo realize() on a stored card that remembers its made-up identity.
+  // Owned players come up more often (30% of non-Legend cards, same position). Names only, never stats.
+  var P_OWN = 0.3;
+  function putPlayer(c, p) { var T = teamOf(p.team); c.n = p.n; c.num = p.num; c.home = T ? T.n : ""; c.tm = p.team; if (p.arch && POS[c.pos].arch.indexOf(p.arch) >= 0) c.arch = p.arch;
+    if (T) c.look = { skin: c.look ? c.look.skin : 0, kit: T.kit, hair: c.look ? c.look.hair : 0 }; return c; }
+  function preferOf(cards) { buildPool(); var out = [], seen = {}; (cards || []).forEach(function (c) { if (!c || c.lg || !c.tm || !c.n) return; var k = c.tm + "|" + c.n + "|" + c.pos; if (seen[k]) return;
+      var L = (TEAMPOOL[c.tm] || {})[c.pos] || []; for (var i = 0; i < L.length; i++) if (L[i].n === c.n) { seen[k] = 1; out.push(L[i]); break; } }); return out; }
+  function favor(c, prefer) { if (!c || c.lg) return c; var r = rng(c.id + "~own"); if (r() >= P_OWN) return c;
+    var L = prefer.filter(function (p) { return p.pos === c.pos; }); if (!L.length) return c; return putPlayer(c, L[Math.floor(r() * L.length)]); }
+  // A player from a team you just beat: mostly that team's starters, rarely its Legend.
+  var DROPS_PER_DAY = 10;
+  function teamDrop(cpuId, seed) { buildPool(); var r = rng(seed + "~drop"), roll = r();
+    if (roll < 0.05) { for (var li = 0; li < LEGENDS.length; li++) if (LEGENDS[li].team === cpuId) { var lc = legendCard(LEGENDS[li], seed + "L"); return REAL ? realize(lc, lc.id) : lc; } }
+    var all = []; var tp = TEAMPOOL[cpuId] || {}; Object.keys(tp).forEach(function (pos) { all = all.concat(tp[pos]); }); if (!all.length) return null;
+    var p = all[Math.floor(r() * all.length)], q = r(), rar = q < 0.7 ? "c" : q < 0.95 ? "r" : "e";
+    return putPlayer(makeCard(seed + "d", p.pos, rar), p); }
   function unrealize(c) { if (!c || !c.was) return c; var w = c.was; c.n = w.n; c.num = w.num; c.home = w.home; c.arch = w.arch; c.look = w.look; delete c.tm; delete c.was; return c; }
 
   // ── CPU opponents: classic teams (real starters' names when REAL is on) ──
@@ -890,12 +906,20 @@
   var REPEAT_WIN = 10, REPEAT_PER_DAY = 3;
   // ── training: feed a spare player into another for +1 (max +5) ──
   var TRAIN_MAX = 5;
+  // Crafting: two copies of the same real player (not Legends) make one card a tier up, +10 to OVR and every rating.
+  function craftKey(c) { return c && !c.lg && c.tm && c.n ? c.tm + "|" + c.n + "|" + c.pos : null; }
+  function canCraft(a, b) { var k = craftKey(a); return !!(k && b && a.id !== b.id && k === craftKey(b) && Math.max(ORDER.indexOf(a.r), ORDER.indexOf(b.r)) < ORDER.length - 1); }
+  function craftId(a, b) { var s2 = [a.id, b.id].sort().join("+"), h = 2166136261; for (var i = 0; i < s2.length; i++) { h ^= s2.charCodeAt(i); h = Math.imul(h, 16777619); } return "cx" + (h >>> 0).toString(36); }
+  function craft(a, b) { if (!canCraft(a, b)) return null;
+    var base = (a.ovr > b.ovr || (a.ovr === b.ovr && a.id < b.id)) ? a : b, c = JSON.parse(JSON.stringify(base));
+    delete c.plus; c.id = craftId(a, b); c.r = ORDER[Math.max(ORDER.indexOf(a.r), ORDER.indexOf(b.r)) + 1];
+    c.ovr = Math.min(99, base.ovr + 10); for (var k in c.at) c.at[k] = Math.min(99, c.at[k] + 10); c.cr = (base.cr || 0) + 1; return c; }
   function trained(feed) { var n = {}; Object.keys(feed || {}).forEach(function (k) { var t = feed[k]; if (t) n[t] = Math.min(TRAIN_MAX, (n[t] || 0) + 1); }); return n; }
   function boosted(card, plus) { if (!card || !plus) return card; var c = JSON.parse(JSON.stringify(card)); c.ovr = Math.min(99, c.ovr + plus); for (var k in c.at) c.at[k] = Math.min(99, c.at[k] + plus); c.plus = plus; return c; }
 
   var API = { rng: rng, SLOTS: SLOTS, POS: POS, AT: AT, RAR: RAR, PACKS: PACKS, ORDER: ORDER, makeCard: makeCard, rollPack: rollPack, sellValue: sellValue,
     teamRatings: teamRatings, CPU: CPU, cpuTeam: cpuTeam, OFF_PLAYS: OFF_PLAYS, DEF_PLAYS: DEF_PLAYS, MATCH: MATCH, newGame: newGame, runPlay: runPlay, fourth: fourth, cpu4th: cpu4th, cpuCall: cpuCall, replay: replay, fgDist: fgDist,
-    ladderReward: ladderReward, REAL: REAL, skinOf: skinOf, SKIN_REAL: SKIN_REAL, realize: realize, unrealize: unrealize, ROSTERS: ROSTERS, ARC: ARC, DIRS: DIRS, FW: FW, TICK: TICK, arcStart: arcStart, arcStep: arcStep, arcApply: arcApply, arcRun: arcRun, cpuDrive: cpuDrive, replayArcade: replayArcade, carrier: carrier, LEGENDS: LEGENDS, legendCard: legendCard, REPEAT_WIN: REPEAT_WIN, REPEAT_PER_DAY: REPEAT_PER_DAY, TRAIN_MAX: TRAIN_MAX, trained: trained, boosted: boosted,
+    ladderReward: ladderReward, REAL: REAL, skinOf: skinOf, SKIN_REAL: SKIN_REAL, canCraft: canCraft, craft: craft, craftId: craftId, craftKey: craftKey, preferOf: preferOf, favor: favor, teamDrop: teamDrop, DROPS_PER_DAY: DROPS_PER_DAY, realize: realize, unrealize: unrealize, ROSTERS: ROSTERS, ARC: ARC, DIRS: DIRS, FW: FW, TICK: TICK, arcStart: arcStart, arcStep: arcStep, arcApply: arcApply, arcRun: arcRun, cpuDrive: cpuDrive, replayArcade: replayArcade, carrier: carrier, LEGENDS: LEGENDS, legendCard: legendCard, REPEAT_WIN: REPEAT_WIN, REPEAT_PER_DAY: REPEAT_PER_DAY, TRAIN_MAX: TRAIN_MAX, trained: trained, boosted: boosted,
     krApply: krApply, PLAY_NAMES: PLAY_NAMES, pat: pat, patSetup2: patSetup2, patApply: patApply, settle: settle, fgNeed: fgNeed, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   root.BOWL8 = API;
