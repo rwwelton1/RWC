@@ -234,6 +234,10 @@ function checkRolled(got, want, ownList) { const ids = Object.keys(want).sort(),
   for (const id of ids) { const g = got[id], w = want[id]; if (coreOf(g) !== coreOf(w)) return { cards: want };
     if (!w.lg && (g.n !== w.n || g.tm !== w.tm) && !ownKeys.has(`${g.tm}|${g.n}|${g.pos}`)) { fix[id] = w; bad = true; } }
   return bad ? { fix } : null; }
+// the player picked after a win must be one of the three offered
+async function checkDrop(uid, dk, cpuId, gid, got) { const opts = BOWL8.teamDrops(cpuId, `${uid}~drop~${gid}`);
+  const ok = got.length === 1 && opts.some((w) => coreOf(got[0]) === coreOf(w) && got[0].n === w.n && got[0].tm === w.tm);
+  if (!ok && opts[0] && !DRY) await db.ref(`bowl8/${uid}/packs/${dk}`).update({ tier: "drop", cards: { [opts[0].id]: opts[0] } }); }
 async function grantPack(uid, key, tier, why) {
   if (!uid || !BOWL8.PACKS[tier]) return;
   const L = await b8led(uid), k = safe(key); if (L[k]) return;
@@ -451,8 +455,7 @@ async function ladder(uid, stock) {
     { const dk = `drop~${gid}`, pk = packs[dk];   // a player from the team you beat
       if (pk && !L[safe(dk)]) { const dn = safe(`drops~${day}`), n = Number(L[dn]) || 0;
         if (n >= BOWL8.DROPS_PER_DAY) { if (!DRY) await db.ref(`bowl8/${uid}/packs/${dk}`).set(null); }
-        else { L[dn] = n + 1; L[safe(dk)] = NOW; const want = BOWL8.teamDrop(T.id, `${uid}~drop~${gid}`), got = Object.values(pk.cards || {});
-          if (want && (got.length !== 1 || coreOf(got[0]) !== coreOf(want) || got[0].n !== want.n || got[0].tm !== want.tm) && !DRY) await db.ref(`bowl8/${uid}/packs/${dk}`).update({ tier: "drop", cards: { [want.id]: want } }); } } }
+        else { L[dn] = n + 1; L[safe(dk)] = NOW; const got = Object.values(pk.cards || {}); await checkDrop(uid, dk, T.id, gid, got); } } }
   }
   // instant win payouts: keep the ones whose game checked out, take back the rest
   const wins = (await val(`coins/${uid}/wins`)) || {};
@@ -461,8 +464,12 @@ async function ladder(uid, stock) {
     const seen = games[gid] && L[safe(`g~${gid}`)];
     if (seen || (!games[gid] && NOW - (w.t || 0) > 3600e3)) (CLAW[uid] ||= []).push({ gid, k: safe(w.k), n: Number(w.n) || 0 });
   }
-  // a team drop with no checked win behind it is taken back
+  // a team drop with no checked win behind it is taken back; one picked after its win was already checked is checked now
   for (const dk of Object.keys(packs).filter((k) => k.startsWith("drop~"))) { const gid = dk.slice(5); if (L[safe(dk)]) continue;
+    if (L[safe(`ok~${gid}`)] && games[gid] && !okG.has(gid)) { const dn = safe(`drops~${day}`), n = Number(L[dn]) || 0;
+      if (n >= BOWL8.DROPS_PER_DAY) { if (!DRY) await db.ref(`bowl8/${uid}/packs/${dk}`).set(null); }
+      else { L[dn] = n + 1; L[safe(dk)] = NOW; await checkDrop(uid, dk, games[gid].cpu, gid, Object.values(packs[dk].cards || {})); }
+      continue; }
     if ((L[safe(`g~${gid}`)] && !L[safe(`ok~${gid}`)]) || !games[gid]) { if (DRY) console.log(`[dry] ${uid} remove ${dk}`); else await db.ref(`bowl8/${uid}/packs/${dk}`).set(null); } }
   // an early reward pack with no checked win behind it is taken back
   for (const ek of early) { const tid = ek.slice(7); if (!L[safe(`beat~${tid}`)]) { if (DRY) console.log(`[dry] ${uid} remove unearned ${ek}`); else await db.ref(`bowl8/${uid}/packs/${ek}`).set(null); } }

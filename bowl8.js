@@ -315,11 +315,18 @@
     var L = prefer.filter(function (p) { return p.pos === c.pos; }); if (!L.length) return c; return putPlayer(c, L[Math.floor(r() * L.length)]); }
   // A player from a team you just beat: mostly that team's starters, rarely its Legend.
   var DROPS_PER_DAY = 10;
-  function teamDrop(cpuId, seed) { buildPool(); var r = rng(seed + "~drop"), roll = r();
+  function teamDrop(cpuId, seed) { buildPool(); var r = rng(seed + "~drop"), roll = r(), AS = teamOf(cpuId);
+    if (AS && AS.as) { var tq = CPU[AS.as.from + Math.floor(r() * (AS.as.to - AS.as.from + 1))].id;
+      if (roll < 0.25) { var Ls = LEGENDS.filter(function (L) { return L.team === tq; }); if (Ls.length) { var lc0 = legendCard(Ls[Math.floor(r() * Ls.length)], seed + "L"); return REAL ? realize(lc0, lc0.id) : lc0; } }
+      cpuId = tq; roll = 1; }
     if (roll < 0.05) { for (var li = 0; li < LEGENDS.length; li++) if (LEGENDS[li].team === cpuId) { var lc = legendCard(LEGENDS[li], seed + "L"); return REAL ? realize(lc, lc.id) : lc; } }
     var all = []; var tp = TEAMPOOL[cpuId] || {}; Object.keys(tp).forEach(function (pos) { all = all.concat(tp[pos]); }); if (!all.length) return null;
     var p = all[Math.floor(r() * all.length)], q = r(), rar = q < 0.7 ? "c" : q < 0.95 ? "r" : "e";
     return putPlayer(makeCard(seed + "d", p.pos, rar), p); }
+  // three players to choose from after a win (the first is the one older pages gave)
+  function teamDrops(cpuId, seed) { var out = [], seen = {}, sfx = ["", "~b", "~c", "~d", "~e", "~f", "~g", "~h"];
+    for (var i = 0; i < sfx.length && out.length < 3; i++) { var c = teamDrop(cpuId, seed + sfx[i]); if (!c) continue; var k = c.tm + "|" + c.n; if (seen[k]) continue; seen[k] = 1; out.push(c); }
+    return out; }
   function unrealize(c) { if (!c || !c.was) return c; var w = c.was; c.n = w.n; c.num = w.num; c.home = w.home; c.arch = w.arch; c.look = w.look; delete c.tm; delete c.was; return c; }
 
   // ── CPU opponents: classic teams (real starters' names when REAL is on) ──
@@ -376,6 +383,12 @@
     { id: "uga22", n: "2022 Georgia",       short: "UGA '22",  ovr: 89, style: "balanced",kit: 22, blurb: "Back-to-back, beat everyone" }
   ];
   CPU.sort(function (a, b) { return a.ovr - b.ovr; });   // the ladder climbs from easiest to hardest
+  // All-Star games: after every 10 weeks, the best players of those 10 teams on one roster. A bonus game with a bigger reward
+  // (the ladder itself doesn't wait for it). They sit after the 50 ladder teams so no ladder index ever moves.
+  var LADDER_N = CPU.length, ALLSTARS = [];
+  ["I", "II", "III", "IV", "V"].forEach(function (rn, k) { var a = k * 10, b = Math.min(LADDER_N, a + 10) - 1, top = 0; for (var q = a; q <= b; q++) top = Math.max(top, CPU[q].ovr);
+    var T = { id: "as" + (k + 1), n: "All-Stars " + rn, short: "ALL-STAR " + rn, ovr: Math.min(97, top + 4), style: "balanced", kit: 28, blurb: "The best of weeks " + (a + 1) + "–" + (b + 1), as: { k: k + 1, from: a, to: b, gate: b } };
+    CPU.push(T); ALLSTARS.push(T); });
   var STYLE_LEAN = { option: { run: 7, pass: -7 }, air: { pass: 7, run: -5 }, power: { run: 6, runD: 3 }, defense: { cov: 5, rush: 4, runD: 4 },
                      balanced: {}, dual: { run: 4, pass: 3 }, spread: { run: 5, pass: 2 } };
   function cardAt(seed, pos, ovr) {
@@ -386,6 +399,7 @@
   }
   function cpuTeam(i) {
     var T = CPU[i]; if (!T) return null;
+    if (T.as) return allStarTeam(T);
     var off = SLOTS.off.map(function (p, j) { return cardAt("cpu~" + T.id + "~o" + j, p, T.ovr); });
     var def = SLOTS.def.map(function (p, j) { return cardAt("cpu~" + T.id + "~d" + j, p, T.ovr); });
     LEGENDS.forEach(function (L) { if (L.team !== T.id) return; var side = POS[L.pos].side === "off" ? off : def, slots = SLOTS[POS[L.pos].side];
@@ -432,7 +446,7 @@
     var g = { seed: String(seed), plays: 0, log: [], calls: [], score: { me: 0, cpu: 0 }, drive: 0, drives: 8, ot: 0,
       teams: { me: me, cpu: cpu }, R: { me: me.R || teamRatings(me.off, me.def), cpu: cpu.R || teamRatings(cpu.off, cpu.def) },
       pos: "me", yd: 25, down: 1, togo: 10, over: false, need4th: false, st: {} };
-    if (v >= 3) { g.v = v >= 10 ? 10 : v >= 9 ? 9 : v >= 8 ? 8 : v >= 7 ? 7 : v >= 6 ? 6 : v >= 5 ? 5 : v >= 4 ? 4 : 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
+    if (v >= 3) { g.v = v >= 11 ? 11 : v >= 10 ? 10 : v >= 9 ? 9 : v >= 8 ? 8 : v >= 7 ? 7 : v >= 6 ? 6 : v >= 5 ? 5 : v >= 4 ? 4 : 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
     return g;
   }
   function other(s) { return s === "me" ? "cpu" : "me"; }
@@ -831,7 +845,7 @@
   // the CPU's whole drive, simulated (your defense = auto calls)
   function autoDef(g) { return cpuCall(g, "def", rng(g.seed + "~ad" + g.plays)); }
   function cpuDrive(g) { var out = [], guard = 0, q0 = g.q;
-    while (g.pos === "cpu" && !g.over && guard++ < 60) { var p = runPlay(g, autoDef(g)); if (!p) break; if (p.cpu4th) p.k = fourth(g, p.cpu4th); out.push(p);
+    while (g.pos === "cpu" && !g.over && guard++ < 60) { var p = runPlay(g, autoDef(g)); if (!p) break; if (p.cpu4th) p.k = fourth(g, p.cpu4th); p.ck = g.clk; p.cq = g.q; p.cot = !!g.ot; out.push(p);   // clock after the play, for showing the drive
       if (g.v >= 3 && q0 <= 2 && g.q >= 3) break; }
     return out; }
   // replay a whole arcade game from its log (the coin job checks ladder wins with this)
@@ -856,6 +870,7 @@
       if (e === "t") continue;
       if (g.needKR) { if (e.slice(0, 2) !== "kr") break; krApply(g, arcRun(g, "kr", e.slice(3))); continue; }
       if (g.need4th) { if (e.charAt(0) !== "4") break; fourth(g, e.slice(1)); continue; }
+      if (g.v >= 11 && /^4fg\d+$/.test(e)) { fourth(g, e.slice(1)); continue; }   // v11: a field goal on any down (end of a half or the game)
       var k = e.indexOf(":"), call = k < 0 ? e : e.slice(0, k); if (!ARC[call]) break;
       arcApply(g, arcRun(g, call, k < 0 ? "" : e.slice(k + 1)));
     }
@@ -904,7 +919,15 @@
   }
 
   // ── ladder rewards (first win over each team), and small repeat-win Scoins ──
-  function ladderReward(i) { return { pack: i >= 34 ? "elite" : i >= 13 ? "gold" : "silver", coins: 50 + 12 * i }; }
+  function allStarTeam(T) { var teams = [], A = T.as; for (var q = A.from; q <= A.to; q++) teams.push(cpuTeam(q));
+    var used = {}, best = function (side, j) { var pos = SLOTS[side][j], cand = [];
+        teams.forEach(function (t) { t[side].forEach(function (c, jj) { if (c && SLOTS[side][jj] === pos) cand.push(c); }); });
+        cand.sort(function (a, b) { return b.ovr - a.ovr || (a.id < b.id ? -1 : 1); });
+        for (var z = 0; z < cand.length; z++) { var key = cand[z].tm + "|" + cand[z].n; if (used[key]) continue; used[key] = 1;
+          var c = JSON.parse(JSON.stringify(cand[z])); c.id = "as" + A.k + side[0] + j; c.ovr = Math.min(99, c.ovr + 3); for (var k in c.at) c.at[k] = Math.min(99, c.at[k] + 3); return c; } return null; };
+    var off = SLOTS.off.map(function (p, j) { return best("off", j); }), def = SLOTS.def.map(function (p, j) { return best("def", j); });
+    return { id: T.id, n: T.n, short: T.short, style: T.style, kit: T.kit, blurb: T.blurb, off: off, def: def, R: teamRatings(off, def), as: A }; }
+  function ladderReward(i) { if (CPU[i] && CPU[i].as) return { pack: "elite", coins: 200 + 200 * CPU[i].as.k }; return { pack: i >= 34 ? "elite" : i >= 13 ? "gold" : "silver", coins: 50 + 12 * i }; }
   var REPEAT_WIN = 10, REPEAT_PER_DAY = 3;
   // ── training: feed a spare player into another for +1 (max +5) ──
   var TRAIN_MAX = 5;
@@ -921,7 +944,7 @@
 
   var API = { rng: rng, SLOTS: SLOTS, POS: POS, AT: AT, RAR: RAR, PACKS: PACKS, ORDER: ORDER, makeCard: makeCard, rollPack: rollPack, sellValue: sellValue,
     teamRatings: teamRatings, CPU: CPU, cpuTeam: cpuTeam, OFF_PLAYS: OFF_PLAYS, DEF_PLAYS: DEF_PLAYS, MATCH: MATCH, newGame: newGame, runPlay: runPlay, fourth: fourth, cpu4th: cpu4th, cpuCall: cpuCall, replay: replay, fgDist: fgDist,
-    ladderReward: ladderReward, REAL: REAL, skinOf: skinOf, SKIN_REAL: SKIN_REAL, canCraft: canCraft, craft: craft, craftId: craftId, craftKey: craftKey, preferOf: preferOf, favor: favor, teamDrop: teamDrop, DROPS_PER_DAY: DROPS_PER_DAY, realize: realize, unrealize: unrealize, ROSTERS: ROSTERS, ARC: ARC, DIRS: DIRS, FW: FW, TICK: TICK, arcStart: arcStart, arcStep: arcStep, arcApply: arcApply, arcRun: arcRun, cpuDrive: cpuDrive, replayArcade: replayArcade, carrier: carrier, LEGENDS: LEGENDS, legendCard: legendCard, REPEAT_WIN: REPEAT_WIN, REPEAT_PER_DAY: REPEAT_PER_DAY, TRAIN_MAX: TRAIN_MAX, trained: trained, boosted: boosted,
+    ladderReward: ladderReward, REAL: REAL, skinOf: skinOf, SKIN_REAL: SKIN_REAL, canCraft: canCraft, craft: craft, craftId: craftId, craftKey: craftKey, preferOf: preferOf, favor: favor, teamDrop: teamDrop, DROPS_PER_DAY: DROPS_PER_DAY, LADDER_N: LADDER_N, ALLSTARS: ALLSTARS, teamDrops: teamDrops, realize: realize, unrealize: unrealize, ROSTERS: ROSTERS, ARC: ARC, DIRS: DIRS, FW: FW, TICK: TICK, arcStart: arcStart, arcStep: arcStep, arcApply: arcApply, arcRun: arcRun, cpuDrive: cpuDrive, replayArcade: replayArcade, carrier: carrier, LEGENDS: LEGENDS, legendCard: legendCard, REPEAT_WIN: REPEAT_WIN, REPEAT_PER_DAY: REPEAT_PER_DAY, TRAIN_MAX: TRAIN_MAX, trained: trained, boosted: boosted,
     krApply: krApply, PLAY_NAMES: PLAY_NAMES, pat: pat, patSetup2: patSetup2, patApply: patApply, settle: settle, fgNeed: fgNeed, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   root.BOWL8 = API;
