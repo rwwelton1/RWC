@@ -314,7 +314,7 @@
   function favor(c, prefer) { if (!c || c.lg) return c; var r = rng(c.id + "~own"); if (r() >= P_OWN) return c;
     var L = prefer.filter(function (p) { return p.pos === c.pos; }); if (!L.length) return c; return putPlayer(c, L[Math.floor(r() * L.length)]); }
   // A player from a team you just beat: mostly that team's starters, rarely its Legend.
-  var DROPS_PER_DAY = 10;
+  var DROPS_PER_DAY = 1e9;
   function teamDrop(cpuId, seed) { buildPool(); var r = rng(seed + "~drop"), roll = r(), AS = teamOf(cpuId);
     if (AS && AS.as) { var tq = CPU[AS.as.from + Math.floor(r() * (AS.as.to - AS.as.from + 1))].id;
       if (roll < 0.25) { var Ls = LEGENDS.filter(function (L) { return L.team === tq; }); if (Ls.length) { var lc0 = legendCard(Ls[Math.floor(r() * Ls.length)], seed + "L"); return REAL ? realize(lc0, lc0.id) : lc0; } }
@@ -446,7 +446,7 @@
     var g = { seed: String(seed), plays: 0, log: [], calls: [], score: { me: 0, cpu: 0 }, drive: 0, drives: 8, ot: 0,
       teams: { me: me, cpu: cpu }, R: { me: me.R || teamRatings(me.off, me.def), cpu: cpu.R || teamRatings(cpu.off, cpu.def) },
       pos: "me", yd: 25, down: 1, togo: 10, over: false, need4th: false, st: {} };
-    if (v >= 3) { g.v = v >= 13 ? 13 : v >= 12 ? 12 : v >= 11 ? 11 : v >= 10 ? 10 : v >= 9 ? 9 : v >= 8 ? 8 : v >= 7 ? 7 : v >= 6 ? 6 : v >= 5 ? 5 : v >= 4 ? 4 : 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
+    if (v >= 3) { g.v = v >= 14 ? 14 : v >= 13 ? 13 : v >= 12 ? 12 : v >= 11 ? 11 : v >= 10 ? 10 : v >= 9 ? 9 : v >= 8 ? 8 : v >= 7 ? 7 : v >= 6 ? 6 : v >= 5 ? 5 : v >= 4 ? 4 : 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
     return g;
   }
   function other(s) { return s === "me" ? "cpu" : "me"; }
@@ -652,10 +652,13 @@
     var mk = function (c, x, y) { return { c: c, x: x, y: y, vx: 0, vy: 0, sx: x, sy: y, hist: [], stun: 0, tcd: 0, slow: 1, juke: 0, route: null, ri: 0 }; };
     var o = [mk(off[5], 18, y0 + 13), mk(off[1], 26.5, y0), mk(off[6], 35, y0 + 13), mk(off[4], 26.5, y0 + 17),
              mk(off[2], 10, y0 + 20), mk(off[3], 43, y0 + 20), mk(off[0], 26.5, y0 + 8)];
-    var d = [6, 13, 20, 26.5, 33, 40, 47].map(function (x, i) { return mk(cp.def[i], x, y0 + KR_GAP); });
+    var full = g.v >= 14, d = [6, 13, 20, 26.5, 33, 40, 47].map(function (x, i) { return mk(cp.def[i], x, y0 + (full ? 61 : KR_GAP)); });
+    if (full) o.forEach(function (p, i) { if (i !== 1) p.y += 22; });   // v14: full-field kickoff, the front line drops back into a wedge while the ball is in the air
     var st = { y0: y0, call: "kr", def: "kr", run: true, kr: true, fake: false, o: o, d: d, car: 1, side: "o", t: 0, ball: null,
                r: rng(g.seed + "~kr" + g.plays + "~" + g.drive), pairs: [], done: false, res: null, lastDir: 0, events: [], caught: -1, msg: "", man: {}, lag: {}, rush: {} };
     st.v4 = g.v >= 4; KR_PAIRS.forEach(function (q) { st.pairs.push({ b: q[0], d: q[1], on: true }); });
+    if (full) { var sp0 = 0; d.forEach(function (p) { sp0 += spd(p.c, 4.6) * 1.1; }); sp0 /= d.length;
+      var T = Math.ceil((61 - KR_GAP) / sp0); st.kp = T; st.kb = { fx: 26.5, fy: y0 + 63, x: 26.5, y: y0 + .5, t: 0, T: T, len: 63, to: 1 }; }
     return st;
   }
   function arcStart(g, call) {
@@ -699,6 +702,11 @@
   // one tick. dir: 0..8 (0 = let him run on his own), passTo: receiver index to throw to, or -1
   function arcStep(st, dir, passTo, aim, scr) {
     if (st.done) return;
+    if (st.kp) { var kb = st.kb;   // v14: the kick is in the air: coverage sprints down, blockers set the wedge, the returner waits under it
+      st.d.forEach(function (p) { moveTo(p, p.sx, p.y - 9, spd(p.c, 4.6) * 1.1); });
+      st.o.forEach(function (p, i) { if (i === 1) { p.vx = 0; p.vy = 0; } else moveTo(p, p.sx, p.sy, spd(p.c, 4.4)); });
+      st.o.concat(st.d).forEach(function (p) { p.hist.push({ x: p.x, y: p.y }); if (p.hist.length > 12) p.hist.shift(); });
+      kb.t++; st.t++; if (kb.t >= kb.T) { st.kp = 0; st.kb = null; st.kt = st.t; } return; }
     var o = st.o, d = st.d, r = st.r, y0 = st.y0, t = st.t, car = carrier(st), qb = o[0];
     dir = dir | 0; if (dir < 0 || dir > 8) dir = 0;
     if (st.v4 && scr && st.car === 0 && !st.run && !st.ball) st.scr = true;
@@ -844,7 +852,7 @@
   }
   function krApply(g, st) {
     var car = carrier(st), y = car ? car.y : st.y0;
-    g.calls.push("kr"); g.plays++; g.needKR = false; spend(g, Math.max(3, Math.ceil(st.t / TICK)));
+    g.calls.push("kr"); g.plays++; g.needKR = false; spend(g, Math.max(3, Math.ceil((st.t - (st.kt || 0)) / TICK)));   // the clock starts on the catch
     var play = { side: "me", kind: "kr", res: "kr", from: 0, yards: 0, live: true };
     if (st.res === "td") { play.res = "td"; play.yards = 100; play.text = "KICK RETURN TOUCHDOWN!"; g.log.push(play); if (car) { stat(g, car.c, "kr", 1); stat(g, car.c, "kry", 100); } return touchdown(g, "me", play); }
     g.yd = clamp(Math.round(y), 1, 99); g.down = 1; g.togo = Math.min(10, 100 - g.yd); play.yards = g.yd;
