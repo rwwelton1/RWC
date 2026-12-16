@@ -341,13 +341,23 @@ for (const uid of b8users) {
     // starter squad: the page hands it out on first visit; here we make sure it's the real roll (or hand it out if missing)
     { const L = await b8led(uid), sp = await val(`bowl8/${uid}/packs/starter`), want = {};
       BOWL8.rollPack("starter", `${uid}~starter`).forEach((x) => { want[x.id] = x; });
-      const same = sp && sp.tier === "starter" && JSON.stringify(Object.keys(sp.cards || {}).sort().map((k) => sp.cards[k])) === JSON.stringify(Object.keys(want).sort().map((k) => want[k]));
+      const core = (c) => c ? [c.id, c.pos, c.r, c.ovr, JSON.stringify(c.at)].join("|") : "";   // the stats, not the name on the card
+      const same = sp && sp.tier === "starter" && JSON.stringify(Object.keys(sp.cards || {}).sort().map((k) => core(sp.cards[k]))) === JSON.stringify(Object.keys(want).sort().map((k) => core(want[k])));
       const up = {};
       if (sp && !same) { up["packs/starter/tier"] = "starter"; up["packs/starter/cards"] = want; }                 // tampered: put the real cards back
       if (!sp && !L.starter) up["packs/starter"] = { tier: "starter", why: "Your starter squad", t: NOW, cards: want };
       if (!L.starter) { up["led/starter"] = NOW; L.starter = NOW; }
       if (Object.keys(up).length) { if (!sp) packsOut0++; if (!DRY) await db.ref(`bowl8/${uid}`).update(up); else console.log("[dry] starter", uid, Object.keys(up)); } }
     const stock = (await val(`bowl8/${uid}/stock`)) || {}, up = {}, L0 = await b8led(uid);
+    // real names: give every owned card its real player (remembering the old made-up name), or put the old names back if REAL is off
+    { const allP = (await val(`bowl8/${uid}/packs`)) || {}, ren = {};
+      const fix = (base, cards) => { for (const [cid, c] of Object.entries(cards || {})) { if (!c || c.lg) continue;
+        if (BOWL8.REAL && !c.tm) { const was = { n: c.n, num: c.num ?? null, home: c.home ?? "", arch: c.arch, look: c.look || null }, nc = BOWL8.realize(JSON.parse(JSON.stringify(c)), cid);
+          if (nc.tm) ren[`${base}/${cid}`] = Object.assign({}, nc, { was }); }
+        else if (!BOWL8.REAL && c.was) ren[`${base}/${cid}`] = BOWL8.unrealize(JSON.parse(JSON.stringify(c))); } };
+      for (const [pid, pk] of Object.entries(allP)) if (pk) fix(`packs/${pid}/cards`, pk.cards);
+      for (const tier of Object.keys(stock)) for (const [pid, pk] of Object.entries(stock[tier] || {})) if (pk && pk.own) fix(`stock/${tier}/${pid}/cards`, pk.cards);
+      if (Object.keys(ren).length) { if (DRY) console.log(`[dry] ${uid} rename ${Object.keys(ren).length} cards`); else await db.ref(`bowl8/${uid}`).update(ren); } }
     for (const tier of Object.keys(packPrices)) {
       const shelf = Object.values(stock[tier] || {}).filter((p) => p && !p.own);
       for (let i = shelf.length; i < 3; i++) { const pid = `${tier}${NOW.toString(36)}${Math.random().toString(36).slice(2, 7)}`; const cards = {}; BOWL8.rollPack(tier, `${uid}~${pid}~${i}`).forEach((c) => { cards[c.id] = c; }); up[`stock/${tier}/${pid}${i}`] = { tier, t: NOW, cards }; }

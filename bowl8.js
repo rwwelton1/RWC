@@ -89,45 +89,56 @@
     var T = PACKS[tier], r = rng(seed + "~pack"), out = [];
     if (tier === "starter") {
       var all = SLOTS.off.concat(SLOTS.def), star = between(r, 0, all.length - 1);
-      all.forEach(function (pos, i) { out.push(makeCard(seed + "s" + i, pos, i === star ? "r" : "c")); });
+      all.forEach(function (pos, i) { var sc = makeCard(seed + "s" + i, pos, i === star ? "r" : "c"); out.push(realize(sc, sc.id)); });
       return out;
     }
     for (var i = 0; i < T.cards; i++) out.push(maybeLegend(makeCard(seed + "c" + i, rollPos(r), rollRarity(r, T.odds)), seed + "c" + i));
+    out = out.map(function (c, i) { return c.lg ? c : realize(c, c.id); });
     if (T.min) {   // guarantee: lift the best card up to the floor if nothing reached it
       var floor = ORDER.indexOf(T.min), best = 0;
       out.forEach(function (c, i) { if (ORDER.indexOf(c.r) > ORDER.indexOf(out[best].r)) best = i; });
-      if (ORDER.indexOf(out[best].r) < floor) out[best] = maybeLegend(makeCard(seed + "c" + best + "g", out[best].pos, T.min), seed + "c" + best + "g");
+      if (ORDER.indexOf(out[best].r) < floor) { out[best] = maybeLegend(makeCard(seed + "c" + best + "g", out[best].pos, T.min), seed + "c" + best + "g"); if (!out[best].lg) realize(out[best], out[best].id); }
     }
     return out;
   }
   // ── Legends: one-of-a-kind cards from the ladder teams' real seasons. Real number, team
   //    and stat line; the name on the card is an invented nickname. ──
   var LEGENDS = [
-    { k: "gt90qb",  team: "gt90",  pos: "QB", num: 10, nick: "Flats Field General",    ovr: 88, top: "iq",    arch: "Field General", line: "2,008 pass yds, 13 TD · 277 rush yds, 6 TD" },
-    { k: "gt90s",   team: "gt90",  pos: "S",  num: 1,  nick: "Jacket Enforcer",        ovr: 87, top: "tackle", arch: "Enforcer",     line: "5 INT, led the ACC · Unanimous All-American" },
-    { k: "byu84qb", team: "byu84", pos: "QB", num: 6,  nick: "The Provo Gunslinger",   ovr: 89, top: "arm",   arch: "Gunslinger",    line: "3,875 pass yds, 33 TD, 11 INT · Led the nation" },
-    { k: "byu84te", team: "byu84", pos: "TE", num: 12, nick: "Seam Stretcher",         ovr: 86, top: "hands", arch: "Receiving TE",  line: "60 rec, 1,023 yds, 7 TD" },
-    { k: "neb95qb", team: "neb95", pos: "QB", num: 15, nick: "Option General",         ovr: 91, top: "spd",   arch: "Scrambler",     line: "1,362 pass yds, 17 TD · 604 rush yds, 14 TD" },
-    { k: "neb95dl", team: "neb95", pos: "DL", num: 98, nick: "Blackshirt Bulldozer",   ovr: 89, top: "rush",  arch: "Edge Rusher",   line: "44 tackles, 15 TFL, 4 sacks" },
-    { k: "vt99qb",  team: "vt99",  pos: "QB", num: 7,  nick: "The Blacksburg Blur",    ovr: 93, top: "spd",   arch: "Scrambler",     line: "1,840 pass yds, 12 TD · 585 rush yds, 8 TD" },
-    { k: "vt99dl",  team: "vt99",  pos: "DL", num: 56, nick: "The Edge Rocket",        ovr: 92, top: "rush",  arch: "Edge Rusher",   line: "17 sacks (Big East record), 59 tackles" },
-    { k: "mia01rb", team: "mia01", pos: "RB", num: 28, nick: "Cane Cutter",            ovr: 90, top: "elu",   arch: "Workhorse",     line: "1,200 rush yds, 10 TD, 5.5 per carry" },
-    { k: "mia01s",  team: "mia01", pos: "S",  num: 20, nick: "The Pick Artist",        ovr: 95, top: "cov",   arch: "Center Fielder",line: "9 INT, 3 returned for TD, 18 PBU" },
-    { k: "tex05qb", team: "tex05", pos: "QB", num: 10, nick: "Burnt Orange Magician",  ovr: 95, top: "spd",   arch: "Scrambler",     line: "3,036 pass yds, 26 TD · 1,050 rush yds, 12 TD" },
-    { k: "tex05s",  team: "tex05", pos: "S",  num: 7,  nick: "Forty Acres Missile",    ovr: 90, top: "spd",   arch: "Hybrid S",      line: "Nation's top DB · Title-game defensive MVP" },
-    { k: "aub10qb", team: "aub10", pos: "QB", num: 2,  nick: "The Plains Freight Train", ovr: 96, top: "spd", arch: "Scrambler",     line: "2,854 pass yds, 30 TD · 1,473 rush yds, 20 TD" },
-    { k: "aub10dl", team: "aub10", pos: "DL", num: 90, nick: "Interior Wrecking Ball", ovr: 91, top: "pow",   arch: "Power Rusher",  line: "60 tackles, 24 TFL, 11.5 sacks" },
-    { k: "fsu13qb", team: "fsu13", pos: "QB", num: 5,  nick: "The Garnet Gun",         ovr: 94, top: "arm",   arch: "Gunslinger",    line: "4,057 pass yds, 40 TD, 10 INT" },
-    { k: "fsu13wr", team: "fsu13", pos: "WR", num: 1,  nick: "Big Target",             ovr: 89, top: "jump",  arch: "Jump Ball",     line: "54 rec, 1,011 yds, 15 TD" },
-    { k: "lsu19qb", team: "lsu19", pos: "QB", num: 9,  nick: "The Bayou Surgeon",      ovr: 96, top: "acc",   arch: "Field General", line: "5,671 pass yds, 60 TD, 6 INT" },
-    { k: "lsu19wr", team: "lsu19", pos: "WR", num: 1,  nick: "Deep Ball Bandit",       ovr: 94, top: "spd",   arch: "Deep Threat",   line: "84 rec, 1,780 yds, 20 TD" },
-    { k: "ind25qb", team: "ind25", pos: "QB", num: 15, nick: "Cream & Crimson Comet",  ovr: 95, top: "acc",   arch: "Field General", line: "3,535 pass yds, 41 TD, 6 INT · 16-0" }
+    { k: "gt90qb",  team: "gt90",  pos: "QB", num: 10, name: "Shawn Jones", nick: "Flats Field General",    ovr: 88, top: "iq",    arch: "Field General", line: "2,008 pass yds, 13 TD · 277 rush yds, 6 TD" },
+    { k: "gt90s",   team: "gt90",  pos: "S",  num: 1,  name: "Ken Swilling", nick: "Jacket Enforcer",        ovr: 87, top: "tackle", arch: "Enforcer",     line: "5 INT, led the ACC · Unanimous All-American" },
+    { k: "byu84qb", team: "byu84", pos: "QB", num: 6,  name: "Robbie Bosco", nick: "The Provo Gunslinger",   ovr: 89, top: "arm",   arch: "Gunslinger",    line: "3,875 pass yds, 33 TD, 11 INT · Led the nation" },
+    { k: "byu84te", team: "byu84", pos: "TE", num: 12, name: "David Mills", nick: "Seam Stretcher",         ovr: 86, top: "hands", arch: "Receiving TE",  line: "60 rec, 1,023 yds, 7 TD" },
+    { k: "neb95qb", team: "neb95", pos: "QB", num: 15, name: "Tommie Frazier", nick: "Option General",         ovr: 91, top: "spd",   arch: "Scrambler",     line: "1,362 pass yds, 17 TD · 604 rush yds, 14 TD" },
+    { k: "neb95dl", team: "neb95", pos: "DL", num: 98, name: "Grant Wistrom", nick: "Blackshirt Bulldozer",   ovr: 89, top: "rush",  arch: "Edge Rusher",   line: "44 tackles, 15 TFL, 4 sacks" },
+    { k: "vt99qb",  team: "vt99",  pos: "QB", num: 7,  name: "Michael Vick", nick: "The Blacksburg Blur",    ovr: 93, top: "spd",   arch: "Scrambler",     line: "1,840 pass yds, 12 TD · 585 rush yds, 8 TD" },
+    { k: "vt99dl",  team: "vt99",  pos: "DL", num: 56, name: "Corey Moore", nick: "The Edge Rocket",        ovr: 92, top: "rush",  arch: "Edge Rusher",   line: "17 sacks (Big East record), 59 tackles" },
+    { k: "mia01rb", team: "mia01", pos: "RB", num: 28, name: "Clinton Portis", nick: "Cane Cutter",            ovr: 90, top: "elu",   arch: "Workhorse",     line: "1,200 rush yds, 10 TD, 5.5 per carry" },
+    { k: "mia01s",  team: "mia01", pos: "S",  num: 20, name: "Ed Reed", nick: "The Pick Artist",        ovr: 95, top: "cov",   arch: "Center Fielder",line: "9 INT, 3 returned for TD, 18 PBU" },
+    { k: "tex05qb", team: "tex05", pos: "QB", num: 10, name: "Vince Young", nick: "Burnt Orange Magician",  ovr: 95, top: "spd",   arch: "Scrambler",     line: "3,036 pass yds, 26 TD · 1,050 rush yds, 12 TD" },
+    { k: "tex05s",  team: "tex05", pos: "S",  num: 7,  name: "Michael Huff", nick: "Forty Acres Missile",    ovr: 90, top: "spd",   arch: "Hybrid S",      line: "Nation's top DB · Title-game defensive MVP" },
+    { k: "aub10qb", team: "aub10", pos: "QB", num: 2,  name: "Cam Newton", nick: "The Plains Freight Train", ovr: 96, top: "spd", arch: "Scrambler",     line: "2,854 pass yds, 30 TD · 1,473 rush yds, 20 TD" },
+    { k: "aub10dl", team: "aub10", pos: "DL", num: 90, name: "Nick Fairley", nick: "Interior Wrecking Ball", ovr: 91, top: "pow",   arch: "Power Rusher",  line: "60 tackles, 24 TFL, 11.5 sacks" },
+    { k: "fsu13qb", team: "fsu13", pos: "QB", num: 5,  name: "Jameis Winston", nick: "The Garnet Gun",         ovr: 94, top: "arm",   arch: "Gunslinger",    line: "4,057 pass yds, 40 TD, 10 INT" },
+    { k: "fsu13wr", team: "fsu13", pos: "WR", num: 1,  name: "Kelvin Benjamin", nick: "Big Target",             ovr: 89, top: "jump",  arch: "Jump Ball",     line: "54 rec, 1,011 yds, 15 TD" },
+    { k: "lsu19qb", team: "lsu19", pos: "QB", num: 9,  name: "Joe Burrow", nick: "The Bayou Surgeon",      ovr: 96, top: "acc",   arch: "Field General", line: "5,671 pass yds, 60 TD, 6 INT" },
+    { k: "lsu19wr", team: "lsu19", pos: "WR", num: 1,  name: "Ja'Marr Chase", nick: "Deep Ball Bandit",       ovr: 94, top: "spd",   arch: "Deep Threat",   line: "84 rec, 1,780 yds, 20 TD" },
+    { k: "wf06qb",  team: "wf06",  pos: "QB", num: null, name: "Riley Skinner",  nick: "Demon Deacon Surgeon",  ovr: 86, top: "acc",   arch: "Game Manager",  line: "2,051 pass yds, 9 TD · 2006 ACC champions" },
+    { k: "boi06rb", team: "boi06", pos: "RB", num: 41, name: "Ian Johnson",    nick: "Blue Turf Blur",        ovr: 89, top: "elu",   arch: "Workhorse",     line: "1,713 rush yds, 25 TD · Fiesta Bowl 2-point winner" },
+    { k: "psu94rb", team: "psu94", pos: "RB", num: 32, name: "Ki-Jana Carter", nick: "Happy Valley Express",  ovr: 92, top: "spd",   arch: "Speedster",     line: "1,539 rush yds, 23 TD · Rose Bowl co-MVP" },
+    { k: "ten98wr", team: "ten98", pos: "WR", num: null, name: "Peerless Price", nick: "Rocky Top Rocket",    ovr: 88, top: "spd",   arch: "Deep Threat",   line: "61 rec, 920 yds · national champions" },
+    { k: "mich97cb",team: "mich97",pos: "CB", num: 2,  name: "Charles Woodson",nick: "Maize Shutdown",        ovr: 95, top: "cov",   arch: "Lockdown",      line: "8 INT · Heisman Trophy · national champions" },
+    { k: "ore14qb", team: "ore14", pos: "QB", num: 8,  name: "Marcus Mariota", nick: "Island Lightning",      ovr: 95, top: "acc",   arch: "Scrambler",     line: "4,454 pass yds, 42 TD, 4 INT · 770 rush yds, 15 TD · Heisman" },
+    { k: "usc04qb", team: "usc04", pos: "QB", num: 11, name: "Matt Leinart",   nick: "Trojan Lefty",          ovr: 92, top: "acc",   arch: "Field General", line: "3,322 pass yds, 33 TD · Heisman Trophy" },
+    { k: "fla08qb", team: "fla08", pos: "QB", num: 15, name: "Tim Tebow",      nick: "Swamp Bulldozer",       ovr: 93, top: "spd",   arch: "Scrambler",     line: "2,746 pass yds, 30 TD · national champions" },
+    { k: "bama11rb",team: "bama11",pos: "RB", num: 3,  name: "Trent Richardson",nick: "Tuscaloosa Truck",     ovr: 93, top: "pow",   arch: "Bruiser",       line: "1,679 rush yds, 21 TD · Doak Walker Award" },
+    { k: "clem16qb",team: "clem16",pos: "QB", num: 4,  name: "Deshaun Watson", nick: "Upstate Closer",        ovr: 95, top: "acc",   arch: "Field General", line: "4,593 pass yds, 41 TD · title-game MVP" },
+    { k: "ind25qb", team: "ind25", pos: "QB", num: 15, name: "Fernando Mendoza", nick: "Cream & Crimson Comet",  ovr: 95, top: "acc",   arch: "Field General", line: "3,535 pass yds, 41 TD, 6 INT · 16-0" }
   ];
   function legendCard(L, seed) {
     var T = CPU.filter(function (t) { return t.id === L.team; })[0] || {}, r = rng("legend~" + L.k), at = {};
     POS[L.pos].at.forEach(function (k) { at[k] = Math.max(60, Math.min(99, L.ovr + (k === L.top ? 5 : between(r, -6, 2)))); });
     return { id: String(seed).replace(/[^a-zA-Z0-9]/g, "").slice(-14), pos: L.pos, r: "l", ovr: L.ovr, at: at, arch: L.arch,
-      n: L.nick, num: L.num, home: T.n || "", lg: L.k, line: L.line,
+      n: REAL && L.name ? L.name : L.nick, num: L.num, home: T.n || "", lg: L.k, line: L.line,
       look: { skin: between(r, 0, 5), kit: T.kit || 0, hair: between(r, 0, 3) } };
   }
   // A Legend-rarity pull has a 1 in 3 chance to be one of the Legends instead of a made-up player.
@@ -166,16 +177,83 @@
     return R;
   }
 
-  // ── CPU opponents: classic teams with made-up players ──
+  // ════════════════════════════════════════════════════════════════════
+  // REAL PLAYERS. Every card and every ladder opponent wears the name of a real
+  // starter from one of the ladder's team-seasons (Sports-Reference / Wikipedia
+  // rosters). Ratings still come from the card's rarity roll, so a real player can
+  // show up as a Common one day and a Rare the next. Number shown only where the
+  // source gave one. To go back to made-up names everywhere: set REAL = false
+  // (the coin job then puts every owned card's old name back).
+  // ════════════════════════════════════════════════════════════════════
+  var REAL = true;
+  // team id → "POS:Name#num/arch override,Name;POS:…"   (num and arch optional)
+  var ROSTERS = {
+    gt90:  "RB:William Bell,Stefen Scotton;WR:Bobby Rodriguez,Emmett Merchant;TE:Tom Covington;OL:Billy Chubbs,Darryl Jenkins,Jim Lavin,Mike Mooney,Joe Siffri;DL:Kevin Battle,Jerimiah McClary,Coleman Rudolph;LB:Marco Coleman,Calvin Tiggle,Jerrelle Williams,Marlon Williams;CB:Willie Clay,Thomas Balkcom;S:Curley Day",
+    wf06:  "RB:Rich Belton;WR:Willie Idlette,Kenneth Moore/Slot Man,Nate Morton;TE:Zac Selmon;OL:Chris DeGeare,Louis Frazier,Arby Jones,Steve Justice,Steve Vallos;DL:Bryan Andrews,Jamil Smith,Zach Stukes,Jyles Tucker;LB:Jon Abbate,Stanley Arnoux,Aaron Curry;CB:Alphonso Smith,Patrick Ghee;S:Josh Gattis,Riley Swanson",
+    boi06: "QB:Jared Zabransky#5;WR:Drisan James#11,Legedu Naanee#4,Jerard Rabb#1;TE:Derek Schouman;OL:Ryan Clady#79,Andrew Woodruff#60,Tad Miller#66;DL:Mike T. Williams#93,Nick Schlekeway#97,Andrew Browning#57,Ian Smart#90;LB:Korey Hall#25,Kyle Gingo#44,David Shields#43;CB:Orlando Scandrick#8,Kyle Wilson#22;S:Gerald Alexander#2,Marty Tadman#20",
+    byu84: "RB:Lakei Heimuli,Kelly Smith;WR:Glen Kozlowski,Adam Haysbert,Mark Bellini;OL:Trevor Matich,Louis Wong;DL:Jim Herrmann;LB:Leon White,Kurt Gouveia;S:Kyle Morrell",
+    psu94: "QB:Kerry Collins;RB:Mike Archie;WR:Bobby Engram,Freddie Scott;TE:Kyle Brady;OL:Jeff Hartings,Bucky Greeley;LB:Brian Gelzheiser#16,Phil Yeboah-Kodie",
+    neb95: "RB:Ahman Green/Speedster,Jeff Makovicka/Bruiser;WR:Clester Johnson,Reggie Baul;TE:Mark Gilman;OL:Chris Dishman,Aaron Taylor,Aaron Graham,Steve Ott,Eric Anderson;DL:Jason Peter,Jared Tomich;LB:Terrell Farley,Phil Ellis,Jay Foreman;CB:Michael Booker,Tyrone Williams;S:Mike Minter,Tony Veland",
+    ten98: "QB:Tee Martin;RB:Travis Henry,Shawn Bryson;WR:Cedrick Wilson;TE:John Finlayson;OL:Chad Clifton,Cosey Coleman,Mercedes Hamilton,Jarvis Reado,Spencer Riley;DL:Shaun Ellis,Ron Green,Corey Terry,Darwin Walker;LB:Raynoch Thompson,Eric Westmoreland,Al Wilson;CB:Dwayne Goodrich,Steve Johnson;S:Deon Grant,Fred White",
+    mich97:"QB:Brian Griese#14;RB:Chris Howard#8,Chris Floyd#7/Bruiser;WR:Tai Streets#86,Russell Shaw#4;TE:Jerame Tuman#80;OL:Jeff Backus#79,Steve Hutchinson#76,Zach Adami#68,Chris Ziemann#52,Jon Jansen#77;DL:Glen Steele#81,Josh Williams#91,Rob Renes;LB:James Hall#56,Sam Sword#93,Dhani Jones#55,Clint Copenhaver#43;CB:Andre Weathers#30;S:Tommy Hendricks#41,Marcus Ray",
+    vt99:  "RB:Shyrone Stith,Jarrett Ferguson;WR:Andre Davis/Deep Threat,Ricky Hall;TE:Derek Carter;OL:Dave Kadela,Anthony Lambo,Matt Lehr,Josh Redding,Keith Short;DL:Carl Bradley,John Engelberger,Nat Williams;LB:Michael Hawkes,Jamel Smith,Ben Taylor;CB:Ike Charlton,Anthony Midget;S:Nick Sorensen,Cory Bird",
+    ore14: "RB:Royce Freeman,Byron Marshall#9;WR:Devon Allen/Deep Threat,Darren Carrington,Keanon Lowe;TE:Johnny Mundt#83;OL:Hroniss Grasu#55,Jake Fisher#75,Hamani Stevens#54,Andre Yruretagoyena#72;DL:Arik Armstead#9,DeForest Buckner,Tony Washington#91;LB:Derrick Malone#22,Rodney Hardrick#48;CB:Ifo Ekpre-Olomu#14,Troy Hill;S:Erick Dargan",
+    mia01: "QB:Ken Dorsey;RB:Najeh Davenport;WR:Andre Johnson,Kevin Beard;TE:Jeremy Shockey;OL:Bryant McKinnie,Sherko Haji-Rasouli,Brett Romberg,Martin Bibla,Joaquin Gonzalez;DL:Andrew Williams,Matt Walters,William Joseph,Jerome McDougle;LB:D.J. Williams,Jonathan Vilma,Chris Campbell;CB:Mike Rumph,Phillip Buchanon;S:James Lewis",
+    usc04: "RB:Reggie Bush/Speedster,Lee Webb;WR:Steve Smith,Dwayne Jarrett;TE:Alex Holmes;OL:Sam Baker,John Drake,Ryan Kalil,Taitusi Lutui,Fred Matua;DL:Shaun Cody,Lawrence Jackson,Mike Patterson,Frostee Rucker;LB:Matt Grootegoed,Dallas Sartz,Lofa Tatupu;CB:Eric Wright,Justin Wyatt;S:Darnell Bing,Jason Leach",
+    tex05: "RB:Selvin Young;WR:Brian Carter,Billy Pittman,Limas Sweed;TE:David Thomas;OL:Will Allen,Justin Blalock,Jonathan Scott,Lyle Sendlein,Kasey Studdard;DL:Tim Crowder,Frank Okam,Brian Robison,Rodrique Wright;LB:Rashad Bobino,Aaron Harris,Robert Killebrew;CB:Tarell Brown,Cedric Griffin;S:Michael Griffin",
+    fla08: "RB:Chris Rainey/Speedster;WR:Percy Harvin/Slot Man,Louis Murphy,David Nelson;OL:Carl Johnson,Maurkice Pouncey,Mike Pouncey,Phil Trautwein,Jason Watkins;DL:Jermaine Cunningham,Lawrence Marsh,Terron Sanders,Justin Trattou;LB:Brandon Hicks,Brandon Spikes,Ryan Stamper;CB:Joe Haden,Janoris Jenkins;S:Ahmad Black,Major Wright",
+    aub10: "RB:Michael Dyer;WR:Terrell Zachary,Kodi Burns,Darvin Adams;TE:Philip Lutzenkirchen;OL:Lee Ziemba,Mike Berry,Ryan Pugh,Byron Isom,Brandon Mosley;DL:Nosa Eguae,Zach Clayton,Antoine Carter;LB:Josh Bynes;CB:Demond Washington,Neiko Thorpe;S:Zac Etheridge,Mike McNeil",
+    bama11:"QB:A.J. McCarron;WR:Marquis Maze,Darius Hanks;TE:Michael Williams;OL:Barrett Jones,Chance Warmack,William Vlachos,D.J. Fluker;DL:Josh Chapman;LB:Dont'a Hightower,C.J. Mosley,Courtney Upshaw,Nico Johnson;CB:Dre Kirkpatrick,DeQuan Menzie,Dee Milliner;S:Mark Barron,Robert Lester",
+    fsu13: "RB:Devonta Freeman,Karlos Williams;WR:Rashad Greene,Kenny Shaw;TE:Nick O'Leary;OL:Cameron Erving,Bryan Stork,Josue Matias,Bobby Hart,Tre Jackson;DL:Timmy Jernigan,Mario Edwards;LB:Telvin Smith,Christian Jones;CB:P.J. Williams,Ronald Darby;S:Lamarcus Joyner,Terrence Brooks",
+    clem16:"RB:Wayne Gallman;WR:Mike Williams/Jump Ball,Artavis Scott;TE:Jordan Leggett;OL:Mitch Hyatt,Tyrone Crowder,Jay Guillermo;DL:Christian Wilkins,Dexter Lawrence,Carlos Watkins,Clelin Ferrell;LB:Ben Boulware,Kendall Joseph;CB:Cordrea Tankersley;S:Jadar Johnson,Van Smith",
+    lsu19: "RB:Clyde Edwards-Helaire;WR:Justin Jefferson,Terrace Marshall Jr.;TE:Thaddeus Moss;OL:Saahdiq Charles,Adrian Magee,Lloyd Cushenberry,Damien Lewis,Austin Deculus;DL:Neil Farrell Jr.,Tyler Shelvin,Rashard Lawrence;LB:Patrick Queen,Jacob Phillips,Damone Clark,K'Lavon Chaisson;CB:Derek Stingley Jr.,Kristian Fulton;S:Grant Delpit,JaCoby Stevens",
+    ind25: "RB:Roman Hemby#1,Kaelon Black#8;WR:Elijah Sarratt#13,Omar Cooper#3,E.J. Williams#7;TE:Riley Nowakowski#37;OL:Carter Smith#65,Drew Evans#62,Pat Coogan#78,Bray Lynch#74,Adedamola Ajani#72;DL:Daniel Ndukwe#17,Mario Landino#97,Tyrique Tucker#95,Mikail Kamara#6;LB:Aiden Fisher#4,Rolijah Hardy#21;CB:D'Angelo Ponds#5,Jamari Sharpe#22,Devan Boykin#12;S:Louis Moore#7,Amare Ferrell#1"
+  };
+  var POOL = null, TEAMPOOL = {};
+  function buildPool() {
+    if (POOL) return POOL; POOL = {};
+    Object.keys(ROSTERS).forEach(function (tid) { TEAMPOOL[tid] = {};
+      ROSTERS[tid].split(";").forEach(function (grp) { var a = grp.split(":"), pos = a[0];
+        a[1].split(",").forEach(function (s) { var m = /^([^#\/]+)(?:#(\d+))?(?:\/(.+))?$/.exec(s.trim()); if (!m) return;
+          var p = { n: m[1].trim(), num: m[2] ? +m[2] : null, arch: m[3] || null, pos: pos, team: tid };
+          (POOL[pos] = POOL[pos] || []).push(p); (TEAMPOOL[tid][pos] = TEAMPOOL[tid][pos] || []).push(p); }); }); });
+    return POOL;
+  }
+  function teamOf(id) { for (var i = 0; i < CPU.length; i++) if (CPU[i].id === id) return CPU[i]; return null; }
+  function shortSeason(T) { return T ? T.n.replace(/^(\d{2})(\d{2}) (.*)$/, "$3 '$2") : ""; }
+  // Put a real player's name on a card (stats untouched). Same card id → same player, everywhere.
+  function realize(c, seed) {
+    if (!REAL || !c || c.lg) return c;
+    var pool = buildPool()[c.pos] || [];
+    if (!pool.length) return c;
+    var p = pool[Math.floor(rng(String(seed) + "~real")() * pool.length)], T = teamOf(p.team);
+    c.n = p.n; c.num = p.num; c.home = T ? T.n : ""; c.tm = p.team; if (p.arch && POS[c.pos].arch.indexOf(p.arch) >= 0) c.arch = p.arch;
+    if (T) c.look = { skin: c.look ? c.look.skin : 0, kit: T.kit, hair: c.look ? c.look.hair : 0 };
+    return c;
+  }
+  // Undo realize() on a stored card that remembers its made-up identity.
+  function unrealize(c) { if (!c || !c.was) return c; var w = c.was; c.n = w.n; c.num = w.num; c.home = w.home; c.arch = w.arch; c.look = w.look; delete c.tm; delete c.was; return c; }
+
+  // ── CPU opponents: classic teams (real starters' names when REAL is on) ──
   var CPU = [
     { id: "gt90",  n: "1990 Georgia Tech",  short: "GT '90",   ovr: 60, style: "option",  kit: 10, blurb: "Triple option, old-school grit" },
+    { id: "wf06",  n: "2006 Wake Forest",   short: "WF '06",   ovr: 62, style: "balanced",kit: 5,  blurb: "Smart, scrappy, ACC champs" },
+    { id: "boi06", n: "2006 Boise State",   short: "BSU '06",  ovr: 64, style: "spread",  kit: 12, blurb: "Trick plays on the blue turf" },
     { id: "byu84", n: "1984 BYU",           short: "BYU '84",  ovr: 65, style: "air",     kit: 7,  blurb: "Throw it every down" },
+    { id: "psu94", n: "1994 Penn State",    short: "PSU '94",  ovr: 67, style: "balanced",kit: 13, blurb: "An offense nobody could stop" },
     { id: "neb95", n: "1995 Nebraska",      short: "NEB '95",  ovr: 69, style: "power",   kit: 0,  blurb: "Option power and a brick-wall line" },
+    { id: "ten98", n: "1998 Tennessee",     short: "TENN '98", ovr: 71, style: "defense", kit: 14, blurb: "Big-play receivers, nasty defense" },
+    { id: "mich97",n: "1997 Michigan",      short: "MICH '97", ovr: 73, style: "defense", kit: 11, blurb: "Lockdown defense, one Heisman corner" },
     { id: "vt99",  n: "1999 Virginia Tech", short: "VT '99",   ovr: 74, style: "defense", kit: 6,  blurb: "Speed QB, swarming defense" },
+    { id: "ore14", n: "2014 Oregon",        short: "ORE '14",  ovr: 76, style: "spread",  kit: 2,  blurb: "Warp-speed spread" },
     { id: "mia01", n: "2001 Miami",         short: "MIA '01",  ovr: 78, style: "balanced",kit: 9,  blurb: "Future pros everywhere" },
+    { id: "usc04", n: "2004 USC",           short: "USC '04",  ovr: 79, style: "balanced",kit: 15, blurb: "Stars at every skill spot" },
     { id: "tex05", n: "2005 Texas",         short: "TEX '05",  ovr: 80, style: "dual",    kit: 3,  blurb: "The QB can beat you two ways" },
+    { id: "fla08", n: "2008 Florida",       short: "FLA '08",  ovr: 81, style: "dual",    kit: 16, blurb: "Jump-pass QB, track-star weapons" },
     { id: "aub10", n: "2010 Auburn",        short: "AUB '10",  ovr: 82, style: "spread",  kit: 1,  blurb: "Spread run with a bulldozer QB" },
+    { id: "bama11",n: "2011 Alabama",       short: "BAMA '11", ovr: 84, style: "power",   kit: 17, blurb: "Smash-mouth with a wall on defense" },
     { id: "fsu13", n: "2013 Florida State", short: "FSU '13",  ovr: 85, style: "balanced",kit: 6,  blurb: "Loaded on both sides" },
+    { id: "clem16",n: "2016 Clemson",       short: "CLEM '16", ovr: 87, style: "air",     kit: 18, blurb: "Title-game magic through the air" },
     { id: "lsu19", n: "2019 LSU",           short: "LSU '19",  ovr: 88, style: "air",     kit: 4,  blurb: "Unstoppable air attack" },
     { id: "ind25", n: "2025 Indiana",       short: "IND '25",  ovr: 91, style: "balanced",kit: 0,  blurb: "The final boss" }
   ];
@@ -194,6 +272,10 @@
     LEGENDS.forEach(function (L) { if (L.team !== T.id) return; var side = POS[L.pos].side === "off" ? off : def, slots = SLOTS[POS[L.pos].side];
       var j = slots.indexOf(L.pos); if (j < 0) return; var c = legendCard(L, "cpu~" + T.id + "~" + L.k), d = Math.min(97, T.ovr + 6) - c.ovr;
       c.ovr += d; for (var k in c.at) c.at[k] = Math.max(35, Math.min(99, c.at[k] + d)); side[j] = c; });
+    if (REAL) { buildPool(); var TP = TEAMPOOL[T.id] || {}, used = {};
+      [[off, SLOTS.off], [def, SLOTS.def]].forEach(function (pr) { pr[0].forEach(function (c, j) { if (!c || c.lg) return;
+        var pos = pr[1][j], alt = { CB: "S", S: "CB", DL: "LB", LB: "DL", WR: "TE", TE: "WR" }[pos], list = (TP[pos] || []).concat(alt ? TP[alt] || [] : []);
+        for (var q = 0; q < list.length; q++) { if (used[list[q].n]) continue; used[list[q].n] = 1; c.n = list[q].n; c.num = list[q].num; c.home = T.n; c.tm = T.id; if (list[q].arch && POS[pos].arch.indexOf(list[q].arch) >= 0) c.arch = list[q].arch; break; } }); }); }
     var R = teamRatings(off, def), L = STYLE_LEAN[T.style] || {};
     for (var k in L) R[k] = Math.max(30, Math.min(99, R[k] + L[k]));
     return { id: T.id, n: T.n, short: T.short, style: T.style, kit: T.kit, blurb: T.blurb, off: off, def: def, R: R };
@@ -653,7 +735,7 @@
   }
 
   // ── ladder rewards (first win over each team), and small repeat-win Scoins ──
-  function ladderReward(i) { return { pack: i >= 9 ? "elite" : i >= 3 ? "gold" : "silver", coins: 50 * (i + 1) }; }
+  function ladderReward(i) { return { pack: i >= 14 ? "elite" : i >= 5 ? "gold" : "silver", coins: 50 + 25 * i }; }
   var REPEAT_WIN = 10, REPEAT_PER_DAY = 3;
   // ── training: feed a spare player into another for +1 (max +5) ──
   var TRAIN_MAX = 5;
@@ -662,7 +744,7 @@
 
   var API = { rng: rng, SLOTS: SLOTS, POS: POS, AT: AT, RAR: RAR, PACKS: PACKS, ORDER: ORDER, makeCard: makeCard, rollPack: rollPack, sellValue: sellValue,
     teamRatings: teamRatings, CPU: CPU, cpuTeam: cpuTeam, OFF_PLAYS: OFF_PLAYS, DEF_PLAYS: DEF_PLAYS, MATCH: MATCH, newGame: newGame, runPlay: runPlay, fourth: fourth, cpu4th: cpu4th, cpuCall: cpuCall, replay: replay, fgDist: fgDist,
-    ladderReward: ladderReward, ARC: ARC, DIRS: DIRS, FW: FW, TICK: TICK, arcStart: arcStart, arcStep: arcStep, arcApply: arcApply, arcRun: arcRun, cpuDrive: cpuDrive, replayArcade: replayArcade, carrier: carrier, LEGENDS: LEGENDS, legendCard: legendCard, REPEAT_WIN: REPEAT_WIN, REPEAT_PER_DAY: REPEAT_PER_DAY, TRAIN_MAX: TRAIN_MAX, trained: trained, boosted: boosted,
+    ladderReward: ladderReward, REAL: REAL, realize: realize, unrealize: unrealize, ROSTERS: ROSTERS, ARC: ARC, DIRS: DIRS, FW: FW, TICK: TICK, arcStart: arcStart, arcStep: arcStep, arcApply: arcApply, arcRun: arcRun, cpuDrive: cpuDrive, replayArcade: replayArcade, carrier: carrier, LEGENDS: LEGENDS, legendCard: legendCard, REPEAT_WIN: REPEAT_WIN, REPEAT_PER_DAY: REPEAT_PER_DAY, TRAIN_MAX: TRAIN_MAX, trained: trained, boosted: boosted,
     krApply: krApply, PLAY_NAMES: PLAY_NAMES, pat: pat, patSetup2: patSetup2, patApply: patApply, settle: settle, fgNeed: fgNeed, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   root.BOWL8 = API;
