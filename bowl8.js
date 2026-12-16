@@ -908,7 +908,7 @@
   var TRAIN_MAX = 5;
   // Crafting: two copies of the same real player (not Legends) make one card a tier up, +10 to OVR and every rating.
   function craftKey(c) { return c && !c.lg && c.tm && c.n ? c.tm + "|" + c.n + "|" + c.pos : null; }
-  function canCraft(a, b) { var k = craftKey(a); return !!(k && b && a.id !== b.id && k === craftKey(b) && Math.max(ORDER.indexOf(a.r), ORDER.indexOf(b.r)) < ORDER.length - 1); }
+  function canCraft(a, b) { var k = craftKey(a); return !!(k && b && a.id !== b.id && k === craftKey(b) && a.r === b.r && ORDER.indexOf(a.r) < ORDER.length - 1); }   // same player, same rarity
   function craftId(a, b) { var s2 = [a.id, b.id].sort().join("+"), h = 2166136261; for (var i = 0; i < s2.length; i++) { h ^= s2.charCodeAt(i); h = Math.imul(h, 16777619); } return "cx" + (h >>> 0).toString(36); }
   function craft(a, b) { if (!canCraft(a, b)) return null;
     var base = (a.ovr > b.ovr || (a.ovr === b.ovr && a.id < b.id)) ? a : b, c = JSON.parse(JSON.stringify(base));
