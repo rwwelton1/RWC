@@ -167,9 +167,11 @@
   function legendCard(L, seed) {
     var T = CPU.filter(function (t) { return t.id === L.team; })[0] || {}, r = rng("legend~" + L.k), at = {};
     POS[L.pos].at.forEach(function (k) { at[k] = Math.max(60, Math.min(99, L.ovr + (k === L.top ? 5 : between(r, -6, 2)))); });
-    return { id: String(seed).replace(/[^a-zA-Z0-9]/g, "").slice(-14), pos: L.pos, r: "l", ovr: L.ovr, at: at, arch: L.arch,
+    var c = { id: String(seed).replace(/[^a-zA-Z0-9]/g, "").slice(-14), pos: L.pos, r: "l", ovr: L.ovr, at: at, arch: L.arch,
       n: REAL && L.name ? L.name : L.nick, num: L.num, home: T.n || "", lg: L.k, line: L.line,
       look: { skin: between(r, 0, 5), kit: T.kit || 0, hair: between(r, 0, 3) } };
+    if (REAL && L.name) c.tm = L.team;
+    return c;
   }
   // A Legend-rarity pull has a 1 in 3 chance to be one of the Legends instead of a made-up player.
   function maybeLegend(card, seed) {
@@ -283,7 +285,13 @@
   function shortSeason(T) { return T ? T.n.replace(/^(\d{2})(\d{2}) (.*)$/, "$3 '$2") : ""; }
   // Put a real player's name on a card (stats untouched). Same card id → same player, everywhere.
   function realize(c, seed) {
-    if (!REAL || !c || c.lg) return c;
+    if (!REAL || !c) return c;
+    if (c.lg) {   // Legends: real name, number and team colors
+      var L = null; for (var li = 0; li < LEGENDS.length; li++) if (LEGENDS[li].k === c.lg) L = LEGENDS[li];
+      if (!L || !L.name) return c; var LT = teamOf(L.team);
+      c.n = L.name; c.num = L.num; c.tm = L.team; if (LT) { c.home = LT.n; c.look = { skin: c.look ? c.look.skin : 0, kit: LT.kit, hair: c.look ? c.look.hair : 0 }; }
+      return c;
+    }
     var pool = buildPool()[c.pos] || [];
     if (!pool.length) return c;
     var p = pool[Math.floor(rng(String(seed) + "~real")() * pool.length)], T = teamOf(p.team);

@@ -351,7 +351,7 @@ for (const uid of b8users) {
     const stock = (await val(`bowl8/${uid}/stock`)) || {}, up = {}, L0 = await b8led(uid);
     // real names: give every owned card its real player (remembering the old made-up name), or put the old names back if REAL is off
     { const allP = (await val(`bowl8/${uid}/packs`)) || {}, ren = {};
-      const fix = (base, cards) => { for (const [cid, c] of Object.entries(cards || {})) { if (!c || c.lg) continue;
+      const fix = (base, cards) => { for (const [cid, c] of Object.entries(cards || {})) { if (!c) continue;
         if (BOWL8.REAL && !c.tm) { const was = { n: c.n, num: c.num ?? null, home: c.home ?? "", arch: c.arch, look: c.look || null }, nc = BOWL8.realize(JSON.parse(JSON.stringify(c)), cid);
           if (nc.tm) ren[`${base}/${cid}`] = Object.assign({}, nc, { was }); }
         else if (!BOWL8.REAL && c.was) ren[`${base}/${cid}`] = BOWL8.unrealize(JSON.parse(JSON.stringify(c))); } };
