@@ -44,10 +44,10 @@
 
   // ── packs: the harder the task, the better the odds ──
   var PACKS = {
-    bronze:  { n: "Bronze Pack",  cards: 3,  price: 100,  odds: { c: .80, r: .18, e: .02, l: 0 },   min: null, col: "#c47a3a" },
-    silver:  { n: "Silver Pack",  cards: 4,  price: 300,  odds: { c: .60, r: .32, e: .07, l: .01 }, min: "r",  col: "#b8c0cc" },
-    gold:    { n: "Gold Pack",    cards: 5,  price: 750,  odds: { c: .40, r: .40, e: .17, l: .03 }, min: "e",  col: "#f2c230" },
-    elite:   { n: "Elite Pack",   cards: 5,  price: 2000, odds: { c: .15, r: .45, e: .30, l: .10 }, min: "e",  col: "#a855f7" },
+    bronze:  { n: "Bronze Pack",  cards: 3,  price: 100,  odds: { c: .95, r: .045, e: .005, l: 0 }, odds2: { c: .90, r: .09, e: .01, l: 0 },    odds1: { c: .80, r: .18, e: .02, l: 0 },   min: null, min2: null, min1: null, col: "#c47a3a" },
+    silver:  { n: "Silver Pack",  cards: 4,  price: 300,  odds: { c: .82, r: .16, e: .017, l: .003 }, odds2: { c: .78, r: .19, e: .025, l: .005 }, odds1: { c: .60, r: .32, e: .07, l: .01 }, min: null, min2: "r", min1: "r",  col: "#b8c0cc" },
+    gold:    { n: "Gold Pack",    cards: 5,  price: 750,  odds: { c: .70, r: .24, e: .05, l: .01 }, odds2: { c: .58, r: .32, e: .08, l: .02 },  odds1: { c: .40, r: .40, e: .17, l: .03 }, min: "r", min2: "r", min1: "e",  col: "#f2c230" },
+    elite:   { n: "Elite Pack",   cards: 5,  price: 2000, odds: { c: .45, r: .42, e: .11, l: .02 }, odds2: { c: .35, r: .45, e: .16, l: .04 },  odds1: { c: .15, r: .45, e: .30, l: .10 }, min: "e", min2: "e", min1: "e",  col: "#a855f7" },
     starter: { n: "Starter Squad", cards: 14, price: 0,   odds: null, min: null, col: "#5dba4a" }
   };
   var ORDER = ["c", "r", "e", "l"];
@@ -85,8 +85,9 @@
       look: { skin: between(r, 0, 5), kit: between(r, 0, 11), hair: between(r, 0, 3) } };
   }
   // Roll a whole pack. Returns an array of cards.
-  function rollPack(tier, seed, prefer) {
-    var T = PACKS[tier], r = rng(seed + "~pack"), out = [];
+  // old: roll with earlier odds (true = before crafting, 2 = the first cut), only to recognise packs rolled back then
+  function rollPack(tier, seed, prefer, old) {
+    var T0 = PACKS[tier], T = old === 2 && T0.odds2 ? { cards: T0.cards, odds: T0.odds2, min: T0.min2 } : old && T0.odds1 ? { cards: T0.cards, odds: T0.odds1, min: T0.min1 } : T0, r = rng(seed + "~pack"), out = [];
     if (tier === "starter") {
       var all = SLOTS.off.concat(SLOTS.def), star = between(r, 0, all.length - 1);
       all.forEach(function (pos, i) { var sc = makeCard(seed + "s" + i, pos, i === star ? "r" : "c"); out.push(realize(sc, sc.id)); });
@@ -396,6 +397,7 @@
         var side = pr[1] === SLOTS.off ? ["QB", "RB", "WR", "TE", "OL"] : ["DL", "LB", "CB", "S"];
         list = list.concat.apply(list, side.map(function (sp) { return TP[sp] || []; }));
         for (var q = 0; q < list.length; q++) { if (used[list[q].n]) continue; used[list[q].n] = 1; c.n = list[q].n; c.num = list[q].num; c.home = T.n; c.tm = T.id; if (list[q].arch && POS[pos].arch.indexOf(list[q].arch) >= 0) c.arch = list[q].arch; break; } }); }); }
+    off.concat(def).forEach(function (c) { if (c) c.look = { skin: c.look ? c.look.skin : 0, kit: T.kit, hair: c.look ? c.look.hair : 0 }; });   // everyone wears the team's uniform
     var R = teamRatings(off, def), L = STYLE_LEAN[T.style] || {};
     for (var k in L) R[k] = Math.max(30, Math.min(99, R[k] + L[k]));
     return { id: T.id, n: T.n, short: T.short, style: T.style, kit: T.kit, blurb: T.blurb, off: off, def: def, R: R };

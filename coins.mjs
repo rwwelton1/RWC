@@ -381,8 +381,9 @@ for (const uid of b8users) {
     // packs bought straight from the page when the shelf was empty: make sure each is the real numbered roll
     for (const tier of Object.keys(stock)) for (const [pid, p] of Object.entries(stock[tier] || {})) {
       const m = /^buy(\d+)$/.exec(pid); if (!m || !p) continue; const lk = safe(`stock~${tier}~${pid}`); if (L0[lk]) continue;
-      const want = {}; BOWL8.rollPack(tier, `${uid}~buy~${tier}~${m[1]}`).forEach((x) => { want[x.id] = x; });
-      const ck = checkRolled(p.cards, want, ownKeys);
+      let want = {}; BOWL8.rollPack(tier, `${uid}~buy~${tier}~${m[1]}`).forEach((x) => { want[x.id] = x; });
+      let ck = checkRolled(p.cards, want, ownKeys);
+      for (const ov of [2, true]) { if (!ck || !ck.cards) break; const w1 = {}; BOWL8.rollPack(tier, `${uid}~buy~${tier}~${m[1]}`, null, ov).forEach((x) => { w1[x.id] = x; }); const c1 = checkRolled(p.cards, w1, ownKeys); if (!c1 || !c1.cards) { want = w1; ck = c1; } }   // rolled before the new odds
       if (p.tier !== tier || (ck && ck.cards)) { up[`stock/${tier}/${pid}/cards`] = want; up[`stock/${tier}/${pid}/tier`] = tier; }
       else if (ck && ck.fix) for (const [id, w] of Object.entries(ck.fix)) up[`stock/${tier}/${pid}/cards/${id}`] = w;
       up[`led/${lk}`] = NOW; L0[lk] = NOW;
@@ -433,8 +434,9 @@ async function ladder(uid, stock) {
     const T = BOWL8.CPU[idx], bk = safe(`beat~${T.id}`);
     if (!L[bk]) { L[bk] = NOW; const rw = BOWL8.ladderReward(idx), ek = `ladder~${T.id}`;
       if (packs[ek]) {   // the page already handed this pack out: keep it, but make sure it is the real roll
-        const want = {}; BOWL8.rollPack(rw.pack, `${uid}~${ek}`).forEach((x) => { want[x.id] = x; });
-        const ck = checkRolled(packs[ek].cards, want, OWNK[uid] || []);
+        let want = {}; BOWL8.rollPack(rw.pack, `${uid}~${ek}`).forEach((x) => { want[x.id] = x; });
+        let ck = checkRolled(packs[ek].cards, want, OWNK[uid] || []);
+        for (const ov of [2, true]) { if (!ck || !ck.cards) break; const w1 = {}; BOWL8.rollPack(rw.pack, `${uid}~${ek}`, null, ov).forEach((x) => { w1[x.id] = x; }); const c1 = checkRolled(packs[ek].cards, w1, OWNK[uid] || []); if (!c1 || !c1.cards) { want = w1; ck = c1; } }
         if (!DRY && (packs[ek].tier !== rw.pack || (ck && ck.cards))) await db.ref(`bowl8/${uid}/packs/${ek}`).update({ tier: rw.pack, cards: want });
         else if (!DRY && ck && ck.fix) { const u2 = {}; for (const [id, w] of Object.entries(ck.fix)) u2[`cards/${id}`] = w; await db.ref(`bowl8/${uid}/packs/${ek}`).update(u2); }
         L[safe(ek)] = NOW;
