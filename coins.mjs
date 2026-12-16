@@ -395,7 +395,7 @@ async function ladder(uid, stock) {
   for (const [gid, gm] of Object.entries(games).sort((a, b) => (a[1].t || 0) - (b[1].t || 0))) {
     const k = safe(`g~${gid}`); if (L[k]) continue; L[k] = NOW; (B8ADD[uid] ||= []);   // mark processed
     const idx = BOWL8.CPU.findIndex((t) => t.id === gm.cpu); if (idx < 0 || !gm.seed || !(gm.calls || gm.log)) continue;
-    if (idx > 0 && !L[safe(`beat~${BOWL8.CPU[idx - 1].id}`)]) continue;               // must unlock in order
+    if (idx > 0 && !L[safe(`beat~${BOWL8.CPU[idx - 1].id}`)] && !L[safe(`beat~${gm.cpu}`)]) continue;   // in order (a team already beaten stays open)
     const me = { n: "me", kit: gm.kit || 0, off: pick(gm.off, "off"), def: pick(gm.def, "def") };
     const g = gm.v >= 2 ? BOWL8.replayArcade(gm.seed, me, BOWL8.cpuTeam(idx), gm.log || "", gm.v)
                          : BOWL8.replay(gm.seed, me, BOWL8.cpuTeam(idx), String(gm.calls).split(","));
