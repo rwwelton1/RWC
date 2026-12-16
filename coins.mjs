@@ -347,10 +347,17 @@ for (const uid of b8users) {
       if (!sp && !L.starter) up["packs/starter"] = { tier: "starter", why: "Your starter squad", t: NOW, cards: want };
       if (!L.starter) { up["led/starter"] = NOW; L.starter = NOW; }
       if (Object.keys(up).length) { if (!sp) packsOut0++; if (!DRY) await db.ref(`bowl8/${uid}`).update(up); else console.log("[dry] starter", uid, Object.keys(up)); } }
-    const stock = (await val(`bowl8/${uid}/stock`)) || {}, up = {};
+    const stock = (await val(`bowl8/${uid}/stock`)) || {}, up = {}, L0 = await b8led(uid);
     for (const tier of Object.keys(packPrices)) {
       const shelf = Object.values(stock[tier] || {}).filter((p) => p && !p.own);
       for (let i = shelf.length; i < 3; i++) { const pid = `${tier}${NOW.toString(36)}${Math.random().toString(36).slice(2, 7)}`; const cards = {}; BOWL8.rollPack(tier, `${uid}~${pid}~${i}`).forEach((c) => { cards[c.id] = c; }); up[`stock/${tier}/${pid}${i}`] = { tier, t: NOW, cards }; }
+    }
+    // packs bought straight from the page when the shelf was empty: make sure each is the real numbered roll
+    for (const tier of Object.keys(stock)) for (const [pid, p] of Object.entries(stock[tier] || {})) {
+      const m = /^buy(\d+)$/.exec(pid); if (!m || !p) continue; const lk = safe(`stock~${tier}~${pid}`); if (L0[lk]) continue;
+      const want = {}; BOWL8.rollPack(tier, `${uid}~buy~${tier}~${m[1]}`).forEach((x) => { want[x.id] = x; });
+      if (JSON.stringify(Object.keys(p.cards || {}).sort()) !== JSON.stringify(Object.keys(want).sort()) || p.tier !== tier) { up[`stock/${tier}/${pid}/cards`] = want; up[`stock/${tier}/${pid}/tier`] = tier; }
+      up[`led/${lk}`] = NOW; L0[lk] = NOW;
     }
     if (!DRY && Object.keys(up).length) await db.ref(`bowl8/${uid}`).update(up);
     // sold players pay out once (only cards the player really owns)
