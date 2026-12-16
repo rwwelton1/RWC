@@ -228,7 +228,7 @@
     var g = { seed: String(seed), plays: 0, log: [], calls: [], score: { me: 0, cpu: 0 }, drive: 0, drives: 8, ot: 0,
       teams: { me: me, cpu: cpu }, R: { me: me.R || teamRatings(me.off, me.def), cpu: cpu.R || teamRatings(cpu.off, cpu.def) },
       pos: "me", yd: 25, down: 1, togo: 10, over: false, need4th: false, st: {} };
-    if (v >= 3) { g.v = v >= 7 ? 7 : v >= 6 ? 6 : v >= 5 ? 5 : v >= 4 ? 4 : 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
+    if (v >= 3) { g.v = v >= 8 ? 8 : v >= 7 ? 7 : v >= 6 ? 6 : v >= 5 ? 5 : v >= 4 ? 4 : 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
     return g;
   }
   function other(s) { return s === "me" ? "cpu" : "me"; }
@@ -241,7 +241,7 @@
   function spend(g, s) { if (!(g.v >= 3) || g.ot || g.over) return; g.clk -= s; if (g.clk <= 0) { g.clk = 0; g.qEnd = true; } }
   // end of a quarter / half / game, once the play that ran the clock out is over
   function periodCheck(g) {
-    if (!(g.v >= 3) || g.ot || g.over || !g.qEnd) return null;
+    if (!(g.v >= 3) || g.ot || g.over || !g.qEnd || g.needPAT) return null;   // a try after a touchdown is played even with no time left
     g.qEnd = false; g.runoff = 0;
     if (g.q === 1 || g.q === 3) { g.q++; g.clk = QLEN; return "q"; }
     if (g.q === 2) { g.q = 3; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drive++; g.pos = "cpu"; g.down = 1; g.need4th = false; kickoff(g); g.togo = Math.min(10, 100 - g.yd); return "half"; }
@@ -256,6 +256,27 @@
   }
   function fin(g, play) { var pc = periodCheck(g); if (pc) { play.period = pc; if (pc !== "q") delete play.cpu4th; } return play; }
   function stat(g, c, k, n) { if (!g.st || !c || !c.id) return; var s = g.st[c.id] = g.st[c.id] || {}; s[k] = (s[k] || 0) + n; }
+  // Touchdowns. v8: 6 points, then a try — you choose: kick the extra point (kick meter) or go for 2 (a live play from the 3).
+  // The CPU kicks its own (makes about 94%). Older games: 7 points flat.
+  function touchdown(g, side, play) {
+    if (!(g.v >= 8)) { g.score[side] += 7; endDrive(g, "ko"); return fin(g, play); }
+    g.score[side] += 6;
+    if (side === "me") { g.needPAT = true; g.runoff = 0; return play; }
+    var r = rng(g.seed + "~cpat" + g.plays + "~" + g.drive), ok = r() < .94; if (ok) g.score.cpu += 1; play.pat = ok ? "good" : "miss";
+    endDrive(g, "ko"); return fin(g, play);
+  }
+  function pat(g, choice) {   // "1<acc>" = extra point kick
+    if (!g.needPAT) return null; var acc = +String(choice).slice(1) || 50, ok = acc >= fgNeed(20);
+    g.needPAT = false; g.pat2 = false; g.plays++; g.calls.push("x1"); if (ok) g.score.me += 1;
+    var out = { res: ok ? "xp" : "xpmiss", side: "me", acc: acc, text: ok ? "Extra point is GOOD" : "Extra point is NO GOOD" };
+    g.log.push(out); endDrive(g, "ko"); return fin(g, out);
+  }
+  function patSetup2(g) { if (!g.needPAT) return; g.pat2 = true; g.yd = 97; g.down = 1; g.togo = 3; }
+  function patApply(g, st) {   // the 2-point play: good only if it reaches the end zone
+    var ok = st.res === "td"; g.needPAT = false; g.pat2 = false; g.plays++; g.calls.push("x2"); if (ok) g.score.me += 2;
+    var out = { res: ok ? "2pt" : "2ptmiss", side: "me", text: ok ? "Two-point try is GOOD" : "Two-point try FAILS" };
+    g.log.push(out); endDrive(g, "ko"); return fin(g, out);
+  }
   function endDrive(g, next) {
     g.drive++; g.pos = other(g.pos); g.down = 1; g.togo = 10; g.need4th = false; g.runoff = 0;
     if (g.v >= 3 && !g.ot) {
@@ -317,7 +338,7 @@
     spend(g, play.secs || 5);
     if (play.res === "fum" || play.res === "int") { play.text = (play.res === "int" ? "INTERCEPTED!" : "FUMBLE!"); g.log.push(play); endDrive(g, 100 - g.yd); return fin(g, play); }
     g.yd += play.yards;
-    if (g.yd >= 100) { play.res = "td"; play.yards = 100 - play.from; g.score[offSide] += 7; play.text = "TOUCHDOWN!"; g.log.push(play); endDrive(g, "ko"); return fin(g, play); }
+    if (g.yd >= 100) { play.res = "td"; play.yards = 100 - play.from; play.text = "TOUCHDOWN!"; g.log.push(play); return touchdown(g, offSide, play); }
     if (g.yd <= 0) { play.res = "safety"; g.score[defSide] += 2; play.text = "SAFETY!"; g.log.push(play); endDrive(g, "ko"); return fin(g, play); }
     if (play.res === "inc") play.text = "Incomplete";
     else if (play.res === "sack") play.text = "SACKED for " + (-play.yards);
@@ -550,7 +571,7 @@
     var car = carrier(st), y = car ? car.y : st.y0;
     g.calls.push("kr"); g.plays++; g.needKR = false; spend(g, Math.max(3, Math.ceil(st.t / TICK)));
     var play = { side: "me", kind: "kr", res: "kr", from: 0, yards: 0, live: true };
-    if (st.res === "td") { g.score.me += 7; play.res = "td"; play.yards = 100; play.text = "KICK RETURN TOUCHDOWN!"; g.log.push(play); if (car) { stat(g, car.c, "kr", 1); stat(g, car.c, "kry", 100); } endDrive(g, "ko"); return fin(g, play); }
+    if (st.res === "td") { play.res = "td"; play.yards = 100; play.text = "KICK RETURN TOUCHDOWN!"; g.log.push(play); if (car) { stat(g, car.c, "kr", 1); stat(g, car.c, "kry", 100); } return touchdown(g, "me", play); }
     g.yd = clamp(Math.round(y), 1, 99); g.down = 1; g.togo = Math.min(10, 100 - g.yd); play.yards = g.yd;
     if (car) { stat(g, car.c, "kr", 1); stat(g, car.c, "kry", g.yd); }
     play.text = "Return to the " + yl(g.yd); g.log.push(play); return fin(g, play);
@@ -573,6 +594,11 @@
     var g = newGame(seed, me, cpu, v), L = String(log || "").split(";").filter(Boolean), i = 0, guard = 0;
     while (!g.over && guard++ < 800) {
       if (g.pos === "cpu") { cpuDrive(g); continue; }
+      if (g.needPAT) { var pe = L[i++]; if (pe == null) break;
+        if (pe.slice(0, 2) === "x1") pat(g, pe.slice(1));
+        else if (pe.slice(0, 3) === "x2:") { var rest = pe.slice(3), k2 = rest.indexOf(":"), c2 = k2 < 0 ? rest : rest.slice(0, k2); if (!ARC[c2]) break; patSetup2(g); patApply(g, arcRun(g, c2, k2 < 0 ? "" : rest.slice(k2 + 1))); }
+        else break;
+        continue; }
       if (g.runoff) { if (L[i] === "t") { i++; settle(g, true); } else settle(g, false); continue; }
       var e = L[i++]; if (e == null) break;
       if (e === "t") continue;
@@ -636,7 +662,7 @@
   var API = { rng: rng, SLOTS: SLOTS, POS: POS, AT: AT, RAR: RAR, PACKS: PACKS, ORDER: ORDER, makeCard: makeCard, rollPack: rollPack, sellValue: sellValue,
     teamRatings: teamRatings, CPU: CPU, cpuTeam: cpuTeam, OFF_PLAYS: OFF_PLAYS, DEF_PLAYS: DEF_PLAYS, MATCH: MATCH, newGame: newGame, runPlay: runPlay, fourth: fourth, cpu4th: cpu4th, cpuCall: cpuCall, replay: replay, fgDist: fgDist,
     ladderReward: ladderReward, ARC: ARC, DIRS: DIRS, FW: FW, TICK: TICK, arcStart: arcStart, arcStep: arcStep, arcApply: arcApply, arcRun: arcRun, cpuDrive: cpuDrive, replayArcade: replayArcade, carrier: carrier, LEGENDS: LEGENDS, legendCard: legendCard, REPEAT_WIN: REPEAT_WIN, REPEAT_PER_DAY: REPEAT_PER_DAY, TRAIN_MAX: TRAIN_MAX, trained: trained, boosted: boosted,
-    krApply: krApply, PLAY_NAMES: PLAY_NAMES, settle: settle, fgNeed: fgNeed, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl };
+    krApply: krApply, PLAY_NAMES: PLAY_NAMES, pat: pat, patSetup2: patSetup2, patApply: patApply, settle: settle, fgNeed: fgNeed, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   root.BOWL8 = API;
 })(typeof window !== "undefined" ? window : globalThis);
