@@ -228,7 +228,7 @@
     var g = { seed: String(seed), plays: 0, log: [], calls: [], score: { me: 0, cpu: 0 }, drive: 0, drives: 8, ot: 0,
       teams: { me: me, cpu: cpu }, R: { me: me.R || teamRatings(me.off, me.def), cpu: cpu.R || teamRatings(cpu.off, cpu.def) },
       pos: "me", yd: 25, down: 1, togo: 10, over: false, need4th: false, st: {} };
-    if (v >= 3) { g.v = v >= 8 ? 8 : v >= 7 ? 7 : v >= 6 ? 6 : v >= 5 ? 5 : v >= 4 ? 4 : 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
+    if (v >= 3) { g.v = v >= 9 ? 9 : v >= 8 ? 8 : v >= 7 ? 7 : v >= 6 ? 6 : v >= 5 ? 5 : v >= 4 ? 4 : 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
     return g;
   }
   function other(s) { return s === "me" ? "cpu" : "me"; }
@@ -389,6 +389,7 @@
   var PLAY_NAMES = { inside: "HB Dive", outside: "Sweep Right", sweepL: "Sweep Left", counter: "Counter", power: "Power", slant: "Slants", screen: "RB Screen",
     pa: "Play Action", deep: "Go Routes", curls: "Curls", outs: "Quick Outs", mesh: "Mesh", post: "Double Post", wheel: "Wheel" };
   var ZONES = [null, null, [8, 11], [45, 11], [19, 6], [34, 6], [26.5, 19]];   // by defender index (0,1 = DL)
+  var V9_PURSUIT = 5.9, V9_REACH = 1.0;   // v9: defenders close faster once the ball is caught or handed off
   var KR_GAP = 32, KR_PAIRS = [[4, 0], [6, 3], [2, 4], [5, 6]];
   function krStart(g) {   // live kickoff return: your returner (RB slot) catches at your 4, coverage team comes down
     var me = g.teams.me, cp = g.teams.cpu, y0 = 4, off = me.off.slice();
@@ -424,7 +425,7 @@
     // man-coverage assignments and how far behind each defender reacts (route running vs coverage)
     st.man = { 4: 2, 5: 3, 2: 4, 3: 1, 6: -1 };
     st.lag = {}; [2, 3, 4, 5, 6].forEach(function (di) { var oi = st.man[di]; st.lag[di] = oi >= 0 ? clamp(Math.round(4 + (A(o[oi].c, "route") - A(d[di].c, "cov")) / 8), 1, 10) : 4; });
-    st.v4 = g.v >= 4; st.v5 = g.v >= 5; st.v6 = g.v >= 6; st.rush = { 0: 1, 1: 1 }; if (defCall === "blitz") { st.rush[2] = 1; st.rush[3] = 1; if (!run && call !== "screen" && call !== "slant") pair(1, 2); }
+    st.v4 = g.v >= 4; st.v5 = g.v >= 5; st.v6 = g.v >= 6; st.v9 = g.v >= 9; st.rush = { 0: 1, 1: 1 }; if (defCall === "blitz") { st.rush[2] = 1; st.rush[3] = 1; if (!run && call !== "screen" && call !== "slant") pair(1, 2); }
     return st;
   }
   function carrier(st) { return st.car < 0 ? null : (st.side === "o" ? st.o : st.d)[st.car]; }
@@ -504,7 +505,7 @@
     d.forEach(function (p, i) {
       if (p.stun > 0) { p.stun--; p.vx = 0; p.vy = 0; return; }
       if (p.tcd > 0) p.tcd--;
-      var sp = spd(p.c, 4.6) * p.slow * (st.kr ? 1.1 : 1), tx = p.x, ty = p.y;
+      var sp = spd(p.c, st.v9 && live && !st.kr ? V9_PURSUIT : 4.6) * p.slow * (st.kr ? 1.1 : 1), tx = p.x, ty = p.y;
       if (inAir && st.ball.t >= (st.v6 ? 7 : st.v5 ? 9 : 5) && dst(p, st.ball) < (st.v6 ? 13 : st.v5 ? 11 : 14)) { tx = st.ball.x; ty = st.ball.y; sp *= 1.05; }
       else if (live) { var dd = dst(p, car), k = Math.min(dd / (sp * 2.2 || 1), 14); tx = car.x + car.vx * k; ty = car.y + car.vy * k; }
       else if (st.rush[i]) { tx = qb.x; ty = qb.y; if (st.fake && t < 12 && i >= 2) { tx = p.x; ty = y0 + 1; } }
@@ -528,7 +529,7 @@
         if (dr > (st.v5 ? 2.6 : st.v4 ? 2.1 : 1.6)) { if (pick6()) return endPlay(st, "int", "INTERCEPTED!"); return endPlay(st, "inc", "Incomplete"); }
         var pc = clamp((st.v6 ? .88 : .86) + (A(rc2.c, "hands") - 70) / 250 + (A(qb.c, "acc") - 70) / 300 - Math.max(0, (st.v6 ? 1.8 : st.v5 ? 1.8 : 2.2) - nd) * (st.v6 ? .26 : st.v5 ? .22 : .3) - B2.len / (st.v6 ? 220 : st.v5 ? 220 : 150), .05, .97);
         if (r() < pc) { st.ball = null; st.car = B2.to; st.caught = B2.to; rc2.x = B2.x; rc2.y = B2.y; if (st.v4) rc2.route = null;
-          o.forEach(function (p, j) { if (j === B2.to || j === 0 || blk[j]) return; var bq = -1, bdd = 10; d.forEach(function (q, k) { var z = dst(p, q); if (z < bdd && !st.pairs.some(function (pr) { return pr.on && pr.d === k; })) { bdd = z; bq = k; } }); if (bq >= 0) st.pairs.push({ b: j, d: bq, on: true }); });
+          if (!st.v9) o.forEach(function (p, j) { if (j === B2.to || j === 0 || blk[j]) return; var bq = -1, bdd = 10; d.forEach(function (q, k) { var z = dst(p, q); if (z < bdd && !st.pairs.some(function (pr) { return pr.on && pr.d === k; })) { bdd = z; bq = k; } }); if (bq >= 0) st.pairs.push({ b: j, d: bq, on: true }); });
           if (rc2.y >= 100) return endPlay(st, "td", "TOUCHDOWN!"); }
         else if (pick6()) return endPlay(st, "int", "INTERCEPTED!");
         else return endPlay(st, "inc", "Incomplete");
@@ -539,7 +540,7 @@
     if (car.x < 0.3 || car.x > FW - .3) return endPlay(st, car.y >= 100 ? "td" : car.y <= 0 ? "safety" : "oob", car.y >= 100 ? "TOUCHDOWN!" : "Out of bounds");
     if (car.y >= 100) return endPlay(st, "td", "TOUCHDOWN!");
     // tackles
-    for (var i3 = 0; i3 < d.length; i3++) { var p3 = d[i3]; if (p3.stun > 0 || p3.tcd > 0 || dst(p3, car) > .85) continue;
+    for (var i3 = 0; i3 < d.length; i3++) { var p3 = d[i3]; if (p3.stun > 0 || p3.tcd > 0 || dst(p3, car) > (st.v9 ? V9_REACH : .85)) continue;
       var pocket = st.car === 0 && car.y <= y0, pt;
       if (pocket) pt = clamp(.8 + (A(p3.c, "rush") - A(car.c, "spd")) / 150, .4, .97);
       else pt = clamp(.6 + (A(p3.c, "tackle") - (A(car.c, "pow") + A(car.c, "elu")) / 2) / 110 - (car.juke > 0 ? .18 : 0), .2, .93);

@@ -365,8 +365,10 @@ for (const uid of b8users) {
 }
 // ── 8-Bit Bowl ladder: replay each submitted game; real wins pay out ──
 async function ladder(uid, stock) {
-  const games = (await val(`bowl8/${uid}/games`)) || {}; if (!Object.keys(games).length) return;
-  const L = await b8led(uid), packs = (await val(`bowl8/${uid}/packs`)) || {}, feed = (await val(`bowl8/${uid}/feed`)) || {}, own = {};
+  const games = (await val(`bowl8/${uid}/games`)) || {}, packs = (await val(`bowl8/${uid}/packs`)) || {};
+  const early = Object.keys(packs).filter((k) => k.startsWith("ladder~"));   // reward packs the page handed out right after a win
+  if (!Object.keys(games).length && !early.length) return;
+  const L = await b8led(uid), feed = (await val(`bowl8/${uid}/feed`)) || {}, own = {};
   Object.values(packs).forEach((p) => Object.values((p && p.cards) || {}).forEach((x) => { own[x.id] = x; }));
   Object.values(stock || {}).forEach((sh) => Object.values(sh || {}).forEach((p) => { if (p && p.own) Object.values(p.cards || {}).forEach((x) => { own[x.id] = x; }); }));
   const plus = BOWL8.trained(feed), ver = {}, day = new Date(NOW).toISOString().slice(0, 10);
@@ -380,13 +382,21 @@ async function ladder(uid, stock) {
                          : BOWL8.replay(gm.seed, me, BOWL8.cpuTeam(idx), String(gm.calls).split(","));
     if (!g.over || g.score.me !== gm.me || g.score.cpu !== gm.them || g.score.me <= g.score.cpu) continue;   // not a real, finished win
     const T = BOWL8.CPU[idx], bk = safe(`beat~${T.id}`);
-    if (!L[bk]) { L[bk] = NOW; const rw = BOWL8.ladderReward(idx);
-      await grantPack(uid, `ladder~${T.id}`, rw.pack, `Beat ${T.n}`); await pay(uid, `ladder~${T.id}`, rw.coins, `8-Bit Bowl: beat ${T.n}`); }
+    if (!L[bk]) { L[bk] = NOW; const rw = BOWL8.ladderReward(idx), ek = `ladder~${T.id}`;
+      if (packs[ek]) {   // the page already handed this pack out: keep it, but make sure it is the real roll
+        const want = {}; BOWL8.rollPack(rw.pack, `${uid}~${ek}`).forEach((x) => { want[x.id] = x; });
+        const same = packs[ek].tier === rw.pack && JSON.stringify(Object.keys(packs[ek].cards || {}).sort()) === JSON.stringify(Object.keys(want).sort());
+        if (!same && !DRY) await db.ref(`bowl8/${uid}/packs/${ek}`).update({ tier: rw.pack, cards: want });
+        L[safe(ek)] = NOW;
+      } else await grantPack(uid, ek, rw.pack, `Beat ${T.n}`);
+      await pay(uid, ek, rw.coins, `8-Bit Bowl: beat ${T.n}`); }
     else { const dk = safe(`rep~${day}`), n = Number(L[dk + "_n"]) || 0;
       if (n < BOWL8.REPEAT_PER_DAY) { L[dk + "_n"] = n + 1; await pay(uid, `rep~${gid}`, BOWL8.REPEAT_WIN, `8-Bit Bowl: beat ${T.n} again`); } }
     ver[T.id] = true;
   }
-  if (!DRY) { const up = {}; for (const kk of Object.keys(L)) if (/^(g~|beat~|rep~)/.test(kk)) up[`led/${kk}`] = L[kk]; Object.keys(ver).forEach((t) => { up[`ver/${t}`] = true; }); if (Object.keys(up).length) await db.ref(`bowl8/${uid}`).update(up); }
+  // an early reward pack with no checked win behind it is taken back
+  for (const ek of early) { const tid = ek.slice(7); if (!L[safe(`beat~${tid}`)]) { if (DRY) console.log(`[dry] ${uid} remove unearned ${ek}`); else await db.ref(`bowl8/${uid}/packs/${ek}`).set(null); } }
+  if (!DRY) { const up = {}; for (const kk of Object.keys(L)) if (/^(g~|beat~|rep~|ladder~)/.test(kk)) up[`led/${kk}`] = L[kk]; Object.keys(ver).forEach((t) => { up[`ver/${t}`] = true; }); if (Object.keys(up).length) await db.ref(`bowl8/${uid}`).update(up); }
 }
 
 let packsOut = packsOut0;
