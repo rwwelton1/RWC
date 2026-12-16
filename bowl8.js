@@ -221,15 +221,48 @@
   function gauss(r) { return (r() + r() + r() + r() - 2) * 1.7320508; }   // ~normal, plain arithmetic only
 
   // A new game. me / cpu: { n, kit, off:[7], def:[7] } (R is worked out here)
-  function newGame(seed, me, cpu) {
+  // v 3 = timed game: four 2-minute quarters, a running clock, timeouts, kickoff returns, kick meter.
+  // Older saved games (v 2 and before) replay with the old 4-drives-each rules.
+  var QLEN = 150, RUNOFF = 6;
+  function newGame(seed, me, cpu, v) {
     var g = { seed: String(seed), plays: 0, log: [], calls: [], score: { me: 0, cpu: 0 }, drive: 0, drives: 8, ot: 0,
       teams: { me: me, cpu: cpu }, R: { me: me.R || teamRatings(me.off, me.def), cpu: cpu.R || teamRatings(cpu.off, cpu.def) },
-      pos: "me", yd: 25, down: 1, togo: 10, over: false, need4th: false };
+      pos: "me", yd: 25, down: 1, togo: 10, over: false, need4th: false, st: {} };
+    if (v >= 3) { g.v = 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
     return g;
   }
   function other(s) { return s === "me" ? "cpu" : "me"; }
-  function endDrive(g, kickoff) {
-    g.drive++; g.pos = other(g.pos); g.yd = 25; g.down = 1; g.togo = 10; g.need4th = false;
+  function yl(y) { return y < 50 ? "own " + y : y === 50 ? "50" : "opp " + (100 - y); }
+  function kickoff(g) {   // the team now on offense receives a kickoff
+    g.needKR = false;
+    if (g.pos === "me") { g.needKR = true; g.yd = 0; }
+    else { var r = rng(g.seed + "~ko" + g.plays + "~" + g.drive); g.yd = 18 + Math.floor(r() * 15); }
+  }
+  function spend(g, s) { if (g.v !== 3 || g.ot || g.over) return; g.clk -= s; if (g.clk <= 0) { g.clk = 0; g.qEnd = true; } }
+  // end of a quarter / half / game, once the play that ran the clock out is over
+  function periodCheck(g) {
+    if (g.v !== 3 || g.ot || g.over || !g.qEnd) return null;
+    g.qEnd = false; g.runoff = 0;
+    if (g.q === 1 || g.q === 3) { g.q++; g.clk = QLEN; return "q"; }
+    if (g.q === 2) { g.q = 3; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drive++; g.pos = "cpu"; g.down = 1; g.need4th = false; kickoff(g); g.togo = Math.min(10, 100 - g.yd); return "half"; }
+    if (g.score.me !== g.score.cpu) { g.over = true; return "end"; }
+    g.ot = 1; g.drive++; g.drives = g.drive + 2; g.pos = "me"; g.yd = 25; g.down = 1; g.togo = 10; g.need4th = false; g.needKR = false; return "ot";
+  }
+  // a pending run-off after your play: let it run, or burn a timeout ("Stop Clock")
+  function settle(g, useTO) {
+    if (!g.runoff) return null;
+    if (useTO && g.to && g.to.me > 0) { g.to.me--; g.runoff = 0; return "to"; }
+    var s = g.runoff; g.runoff = 0; spend(g, s); return periodCheck(g);
+  }
+  function fin(g, play) { var pc = periodCheck(g); if (pc) { play.period = pc; if (pc !== "q") delete play.cpu4th; } return play; }
+  function stat(g, c, k, n) { if (!g.st || !c || !c.id) return; var s = g.st[c.id] = g.st[c.id] || {}; s[k] = (s[k] || 0) + n; }
+  function endDrive(g, next) {
+    g.drive++; g.pos = other(g.pos); g.down = 1; g.togo = 10; g.need4th = false; g.runoff = 0;
+    if (g.v === 3 && !g.ot) {
+      if (next === "ko") kickoff(g); else { g.needKR = false; g.yd = clamp(Math.round(next == null ? 25 : next), 1, 99); }
+      g.togo = Math.min(10, 100 - g.yd); return;
+    }
+    g.yd = 25;
     if (g.drive >= g.drives) {
       if (g.score.me !== g.score.cpu || g.ot >= 3) g.over = true;
       else { g.ot++; g.drives += 2; }     // overtime: one more drive each
@@ -276,22 +309,26 @@
       else if (r() < Math.max(.15, Math.min(.95, P.comp + dp * .05))) play.yards = Math.max(1, Math.round(P.mean + dp * 2 + gauss(r) * P.sd * .7 + (r() < .05 ? 20 + r() * 40 : 0)));
       else play.res = "inc";
     }
+    play.secs = play.res === "inc" ? 4 : P.kind === "run" ? 5 : 6;
     return applyPlay(g, play);
   }
   function applyPlay(g, play) {
     var offSide = play.side, defSide = other(offSide), P = OFF_PLAYS[play.off];
-    if (play.res === "fum" || play.res === "int") { play.text = (play.res === "int" ? "INTERCEPTED!" : "FUMBLE!"); g.log.push(play); endDrive(g); return play; }
+    spend(g, play.secs || 5);
+    if (play.res === "fum" || play.res === "int") { play.text = (play.res === "int" ? "INTERCEPTED!" : "FUMBLE!"); g.log.push(play); endDrive(g, 100 - g.yd); return fin(g, play); }
     g.yd += play.yards;
-    if (g.yd >= 100) { play.res = "td"; play.yards = 100 - play.from; g.score[offSide] += 7; play.text = "TOUCHDOWN!"; g.log.push(play); endDrive(g); return play; }
-    if (g.yd <= 0) { play.res = "safety"; g.score[defSide] += 2; play.text = "SAFETY!"; g.log.push(play); endDrive(g); return play; }
+    if (g.yd >= 100) { play.res = "td"; play.yards = 100 - play.from; g.score[offSide] += 7; play.text = "TOUCHDOWN!"; g.log.push(play); endDrive(g, "ko"); return fin(g, play); }
+    if (g.yd <= 0) { play.res = "safety"; g.score[defSide] += 2; play.text = "SAFETY!"; g.log.push(play); endDrive(g, "ko"); return fin(g, play); }
     if (play.res === "inc") play.text = "Incomplete";
     else if (play.res === "sack") play.text = "SACKED for " + (-play.yards);
     else play.text = P.n + " for " + play.yards + (play.yards === 1 || play.yards === -1 ? " yard" : " yards");
     if (play.yards >= g.togo && play.res !== "inc") { g.down = 1; g.togo = Math.min(10, 100 - g.yd); play.first = true; }
     else { g.down++; g.togo -= play.yards; if (play.res === "inc") g.togo += 0; }
-    if (g.down > 4) { play.text += " · turnover on downs"; g.log.push(play); endDrive(g); return play; }
+    if (g.down > 4) { play.text += " · turnover on downs"; g.log.push(play); endDrive(g, 100 - g.yd); return fin(g, play); }
     if (g.down === 4) { if (offSide === "me") g.need4th = true; else play.cpu4th = cpu4th(g); }
-    g.log.push(play); return play;
+    g.log.push(play);
+    if (g.v === 3 && !g.ot && (play.res === "gain" || play.res === "sack") && !play.oob) { if (offSide === "cpu") spend(g, RUNOFF); else g.runoff = RUNOFF; }
+    return fin(g, play);
   }
 
   // ════════════════════════════════════════════════════════════════════
@@ -320,7 +357,20 @@
     deep:    { r: { 2: [[0, 40]], 3: [[0, 40]], 4: [[0, 9], "stop"], 1: [[3, 5], "stop"] } }
   };
   var ZONES = [null, null, [8, 11], [45, 11], [19, 6], [34, 6], [26.5, 19]];   // by defender index (0,1 = DL)
+  var KR_GAP = 32, KR_PAIRS = [[4, 0], [6, 3], [2, 4], [5, 6]];
+  function krStart(g) {   // live kickoff return: your returner (RB slot) catches at your 4, coverage team comes down
+    var me = g.teams.me, cp = g.teams.cpu, y0 = 4;
+    var mk = function (c, x, y) { return { c: c, x: x, y: y, vx: 0, vy: 0, sx: x, sy: y, hist: [], stun: 0, tcd: 0, slow: 1, juke: 0, route: null, ri: 0 }; };
+    var o = [mk(me.off[5], 18, y0 + 13), mk(me.off[1], 26.5, y0), mk(me.off[6], 35, y0 + 13), mk(me.off[4], 26.5, y0 + 17),
+             mk(me.off[2], 10, y0 + 20), mk(me.off[3], 43, y0 + 20), mk(me.off[0], 26.5, y0 + 8)];
+    var d = [6, 13, 20, 26.5, 33, 40, 47].map(function (x, i) { return mk(cp.def[i], x, y0 + KR_GAP); });
+    var st = { y0: y0, call: "kr", def: "kr", run: true, kr: true, fake: false, o: o, d: d, car: 1, side: "o", t: 0, ball: null,
+               r: rng(g.seed + "~kr" + g.plays + "~" + g.drive), pairs: [], done: false, res: null, lastDir: 0, events: [], caught: -1, msg: "", man: {}, lag: {}, rush: {} };
+    KR_PAIRS.forEach(function (q) { st.pairs.push({ b: q[0], d: q[1], on: true }); });
+    return st;
+  }
   function arcStart(g, call) {
+    if (call === "kr") return krStart(g);
     var y0 = g.yd, T = g.teams, P = ARC[call] || ARC.inside, rd = rng(g.seed + "~d" + g.plays);
     var defCall = cpuCall(g, "def", rd);
     var mk = function (c, x, y) { return { c: c, x: x, y: y, vx: 0, vy: 0, sx: x, sy: y, hist: [], stun: 0, tcd: 0, slow: 1, juke: 0 }; };
@@ -355,6 +405,7 @@
       for (var it = 0; it < 2; it++) { tx = rc.x + rc.vx * T; ty = rc.y + rc.vy * T; T = Math.sqrt((tx - qb.x) * (tx - qb.x) + (ty - qb.y) * (ty - qb.y)) / bs; }
       tx = clamp(tx, .5, FW - .5);
       st.ball = { fx: qb.x, fy: qb.y, x: tx, y: ty, T: Math.max(4, Math.round(T)), t: 0, to: passTo, len: Math.sqrt((tx - qb.x) * (tx - qb.x) + (ty - qb.y) * (ty - qb.y)) };
+      st.threw = passTo;
       st.car = -1; car = null;
     }
     // handoff on runs
@@ -398,7 +449,7 @@
     d.forEach(function (p, i) {
       if (p.stun > 0) { p.stun--; p.vx = 0; p.vy = 0; return; }
       if (p.tcd > 0) p.tcd--;
-      var sp = spd(p.c, 4.6) * p.slow, tx = p.x, ty = p.y;
+      var sp = spd(p.c, 4.6) * p.slow * (st.kr ? 1.1 : 1), tx = p.x, ty = p.y;
       if (inAir && st.ball.t >= 5 && dst(p, st.ball) < 14) { tx = st.ball.x; ty = st.ball.y; sp *= 1.05; }
       else if (live) { var dd = dst(p, car), k = Math.min(dd / (sp * 2.2 || 1), 14); tx = car.x + car.vx * k; ty = car.y + car.vy * k; }
       else if (st.rush[i]) { tx = qb.x; ty = qb.y; if (st.fake && t < 12 && i >= 2) { tx = p.x; ty = y0 + 1; } }
@@ -449,24 +500,46 @@
     var play = { off: st.call, def: st.def, side: "me", kind: st.run ? "run" : "pass", from: g.yd, down: g.down, togo: g.togo, yards: yds,
       res: res === "tackle" || res === "oob" ? "gain" : res, live: true, oob: res === "oob" };
     if (play.res === "sack" && yds >= 0) play.res = "gain";
+    play.secs = Math.max(2, Math.ceil(st.t / TICK));
     g.calls.push(st.call); g.plays++;
-    return applyPlay(g, play);
+    var qb = st.o[0].c, out = applyPlay(g, play), y = out.yards || 0, td = out.res === "td" ? 1 : 0;
+    if (!st.run && st.threw) {
+      stat(g, qb, "pa", 1);
+      if (out.res === "int") stat(g, qb, "int", 1);
+      else if (st.caught > 0) { var rc = st.o[st.caught].c; stat(g, qb, "pc", 1); stat(g, qb, "py", y); stat(g, qb, "ptd", td); stat(g, rc, "rc", 1); stat(g, rc, "rcy", y); stat(g, rc, "rctd", td); }
+    } else if (out.res !== "sack" && out.res !== "safety") {
+      var ru = st.o[st.car > 0 ? st.car : st.run ? 1 : 0].c; stat(g, ru, "ru", 1); stat(g, ru, "ry", y); stat(g, ru, "rtd", td);
+    }
+    return out;
+  }
+  function krApply(g, st) {
+    var car = carrier(st), y = car ? car.y : st.y0;
+    g.calls.push("kr"); g.plays++; g.needKR = false; spend(g, Math.max(3, Math.ceil(st.t / TICK)));
+    var play = { side: "me", kind: "kr", res: "kr", from: 0, yards: 0, live: true };
+    if (st.res === "td") { g.score.me += 7; play.res = "td"; play.yards = 100; play.text = "KICK RETURN TOUCHDOWN!"; g.log.push(play); if (car) { stat(g, car.c, "kr", 1); stat(g, car.c, "kry", 100); } endDrive(g, "ko"); return fin(g, play); }
+    g.yd = clamp(Math.round(y), 1, 99); g.down = 1; g.togo = Math.min(10, 100 - g.yd); play.yards = g.yd;
+    if (car) { stat(g, car.c, "kr", 1); stat(g, car.c, "kry", g.yd); }
+    play.text = "Return to the " + yl(g.yd); g.log.push(play); return fin(g, play);
   }
   // the CPU's whole drive, simulated (your defense = auto calls)
   function autoDef(g) { return cpuCall(g, "def", rng(g.seed + "~ad" + g.plays)); }
-  function cpuDrive(g) { var out = [], guard = 0;
-    while (g.pos === "cpu" && !g.over && guard++ < 60) { var p = runPlay(g, autoDef(g)); if (!p) break; if (p.cpu4th) p.k = fourth(g, p.cpu4th); out.push(p); }
+  function cpuDrive(g) { var out = [], guard = 0, q0 = g.q;
+    while (g.pos === "cpu" && !g.over && guard++ < 60) { var p = runPlay(g, autoDef(g)); if (!p) break; if (p.cpu4th) p.k = fourth(g, p.cpu4th); out.push(p);
+      if (g.v === 3 && q0 <= 2 && g.q >= 3) break; }
     return out; }
   // replay a whole arcade game from its log (the coin job checks ladder wins with this)
   function parseEv(s) { var ev = {}; String(s || "").split(",").forEach(function (x) { var m = /^(\d+)([dp])(\d+)$/.exec(x); if (m) (ev[m[1]] = ev[m[1]] || []).push([m[2], +m[3]]); }); return ev; }
   function arcRun(g, call, evs) { var st = arcStart(g, call), dir = 0, ev = parseEv(evs);
     while (!st.done) { var pass = -1; (ev[st.t] || []).forEach(function (x) { if (x[0] === "d") dir = x[1]; else pass = x[1]; }); arcStep(st, dir, pass); }
     return st; }
-  function replayArcade(seed, me, cpu, log) {
-    var g = newGame(seed, me, cpu), L = String(log || "").split(";").filter(Boolean), i = 0, guard = 0;
-    while (!g.over && guard++ < 400) {
+  function replayArcade(seed, me, cpu, log, v) {
+    var g = newGame(seed, me, cpu, v), L = String(log || "").split(";").filter(Boolean), i = 0, guard = 0;
+    while (!g.over && guard++ < 800) {
       if (g.pos === "cpu") { cpuDrive(g); continue; }
+      if (g.runoff) { if (L[i] === "t") { i++; settle(g, true); } else settle(g, false); continue; }
       var e = L[i++]; if (e == null) break;
+      if (e === "t") continue;
+      if (g.needKR) { if (e.slice(0, 2) !== "kr") break; krApply(g, arcRun(g, "kr", e.slice(3))); continue; }
       if (g.need4th) { if (e.charAt(0) !== "4") break; fourth(g, e.slice(1)); continue; }
       var k = e.indexOf(":"), call = k < 0 ? e : e.slice(0, k); if (!ARC[call]) break;
       arcApply(g, arcRun(g, call, k < 0 ? "" : e.slice(k + 1)));
@@ -476,17 +549,24 @@
 
   function fgDist(g) { return 100 - g.yd + 17; }
   // 4th down choice: "go" | "fg" | "punt". Returns a result for kicks.
+  // field goals in timed games: the kick meter. acc 0..100 = how close to the middle you stopped it.
+  function fgNeed(dist) { return clamp(40 + (dist - 20) * 1.3, 35, 97); }
   function fourth(g, choice) {
-    var side = g.pos; g.need4th = false;
+    var side = g.pos, acc = null, m = /^fg(\d+)$/.exec(String(choice)); g.need4th = false;
+    if (m) { acc = Math.min(100, +m[1]); choice = "fg"; }
     if (choice === "go") { g.calls.push("go"); return { res: "go" }; }
     var r = rng(g.seed + "~k" + g.plays); g.plays++; g.calls.push(choice);
     if (choice === "fg") {
-      var dist = fgDist(g), ok = r() < Math.max(.05, Math.min(.97, 1.02 - (dist - 18) * .018));
+      var dist = fgDist(g), ok;
+      if (g.v === 3) { if (acc == null) acc = side === "cpu" ? Math.round(55 + r() * 45) : 50; ok = acc >= fgNeed(dist); spend(g, 5); }
+      else ok = r() < Math.max(.05, Math.min(.97, 1.02 - (dist - 18) * .018));
       if (ok) g.score[side] += 3;
-      var out = { res: ok ? "fg" : "miss", side: side, dist: dist, text: ok ? dist + "-yard field goal is GOOD" : dist + "-yard field goal is NO GOOD" };
-      g.log.push(out); endDrive(g); return out;
+      var out = { res: ok ? "fg" : "miss", side: side, dist: dist, acc: acc, text: ok ? dist + "-yard field goal is GOOD" : dist + "-yard field goal is NO GOOD" };
+      g.log.push(out); endDrive(g, ok ? "ko" : Math.max(20, 107 - g.yd)); return fin(g, out);
     }
-    var o = { res: "punt", side: side, text: "Punt" }; g.log.push(o); endDrive(g); return o;
+    var o = { res: "punt", side: side, text: "Punt" };
+    if (g.v === 3) { spend(g, 6); var land = g.yd + 36 + Math.floor(r() * 10); o.text = land >= 100 ? "Punt · touchback" : "Punt downed at the " + yl(100 - land) + " (theirs)"; g.log.push(o); endDrive(g, land >= 100 ? 20 : 100 - land); return fin(g, o); }
+    g.log.push(o); endDrive(g); return o;
   }
   function cpu4th(g) {
     var dist = fgDist(g);
@@ -518,7 +598,8 @@
 
   var API = { rng: rng, SLOTS: SLOTS, POS: POS, AT: AT, RAR: RAR, PACKS: PACKS, ORDER: ORDER, makeCard: makeCard, rollPack: rollPack, sellValue: sellValue,
     teamRatings: teamRatings, CPU: CPU, cpuTeam: cpuTeam, OFF_PLAYS: OFF_PLAYS, DEF_PLAYS: DEF_PLAYS, MATCH: MATCH, newGame: newGame, runPlay: runPlay, fourth: fourth, cpu4th: cpu4th, cpuCall: cpuCall, replay: replay, fgDist: fgDist,
-    ladderReward: ladderReward, ARC: ARC, DIRS: DIRS, FW: FW, TICK: TICK, arcStart: arcStart, arcStep: arcStep, arcApply: arcApply, arcRun: arcRun, cpuDrive: cpuDrive, replayArcade: replayArcade, carrier: carrier, LEGENDS: LEGENDS, legendCard: legendCard, REPEAT_WIN: REPEAT_WIN, REPEAT_PER_DAY: REPEAT_PER_DAY, TRAIN_MAX: TRAIN_MAX, trained: trained, boosted: boosted };
+    ladderReward: ladderReward, ARC: ARC, DIRS: DIRS, FW: FW, TICK: TICK, arcStart: arcStart, arcStep: arcStep, arcApply: arcApply, arcRun: arcRun, cpuDrive: cpuDrive, replayArcade: replayArcade, carrier: carrier, LEGENDS: LEGENDS, legendCard: legendCard, REPEAT_WIN: REPEAT_WIN, REPEAT_PER_DAY: REPEAT_PER_DAY, TRAIN_MAX: TRAIN_MAX, trained: trained, boosted: boosted,
+    krApply: krApply, settle: settle, fgNeed: fgNeed, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   root.BOWL8 = API;
 })(typeof window !== "undefined" ? window : globalThis);

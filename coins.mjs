@@ -376,7 +376,7 @@ async function ladder(uid, stock) {
     const idx = BOWL8.CPU.findIndex((t) => t.id === gm.cpu); if (idx < 0 || !gm.seed || !(gm.calls || gm.log)) continue;
     if (idx > 0 && !L[safe(`beat~${BOWL8.CPU[idx - 1].id}`)]) continue;               // must unlock in order
     const me = { n: "me", kit: gm.kit || 0, off: pick(gm.off, "off"), def: pick(gm.def, "def") };
-    const g = gm.v === 2 ? BOWL8.replayArcade(gm.seed, me, BOWL8.cpuTeam(idx), gm.log || "")
+    const g = gm.v >= 2 ? BOWL8.replayArcade(gm.seed, me, BOWL8.cpuTeam(idx), gm.log || "", gm.v)
                          : BOWL8.replay(gm.seed, me, BOWL8.cpuTeam(idx), String(gm.calls).split(","));
     if (!g.over || g.score.me !== gm.me || g.score.cpu !== gm.them || g.score.me <= g.score.cpu) continue;   // not a real, finished win
     const T = BOWL8.CPU[idx], bk = safe(`beat~${T.id}`);
