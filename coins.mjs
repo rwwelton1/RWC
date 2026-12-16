@@ -335,9 +335,12 @@ await prophescore().catch((e) => console.warn("prophescore:", e.message));
 let packsOut0 = 0;
 const b8users = await keys("bowl8");
 if (!DRY) { const rw = {}; BOWL8.CPU.forEach((t, i) => { rw[t.id] = BOWL8.ladderReward(i).coins; }); await db.ref("b8cfg").set({ rw, rep: BOWL8.REPEAT_WIN }); }
-const CLAW = {};   // instant win payouts whose game didn't check out
+const CLAW = {};   // instant win payouts whose game didn't check out (old pages)
+const INST = {};   // live Scoins shown right away; trued up below once the real payouts are worked out
 for (const uid of b8users) {
   try {
+    { const inst = (await val(`coins/${uid}/inst`)) || {}, ks = Object.keys(inst);   // read first: every entry's sale/game is already saved
+      if (ks.length) INST[uid] = { ks, sum: ks.reduce((t, k) => t + (Number(inst[k] && inst[k].n) || 0), 0) }; }
     // starter squad: the page hands it out on first visit; here we make sure it's the real roll (or hand it out if missing)
     { const L = await b8led(uid), sp = await val(`bowl8/${uid}/packs/starter`), want = {};
       BOWL8.rollPack("starter", `${uid}~starter`).forEach((x) => { want[x.id] = x; });
@@ -455,10 +458,17 @@ console.log(`coins: ${paid} paid to ${people} players`);
 for (const [uid, list] of Object.entries(CLAW)) {
   const sum = list.reduce((s, x) => s + x.n, 0);
   if (DRY) { console.log(`[dry] ${uid} take back ${sum}`); continue; }
-  const up = { bad: NOW, [`log/${NOW + 50}`]: { n: -sum, why: "8-Bit Bowl: unverified win taken back" } };
+  const up = { [`log/${NOW + 50}`]: { n: -sum, why: "8-Bit Bowl: unverified win taken back" } };
   list.forEach((x) => { up[`wins/${x.gid}`] = null; up[`led/${x.k}`] = 0; });
   await db.ref(`coins/${uid}`).update(up);
   await db.ref(`coins/${uid}/earned`).transaction((cur) => (Number(cur) || 0) - sum);
   console.log(`took back ${sum} from ${uid}`);
 }
+// true-up: live entries leave the pending pile (done += n); the verified amounts were paid into earned above
+for (const [uid, x] of Object.entries(INST)) {
+  if (DRY) { console.log(`[dry] ${uid} true-up ${x.ks.length} live entries (${x.sum})`); continue; }
+  await db.ref(`coins/${uid}/done`).transaction((cur) => (Number(cur) || 0) + x.sum);
+  const del = {}; x.ks.forEach((k) => { del[`inst/${k}`] = null; }); await db.ref(`coins/${uid}`).update(del);
+}
+console.log(`live Scoins trued up for ${Object.keys(INST).length} players`);
 process.exit(0);

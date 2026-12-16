@@ -353,7 +353,12 @@ var EMBED=/[?&]embed=1/.test(location.search); if(EMBED) document.documentElemen
 function x(s){ return String(s==null?"":s).replace(/[&<>"]/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
 function toast(m){ var t=document.getElementById("toast"); t.innerHTML=m; t.classList.add("show"); clearTimeout(t._h); t._h=setTimeout(function(){ t.classList.remove("show"); },2400); }
 function fmt(n){ return (Number(n)||0).toLocaleString(); }
-function bal(){ return (Number(S.coins.earned)||0)-(Number(S.coins.spent)||0); }
+function bal(){ var c=S.coins; return (Number(c.earned)||0)+(Number(c.pend)||0)-(Number(c.done)||0)-(Number(c.spent)||0); }
+// instant Scoins: add a live entry + bump pend in one write (the coin job trues it up later)
+function live(k,n,why,extra,more){ var C="coins/"+UID+"/"; function once(){ return DB.ref(C+"pend").once("value").then(function(s){ var p=Number(s.val())||0, up={}, e={n:n,why:String(why).slice(0,79),t:Date.now()};
+    for(var q in extra||{}) e[q]=extra[q]; up[C+"inst/"+k]=e; up[C+"pend"]=p+n; up[C+"last"]=k; for(var m in more||{}) up[m]=more[m];
+    return DB.ref().update(up).then(function(){ S.coins.pend=p+n; return true; }); }); }
+  return once().catch(function(){ return new Promise(function(r){ setTimeout(r,300); }).then(once); }); }
 try{ S.seen=JSON.parse(localStorage.getItem("b8_seen")||"{}"); }catch(e){}
 
 // ── 8-bit sprites ──
@@ -406,10 +411,8 @@ function packArt(tier,extra,attrs,inner){ var P=B.PACKS[tier]||B.PACKS.bronze;
 function sellNow(cid,c){ var pk=myPacks().filter(function(p){ return p.open&&p.cards[cid]; })[0], v=B.sellValue(c), lk="sell~"+cid;
   function plain(){ return DB.ref("bowl8/"+UID+"/sold/"+cid).set(true).then(function(){ return false; }); }
   if(!pk||!/^[A-Za-z0-9_~-]+$/.test(cid)) return plain();
-  function once(){ return DB.ref("coins/"+UID+"/earned").once("value").then(function(s){ var e=Number(s.val())||0, up={};
-    up["coins/"+UID+"/sale"]={p:pk.src+"/"+pk.id, c:cid}; up["coins/"+UID+"/led/"+lk]=v; up["coins/"+UID+"/earned"]=e+v; up["bowl8/"+UID+"/sold/"+cid]=true; up["coins/"+UID+"/log/"+Date.now()]={n:v, why:"Sold "+c.n+" ("+c.pos+")"};
-    return DB.ref().update(up).then(function(){ S.coins.earned=e+v; return true; }); }); }
-  return once().catch(function(){ return once(); }).catch(plain); }
+  var more={}; more["bowl8/"+UID+"/sold/"+cid]=true;
+  return live(lk,v,"Sold "+c.n+" ("+c.pos+")",{p:pk.src+"/"+pk.id},more).catch(plain); }
 // every card shows its real player right away (same pick the coin job saves), even packs rolled before real names
 function realAll(v){ if(!B.REAL||!B.realize) return; function fix(cards){ for(var id in cards||{}){ var c=cards[id]; if(c&&(!c.tm||c.lg)) B.realize(c,id); } }
   for(var p in v.packs||{}) if(v.packs[p]) fix(v.packs[p].cards);
@@ -1185,18 +1188,17 @@ function gameOver(){
     var plain=function(){ return DB.ref("bowl8/"+UID).update(up); };
     if(firstWin){ var rw=B.ladderReward(G.cpuIdx), cards={}; B.rollPack(rw.pack, UID+"~ladder~"+c.id).forEach(function(q){ cards[q.id]=q; });
       up["packs/ladder~"+c.id]={tier:rw.pack, why:"Beat "+c.n, t:Date.now(), cards:cards}; root["bowl8/"+UID+"/packs/ladder~"+c.id]=up["packs/ladder~"+c.id]; G.packNow=rw.pack; }
-    var claim=won&&!S.coins.bad?winClaim(c,gid):null;
+    var claim=won?winClaim(c,gid):null;
     if(claim){ Object.keys(claim.up).forEach(function(k){ root[k]=claim.up[k]; });
-      var gg=G; DB.ref().update(root).then(function(){ S.coins.earned=claim.e; gg.coinsNow=claim.n; try{ if(GEL&&G===gg) gameDraw(); }catch(_){} }, function(){ plain().catch(function(){ gg.packNow=null; }); }); }
+      var gg=G; DB.ref().update(root).then(function(){ S.coins.pend=claim.p; gg.coinsNow=claim.n; try{ if(GEL&&G===gg) gameDraw(); }catch(_){} }, function(){ plain().catch(function(){ gg.packNow=null; }); }); }
     else plain().catch(function(){ G.packNow=null; }); }
 }
 // Scoins for a win, paid in the same write as the game (the database checks the amount; the coin job replays the game and takes back any that don't hold up)
-function winClaim(c,gid){ var L=S.coins.led||{}, first=!(("ladder~"+c.id) in L), k, n;
-  if(first){ k="ladder~"+c.id; n=B.ladderReward(G.cpuIdx).coins; }
-  else { var day=Math.floor(Date.now()/864e5), r=S.coins.rep||{}, cnt=r.d===day?r.n:0; if(cnt>=B.REPEAT_PER_DAY) return null; k="rep~"+gid; n=B.REPEAT_WIN; var rp={d:day,n:cnt+1}; }
-  var e=(Number(S.coins.earned)||0)+n, C="coins/"+UID+"/", up={}; up[C+"claim"]=gid; up[C+"wins/"+gid]={k:k,n:n,t:Date.now()}; up[C+"led/"+k]=n; up[C+"earned"]=e;
-  up[C+"log/"+Date.now()]={n:n, why:"8-Bit Bowl: beat "+c.n+(first?"":" again")}; if(rp) up[C+"rep"]=rp;
-  return {up:up, e:e, n:n}; }
+function winClaim(c,gid){ var first=!(S.coins.led&&("ladder~"+c.id) in S.coins.led)&&!(S.ver&&S.ver[c.id]), k, n, rp=null;
+  if(first){ k="win1~"+c.id; n=B.ladderReward(G.cpuIdx).coins; }
+  else { var day=Math.floor(Date.now()/864e5), r=S.coins.rep||{}, cnt=r.d===day?r.n:0; if(cnt>=B.REPEAT_PER_DAY) return null; k="rep~"+gid; n=B.REPEAT_WIN; rp={d:day,n:cnt+1}; }
+  var C="coins/"+UID+"/", up={}; up[C+"inst/"+k]={n:n,why:"8-Bit Bowl: beat "+c.n+(first?"":" again"),t:Date.now(),g:gid}; up[C+"pend"]=(Number(S.coins.pend)||0)+n; up[C+"last"]=k; if(rp) up[C+"rep"]=rp;
+  return {up:up, p:(Number(S.coins.pend)||0)+n, n:n}; }
 function quitGame(){ if(ANIM) cancelAnimationFrame(ANIM); ANIM=null; stopRun(); METER=null; ST=null; CAM=null; CAMX=null; if(GEL) GEL.remove(); GEL=null; G=null; document.documentElement.style.overflow=""; document.documentElement.classList.remove("in-game"); draw(); }
 document.addEventListener("click",function(e){
   if(!GEL||!GEL.contains(e.target)) return;
@@ -1248,7 +1250,7 @@ function buy(tier){
   function attempt(left){
     return Promise.all([DB.ref("coins/"+UID+"/spent").once("value"), DB.ref("bowl8/"+UID+"/bought/"+tier).once("value"), DB.ref("bowl8/"+UID+"/stock/"+tier).once("value")]).then(function(r){
       var spent=Number(r[0].val())||0, sh=r[2].val()||{}, id=Object.keys(sh).filter(function(k){ return sh[k]&&!sh[k].own&&!/^buy/.test(k); })[0], up={}, n=null, pack=null;
-      if(bal()<price&&(Number(S.coins.earned)||0)-spent<price) throw {code:"Not enough Scoins"};
+      if(bal()<price) throw {code:"Not enough Scoins"};
       up["coins/"+UID+"/spent"]=spent+price;
       if(id) up["bowl8/"+UID+"/stock/"+tier+"/"+id+"/own"]=true;
       else {   // shelf empty: make the pack now (numbered, so it can't be re-rolled; the coin job checks its cards)
@@ -1343,7 +1345,7 @@ function start(){
     if(v.team&&!TEAM._loaded){ TEAM._loaded=1; TEAM.n=v.team.n||""; TEAM.kit=v.team.kit||0; TEAM.off=(v.team.off||[]).map(function(q){ return q||null; }); TEAM.def=(v.team.def||[]).map(function(q){ return q||null; }); TEAM._init=1; }
     starterCheck(v);
     S.loaded=true; if(!GEL&&!document.activeElement.matches("#tm-n")) draw(); });
-  DB.ref("coins/"+UID).on("value",function(s){ var v=s.val()||{}; S.coins={earned:v.earned||0, spent:v.spent||0, led:v.led||{}, rep:v.rep||null, bad:!!v.bad}; draw(); });
+  DB.ref("coins/"+UID).on("value",function(s){ var v=s.val()||{}; S.coins={earned:v.earned||0, pend:v.pend||0, done:v.done||0, spent:v.spent||0, led:v.led||{}, rep:v.rep||null, inst:v.inst||{}}; draw(); });
   DB.ref("store/packs").once("value").then(function(s){ S.prices=s.val(); draw(); }).catch(function(){});
 }
 var tb=document.getElementById("tb"); if(tb) document.documentElement.style.setProperty("--tb-h",tb.offsetHeight+"px");
