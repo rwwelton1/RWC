@@ -446,7 +446,7 @@
     var g = { seed: String(seed), plays: 0, log: [], calls: [], score: { me: 0, cpu: 0 }, drive: 0, drives: 8, ot: 0,
       teams: { me: me, cpu: cpu }, R: { me: me.R || teamRatings(me.off, me.def), cpu: cpu.R || teamRatings(cpu.off, cpu.def) },
       pos: "me", yd: 25, down: 1, togo: 10, over: false, need4th: false, st: {} };
-    if (v >= 3) { g.v = v >= 11 ? 11 : v >= 10 ? 10 : v >= 9 ? 9 : v >= 8 ? 8 : v >= 7 ? 7 : v >= 6 ? 6 : v >= 5 ? 5 : v >= 4 ? 4 : 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
+    if (v >= 3) { g.v = v >= 13 ? 13 : v >= 12 ? 12 : v >= 11 ? 11 : v >= 10 ? 10 : v >= 9 ? 9 : v >= 8 ? 8 : v >= 7 ? 7 : v >= 6 ? 6 : v >= 5 ? 5 : v >= 4 ? 4 : 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
     return g;
   }
   function other(s) { return s === "me" ? "cpu" : "me"; }
@@ -677,7 +677,7 @@
     // man-coverage assignments and how far behind each defender reacts (route running vs coverage)
     st.man = { 4: 2, 5: 3, 2: 4, 3: 1, 6: -1 };
     st.lag = {}; [2, 3, 4, 5, 6].forEach(function (di) { var oi = st.man[di]; st.lag[di] = oi >= 0 ? clamp(Math.round(4 + (A(o[oi].c, "route") - A(d[di].c, "cov")) / 8), 1, 10) : 4; });
-    st.v4 = g.v >= 4; st.v5 = g.v >= 5; st.v6 = g.v >= 6; st.v9 = g.v >= 9; st.rush = { 0: 1, 1: 1 };
+    st.v4 = g.v >= 4; st.v5 = g.v >= 5; st.v6 = g.v >= 6; st.v9 = g.v >= 9; st.v12 = g.v >= 12; st.v13 = g.v >= 13; st.rush = { 0: 1, 1: 1 };
     var look = g.v >= 10 && DEF_LOOKS[defCall] ? DEF_LOOKS[defCall][Math.floor(rd() * DEF_LOOKS[defCall].length)] : null;
     if (look && defCall === "stuff" && y0 >= 95) look = DEF_LOOKS.stuff[1];                                   // goal line: 8 in the box
     if (look && defCall === "zone" && g.togo >= 10 && (look.n === "QUARTERS" || look.n === "COVER 2")) look = DEF_LOOKS.zone[2];   // long yardage: bail to Cover 3
@@ -727,7 +727,7 @@
       st.car = -1; car = null;
     }
     // handoff on runs
-    if (st.run && st.car === 0 && (dst(o[0], o[1]) < 1.2 || t >= 10)) { st.car = 1; car = o[1]; }
+    if (st.run && st.car === 0 && (dst(o[0], o[1]) < 1.2 || t >= 10)) { st.car = 1; car = o[1]; st.hand = t; }
     var inAir = !!st.ball, live = car && !(st.side === "o" && st.car === 0 && car.y <= y0);   // live = a runner past the pocket
     // blocks: a blocked defender moves slower until he sheds
     d.forEach(function (p) { p.slow = 1; });
@@ -737,8 +737,8 @@
       moveTo(b, q.x + ax / al * .8, q.y + ay / al * .8, spd(b.c, 4.2) * .9);
       if (dst(b, q) < 1.9) {
         var dR = live ? A(q.c, "pow") : A(q.c, "rush"), bR = A(b.c, "block");
-        q.slow = Math.min(q.slow, clamp(.08 + (dR - bR) / 200, .03, .35));
-        if (r() < (live ? .004 : st.v5 ? .001 : .0015) + Math.max(0, dR - bR) / (live ? 5000 : st.v5 ? 9000 : 7000)) pr.on = false;
+        q.slow = Math.min(q.slow, clamp(.08 + (dR - bR) / 200, .03, st.v12 && st.run && live ? .28 : .35));
+        if (r() * (pr.dn ? (pr.wk ? 2.4 : 1.6) : 1) < (live ? (st.v12 && st.run ? .0028 : .004) : st.v5 ? .001 : .0015) + Math.max(0, dR - bR) / (live ? (st.v12 && st.run ? 6500 : 5000) : st.v5 ? 9000 : 7000)) pr.on = false;
       }
     });
     var blk = {}; st.pairs.forEach(function (pr) { if (pr.on) blk[pr.b] = 1; }); st.blocking = blk;
@@ -759,6 +759,13 @@
       }
       if (inAir && i === st.ball.to) { moveTo(p, st.ball.x, st.ball.y, spd(p.c, 4.8)); return; }
       if (i === 0 || i >= 5) { if (i === 0 && st.run) moveTo(p, 24, y0 - 3, spd(p.c, 3)); return; }
+      if (st.v13 && (live || st.run) && car && !inAir && (st.run ? i >= 2 : i >= 1 && dst(p, car) < 13)) {   // v13: downfield blocking for the ball carrier
+        var paired = {}; st.pairs.forEach(function (pr) { if (pr.on) paired[pr.d] = 1; });
+        var tk = -1, td = st.run ? 10 : 7; d.forEach(function (q, k) { if (paired[k] || q.stun > 0 || q.y < car.y - 2) return; var z = dst(p, q); if (z < td) { td = z; tk = k; } });
+        if (tk >= 0) { var tq = d[tk];
+          if (td < 1.7) st.pairs.push({ b: i, d: tk, on: true, dn: 1, wk: st.run ? 0 : 1 });
+          else { var ux = car.x - tq.x, uy = car.y - tq.y, ul = Math.sqrt(ux * ux + uy * uy) || 1; moveTo(p, tq.x + ux / ul * .9, tq.y + uy / ul * .9, spd(p.c, 4.6)); }
+          p.x = clamp(p.x, .3, FW - .3); return; } }
       if (st.fake && i === 1 && t < 14) { moveTo(p, 26.5, y0 + 1, spd(p.c, 4.6)); return; }
       if (p.route && p.ri < p.route.length) { var w2 = p.route[p.ri]; moveTo(p, w2[0], w2[1], spd(p.c, 4.8)); if (dst(p, { x: w2[0], y: w2[1] }) < .3) p.ri++; }
       else if (p.route && !p.stop) { var L = p.route.length, a = L > 1 ? p.route[L - 2] : [p.sx, p.sy], b2 = p.route[L - 1], dx = b2[0] - a[0], dy = b2[1] - a[1], dl = Math.sqrt(dx * dx + dy * dy) || 1;
@@ -770,7 +777,8 @@
     d.forEach(function (p, i) {
       if (p.stun > 0) { p.stun--; p.vx = 0; p.vy = 0; return; }
       if (p.tcd > 0) p.tcd--;
-      var sp = spd(p.c, st.v9 && live && !st.kr ? V9_PURSUIT : 4.6) * p.slow * (st.kr ? 1.1 : 1), tx = p.x, ty = p.y;
+      var sp = spd(p.c, st.v9 && live && !st.kr ? (st.v12 && st.run && car && car.y < y0 + 3 ? 5.1 : V9_PURSUIT) : 4.6) * p.slow * (st.kr ? 1.1 : 1), tx = p.x, ty = p.y;
+      if (st.v12 && st.run && live && !st.rush[i] && t < (st.hand || 0) + 5) sp *= .66;   // linebackers and DBs read the run first
       if (inAir && st.ball.t >= (st.v6 ? 7 : st.v5 ? 9 : 5) && dst(p, st.ball) < (st.v6 ? 13 : st.v5 ? 11 : 14)) { tx = st.ball.x; ty = st.ball.y; sp *= 1.05; }
       else if (live) { var dd = dst(p, car), k = Math.min(dd / (sp * 2.2 || 1), 14); tx = car.x + car.vx * k; ty = car.y + car.vy * k; }
       else if (st.rush[i]) { tx = qb.x; ty = qb.y; if (st.fake && t < 12 && i >= 2) { tx = p.x; ty = y0 + 1; } }
@@ -809,7 +817,8 @@
       var pocket = st.car === 0 && car.y <= y0, pt;
       if (pocket) pt = clamp(.8 + (A(p3.c, "rush") - A(car.c, "spd")) / 150, .4, .97);
       else pt = clamp(.6 + (A(p3.c, "tackle") - (A(car.c, "pow") + A(car.c, "elu")) / 2) / 110 - (car.juke > 0 ? .18 : 0), .2, .93);
-      if (r() < pt) return endPlay(st, car.y <= 0 ? "safety" : pocket ? "sack" : "tackle", car.y <= 0 ? "SAFETY!" : pocket ? "SACKED!" : "");
+      if (r() < pt) { if (st.v12 && st.run && !pocket && car.vy > 0 && car.y < 99) car.y = Math.min(99.5, car.y + 1);   // falls forward
+        return endPlay(st, car.y <= 0 ? "safety" : pocket ? "sack" : "tackle", car.y <= 0 ? "SAFETY!" : pocket ? "SACKED!" : ""); }
       p3.stun = 18; p3.tcd = 25; st.broke = (st.broke || 0) + 1;
     }
     if (st.t >= ARC_MAX) endPlay(st, st.car === 0 && car.y <= y0 ? "sack" : "tackle", "");
