@@ -354,13 +354,14 @@ for (const uid of b8users) {
     { const inst = (await val(`coins/${uid}/inst`)) || {}, ks = Object.keys(inst);   // read first: every entry's sale/game is already saved
       if (ks.length) INST[uid] = { ks, sum: ks.reduce((t, k) => t + (Number(inst[k] && inst[k].n) || 0), 0) }; }
     // starter squad: the page hands it out on first visit; here we make sure it's the real roll (or hand it out if missing)
-    { const L = await b8led(uid), sp = await val(`bowl8/${uid}/packs/starter`), want = {};
-      BOWL8.rollPack("starter", `${uid}~starter`).forEach((x) => { want[x.id] = x; });
+    { const L = await b8led(uid), sp = await val(`bowl8/${uid}/packs/starter`), want = {}, rn = Number(await val(`coins/${uid}/resets`)) || 0;   // each start-over rolls a new squad
+      BOWL8.rollPack("starter", `${uid}~starter${rn ? "~" + rn : ""}`).forEach((x) => { want[x.id] = x; });
       const core = (c) => c ? [c.id, c.pos, c.r, c.ovr, JSON.stringify(c.at)].join("|") : "";   // the stats, not the name on the card
       const same = sp && sp.tier === "starter" && JSON.stringify(Object.keys(sp.cards || {}).sort().map((k) => core(sp.cards[k]))) === JSON.stringify(Object.keys(want).sort().map((k) => core(want[k])));
       const up = {};
       if (sp && !same) { up["packs/starter/tier"] = "starter"; up["packs/starter/cards"] = want; }                 // tampered: put the real cards back
-      if (!sp && !L.starter) up["packs/starter"] = { tier: "starter", why: "Your starter squad", t: NOW, cards: want };
+      if (sp && (Number(sp.r) || 0) !== rn) { if (rn) up["packs/starter/r"] = rn; else up["packs/starter/r"] = null; }
+      if (!sp && !L.starter) up["packs/starter"] = Object.assign({ tier: "starter", why: "Your starter squad", t: NOW, open: true, cards: want }, rn ? { r: rn } : {});
       if (!L.starter) { up["led/starter"] = NOW; L.starter = NOW; }
       if (Object.keys(up).length) { if (!sp) packsOut0++; if (!DRY) await db.ref(`bowl8/${uid}`).update(up); else console.log("[dry] starter", uid, Object.keys(up)); } }
     const stock = (await val(`bowl8/${uid}/stock`)) || {}, up = {}, L0 = await b8led(uid);
@@ -409,7 +410,8 @@ for (const uid of b8users) {
       Object.values(packs).forEach((p) => Object.values((p && p.cards) || {}).forEach((c) => { own[c.id] = c; }));
       Object.values(stock).forEach((sh) => Object.values(sh || {}).forEach((p) => { if (p && p.own) Object.values(p.cards || {}).forEach((c) => { own[c.id] = c; }); }));
       const fedAway = (await val(`bowl8/${uid}/feed`)) || {};
-      for (const cid of Object.keys(sold)) { const c = own[cid]; if (c && !fedAway[cid]) await pay(uid, `sell~${cid}`, BOWL8.sellValue(c), `Sold ${c.n} (${c.pos})`); }
+      const freeSquad = new Set(packs.starter && packs.starter.r ? Object.keys(packs.starter.cards || {}) : []);   // a start-over squad sells for nothing
+      for (const cid of Object.keys(sold)) { const c = own[cid]; if (c && !fedAway[cid] && !freeSquad.has(cid)) await pay(uid, `sell~${cid}`, BOWL8.sellValue(c), `Sold ${c.n} (${c.pos})`); }
     }
   } catch (e) { console.warn("bowl8", uid, e.message); }
 }
@@ -426,7 +428,8 @@ async function ladder(uid, stock) {
   for (const [gid, gm] of Object.entries(games).sort((a, b) => (a[1].t || 0) - (b[1].t || 0))) {
     const k = safe(`g~${gid}`); if (L[k]) continue; L[k] = NOW; (B8ADD[uid] ||= []);   // mark processed
     const idx = BOWL8.CPU.findIndex((t) => t.id === gm.cpu); if (idx < 0 || !gm.seed || !(gm.calls || gm.log)) continue;
-    if (idx > 0 && !L[safe(`beat~${BOWL8.CPU[idx - 1].id}`)] && !L[safe(`beat~${gm.cpu}`)]) continue;   // in order (a team already beaten stays open)
+    const AS = BOWL8.CPU[idx].as;   // All-Star games open once their 10th week is beaten
+    if (AS ? !L[safe(`beat~${BOWL8.CPU[AS.gate].id}`)] && !L[safe(`beat~${gm.cpu}`)] : idx > 0 && !L[safe(`beat~${BOWL8.CPU[idx - 1].id}`)] && !L[safe(`beat~${gm.cpu}`)]) continue;   // in order (a team already beaten stays open)
     const me = { n: "me", kit: gm.kit || 0, off: pick(gm.off, "off"), def: pick(gm.def, "def") };
     const g = gm.v >= 2 ? BOWL8.replayArcade(gm.seed, me, BOWL8.cpuTeam(idx), gm.log || "", gm.v)
                          : BOWL8.replay(gm.seed, me, BOWL8.cpuTeam(idx), String(gm.calls).split(","));
