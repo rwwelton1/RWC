@@ -356,7 +356,7 @@ for (const uid of b8users) {
           if (nc.tm) ren[`${base}/${cid}`] = Object.assign({}, nc, { was }); }
         else if (!BOWL8.REAL && c.was) ren[`${base}/${cid}`] = BOWL8.unrealize(JSON.parse(JSON.stringify(c))); } };
       for (const [pid, pk] of Object.entries(allP)) if (pk) fix(`packs/${pid}/cards`, pk.cards);
-      for (const tier of Object.keys(stock)) for (const [pid, pk] of Object.entries(stock[tier] || {})) if (pk && pk.own) fix(`stock/${tier}/${pid}/cards`, pk.cards);
+      for (const tier of Object.keys(stock)) for (const [pid, pk] of Object.entries(stock[tier] || {})) if (pk) fix(`stock/${tier}/${pid}/cards`, pk.cards);   // shelf packs too
       if (Object.keys(ren).length) { if (DRY) console.log(`[dry] ${uid} rename ${Object.keys(ren).length} cards`); else await db.ref(`bowl8/${uid}`).update(ren); } }
     for (const tier of Object.keys(packPrices)) {
       const shelf = Object.values(stock[tier] || {}).filter((p) => p && !p.own);
