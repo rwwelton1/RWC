@@ -1,4 +1,3 @@
-
 /* bowl8.js — 8-Bit Bowl's shared rules: positions, ratings, packs, card rolls.
    Used by the game page (8bitbowl.html) and by the coin job (coins.mjs), so a card
    rolled on the server and a card drawn in the app follow exactly the same rules. */
@@ -35,13 +34,20 @@
   var POS_WEIGHT = { QB: 1, RB: 1.2, WR: 2, TE: 1, OL: 2, DL: 2, LB: 2, CB: 2, S: 1.2 };
   var NUMS = { QB: [1, 19], RB: [20, 39], WR: [1, 19], TE: [80, 89], OL: [50, 79], DL: [90, 99], LB: [40, 59], CB: [20, 39], S: [20, 49] };
 
-  // ── rarity ──
+  // ── rarity (abutting ranges, no overlap) ──
   var RAR = {
-    c: { n: "Common", ovr: [55, 69], sell: 10,  col: "#9aa1ab" },
-    r: { n: "Rare",   ovr: [68, 79], sell: 40,  col: "#3b82f6" },
-    e: { n: "Epic",   ovr: [78, 87], sell: 150, col: "#a855f7" },
+    c: { n: "Common", ovr: [55, 65], sell: 10,  col: "#9aa1ab" },
+    r: { n: "Rare",   ovr: [66, 73], sell: 40,  col: "#3b82f6" },
+    e: { n: "Epic",   ovr: [74, 85], sell: 150, col: "#a855f7" },
     l: { n: "Legend", ovr: [86, 96], sell: 600, col: "#f5b301" }
   };
+
+  // ── starter pack offensive captain options (choice of 3) ──
+  var CAPTAIN_OPTIONS = [
+    { pos: "QB", label: "Field General QB", desc: "Anchor the passing attack" },
+    { pos: "RB", label: "Workhorse RB",     desc: "Control the ground game" },
+    { pos: "WR", label: "Go-To WR",         desc: "Stretch the field" }
+  ];
 
   // ── packs: the harder the task, the better the odds ──
   var PACKS = {
@@ -85,13 +91,32 @@
       n: pick(r, FIRST) + " " + pick(r, LAST), num: between(r, nr[0], nr[1]), home: pick(r, HOME),
       look: { skin: between(r, 0, 5), kit: between(r, 0, 11), hair: between(r, 0, 3) } };
   }
+  // Guaranteed offensive Team Captain for the starter squad (fixed at 74 OVR Epic floor)
+  function makeCaptain(seed, pos) {
+    var valid = ["QB", "RB", "WR"];
+    var capPos = valid.indexOf(pos) >= 0 ? pos : "QB";
+    var card = makeCard(seed, capPos, "e");
+    card.ovr = 74;
+    card.isCaptain = true;
+    var pAttrs = POS[capPos].at;
+    if (pAttrs[0]) card.at[pAttrs[0]] = Math.min(99, card.ovr + 6);
+    if (pAttrs[1]) card.at[pAttrs[1]] = Math.min(99, card.ovr + 4);
+    return card;
+  }
   // Roll a whole pack. Returns an array of cards.
   // old: roll with earlier odds (true = before crafting, 2 = the first cut), only to recognise packs rolled back then
-  function rollPack(tier, seed, prefer, old) {
+  // captainPos: optional "QB" | "RB" | "WR" for starter pack captain selection
+  function rollPack(tier, seed, prefer, old, captainPos) {
     var T0 = PACKS[tier], T = old === 2 && T0.odds2 ? { cards: T0.cards, odds: T0.odds2, min: T0.min2 } : old && T0.odds1 ? { cards: T0.cards, odds: T0.odds1, min: T0.min1 } : T0, r = rng(seed + "~pack"), out = [];
     if (tier === "starter") {
-      var all = SLOTS.off.concat(SLOTS.def), star = between(r, 0, all.length - 1);
-      all.forEach(function (pos, i) { var sc = makeCard(seed + "s" + i, pos, i === star ? "r" : "c"); out.push(realize(sc, sc.id)); });
+      var all = SLOTS.off.concat(SLOTS.def);
+      var validCaps = ["QB", "RB", "WR"];
+      var chosenCap = validCaps.indexOf(captainPos) >= 0 ? captainPos : validCaps[between(r, 0, validCaps.length - 1)];
+      var capIdx = all.indexOf(chosenCap);
+      all.forEach(function (pos, i) {
+        var sc = i === capIdx ? makeCaptain(seed + "s" + i, pos) : makeCard(seed + "s" + i, pos, "c");
+        out.push(realize(sc, sc.id));
+      });
       return out;
     }
     for (var i = 0; i < T.cards; i++) out.push(maybeLegend(makeCard(seed + "c" + i, rollPos(r), rollRarity(r, T.odds)), seed + "c" + i));
@@ -393,7 +418,7 @@
   var STYLE_LEAN = { option: { run: 7, pass: -7 }, air: { pass: 7, run: -5 }, power: { run: 6, runD: 3 }, defense: { cov: 5, rush: 4, runD: 4 },
                      balanced: {}, dual: { run: 4, pass: 3 }, spread: { run: 5, pass: 2 } };
   function cardAt(seed, pos, ovr) {
-    var rar = ovr >= 86 ? "l" : ovr >= 78 ? "e" : ovr >= 68 ? "r" : "c", c = makeCard(seed, pos, rar), r = rng(seed + "o");
+    var rar = ovr >= 86 ? "l" : ovr >= 74 ? "e" : ovr >= 66 ? "r" : "c", c = makeCard(seed, pos, rar), r = rng(seed + "o");
     var target = Math.max(45, Math.min(97, ovr + between(r, -4, 4))), d = target - c.ovr;
     c.ovr = target; for (var k in c.at) c.at[k] = Math.max(35, Math.min(99, c.at[k] + d));
     return c;
@@ -960,7 +985,7 @@
   function trained(feed) { var n = {}; Object.keys(feed || {}).forEach(function (k) { var t = feed[k]; if (t) n[t] = Math.min(TRAIN_MAX, (n[t] || 0) + 1); }); return n; }
   function boosted(card, plus) { if (!card || !plus) return card; var c = JSON.parse(JSON.stringify(card)); c.ovr = Math.min(99, c.ovr + plus); for (var k in c.at) c.at[k] = Math.min(99, c.at[k] + plus); c.plus = plus; return c; }
 
-  var API = { rng: rng, SLOTS: SLOTS, POS: POS, AT: AT, RAR: RAR, PACKS: PACKS, ORDER: ORDER, makeCard: makeCard, rollPack: rollPack, sellValue: sellValue,
+  var API = { rng: rng, SLOTS: SLOTS, POS: POS, AT: AT, RAR: RAR, CAPTAIN_OPTIONS: CAPTAIN_OPTIONS, PACKS: PACKS, ORDER: ORDER, makeCard: makeCard, makeCaptain: makeCaptain, rollPack: rollPack, sellValue: sellValue,
     teamRatings: teamRatings, CPU: CPU, cpuTeam: cpuTeam, OFF_PLAYS: OFF_PLAYS, DEF_PLAYS: DEF_PLAYS, MATCH: MATCH, newGame: newGame, runPlay: runPlay, fourth: fourth, cpu4th: cpu4th, cpuCall: cpuCall, replay: replay, fgDist: fgDist,
     ladderReward: ladderReward, REAL: REAL, skinOf: skinOf, SKIN_REAL: SKIN_REAL, canCraft: canCraft, craft: craft, craftId: craftId, craftKey: craftKey, preferOf: preferOf, favor: favor, teamDrop: teamDrop, DROPS_PER_DAY: DROPS_PER_DAY, LADDER_N: LADDER_N, ALLSTARS: ALLSTARS, teamDrops: teamDrops, realize: realize, unrealize: unrealize, ROSTERS: ROSTERS, ARC: ARC, DIRS: DIRS, FW: FW, TICK: TICK, arcStart: arcStart, arcStep: arcStep, arcApply: arcApply, arcRun: arcRun, cpuDrive: cpuDrive, replayArcade: replayArcade, carrier: carrier, LEGENDS: LEGENDS, legendCard: legendCard, REPEAT_WIN: REPEAT_WIN, REPEAT_PER_DAY: REPEAT_PER_DAY, TRAIN_MAX: TRAIN_MAX, trained: trained, boosted: boosted,
     krApply: krApply, PLAY_NAMES: PLAY_NAMES, pat: pat, patSetup2: patSetup2, patApply: patApply, settle: settle, fgNeed: fgNeed, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl };
