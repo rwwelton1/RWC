@@ -42,16 +42,11 @@
     l: { n: "Legend", ovr: [86, 96], sell: 600, col: "#f5b301" }
   };
 
-  // ── starter pack featured captain options (mixed positions) ──
+  // ── starter pack featured captain options (QB, RB, WR only) ──
   var CAPTAIN_OPTIONS = [
     { pos: "QB", label: "Field General QB", desc: "Anchor the passing attack" },
     { pos: "RB", label: "Workhorse RB",     desc: "Control the ground game" },
-    { pos: "WR", label: "Go-To WR",         desc: "Stretch the field" },
-    { pos: "TE", label: "Seam TE",          desc: "Move the chains and block" },
-    { pos: "DL", label: "Edge Disruptor",   desc: "Pressure the pocket" },
-    { pos: "LB", label: "Signal Caller LB", desc: "Quarterback the defense" },
-    { pos: "CB", label: "Lockdown CB",      desc: "Take away a side of the field" },
-    { pos: "S",  label: "Center Fielder S", desc: "Patrol the deep third" }
+    { pos: "WR", label: "Go-To WR",         desc: "Stretch the field" }
   ];
 
   // ── packs: the harder the task, the better the odds ──
@@ -96,13 +91,13 @@
       n: pick(r, FIRST) + " " + pick(r, LAST), num: between(r, nr[0], nr[1]), home: pick(r, HOME),
       look: { skin: between(r, 0, 5), kit: between(r, 0, 11), hair: between(r, 0, 3) } };
   }
-  // Featured Rare Team Captain for the starter squad (66–73 OVR)
+  // Featured Rare Team Captain for the starter squad (always 73 OVR, QB/RB/WR only)
   function makeCaptain(seed, pos) {
     var r = rng(seed + "~cap");
     var eligible = CAPTAIN_OPTIONS.map(function (o) { return o.pos; });
     var capPos = eligible.indexOf(pos) >= 0 ? pos : pick(r, eligible);
     var card = makeCard(seed, capPos, "r");
-    card.ovr = between(r, Math.max(RAR.r.ovr[0], 73), RAR.r.ovr[1]);
+    card.ovr = 73;
     card.isCaptain = true;
     var pAttrs = POS[capPos].at;
     if (pAttrs[0]) card.at[pAttrs[0]] = Math.min(99, card.ovr + 5);
@@ -111,7 +106,7 @@
   }
   // Roll a whole pack. Returns an array of cards.
   // old: roll with earlier odds (true = before crafting, 2 = the first cut), only to recognise packs rolled back then
-  // captainPos: optional position from CAPTAIN_OPTIONS ("QB", "RB", "WR", "TE", "DL", "LB", "CB", "S") for starter pack captain selection
+  // captainPos: optional "QB" | "RB" | "WR" for starter pack captain selection
   function rollPack(tier, seed, prefer, old, captainPos) {
     var T0 = PACKS[tier], T = old === 2 && T0.odds2 ? { cards: T0.cards, odds: T0.odds2, min: T0.min2 } : old && T0.odds1 ? { cards: T0.cards, odds: T0.odds1, min: T0.min1 } : T0, r = rng(seed + "~pack"), out = [];
     if (tier === "starter") {
