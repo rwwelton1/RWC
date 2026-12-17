@@ -1,3 +1,4 @@
+
 /* bowl8.js — 8-Bit Bowl's shared rules: positions, ratings, packs, card rolls.
    Used by the game page (8bitbowl.html) and by the coin job (coins.mjs), so a card
    rolled on the server and a card drawn in the app follow exactly the same rules. */
@@ -44,10 +45,10 @@
 
   // ── packs: the harder the task, the better the odds ──
   var PACKS = {
-    bronze:  { n: "Bronze Pack",  cards: 3,  price: 100,  odds: { c: .95, r: .045, e: .005, l: 0 }, odds2: { c: .90, r: .09, e: .01, l: 0 },    odds1: { c: .80, r: .18, e: .02, l: 0 },   min: null, min2: null, min1: null, col: "#c47a3a" },
-    silver:  { n: "Silver Pack",  cards: 4,  price: 300,  odds: { c: .82, r: .16, e: .017, l: .003 }, odds2: { c: .78, r: .19, e: .025, l: .005 }, odds1: { c: .60, r: .32, e: .07, l: .01 }, min: null, min2: "r", min1: "r",  col: "#b8c0cc" },
-    gold:    { n: "Gold Pack",    cards: 5,  price: 750,  odds: { c: .70, r: .24, e: .05, l: .01 }, odds2: { c: .58, r: .32, e: .08, l: .02 },  odds1: { c: .40, r: .40, e: .17, l: .03 }, min: "r", min2: "r", min1: "e",  col: "#f2c230" },
-    elite:   { n: "Elite Pack",   cards: 5,  price: 2000, odds: { c: .45, r: .42, e: .11, l: .02 }, odds2: { c: .35, r: .45, e: .16, l: .04 },  odds1: { c: .15, r: .45, e: .30, l: .10 }, min: "e", min2: "e", min1: "e",  col: "#a855f7" },
+    bronze:  { n: "Bronze Pack",  cards: 3,  price: 150,  odds: { c: .96, r: .035, e: .005, l: 0 }, odds2: { c: .92, r: .072, e: .008, l: 0 },  odds1: { c: .85, r: .136, e: .014, l: 0 }, min: null, min2: null, min1: null, col: "#c47a3a" },
+    silver:  { n: "Silver Pack",  cards: 4,  price: 450,  odds: { c: .86, r: .128, e: .01, l: .002 }, odds2: { c: .80, r: .175, e: .02, l: .005 }, odds1: { c: .68, r: .27, e: .042, l: .008 }, min: null, min2: "r", min1: "r",  col: "#b8c0cc" },
+    gold:    { n: "Gold Pack",    cards: 5,  price: 1150, odds: { c: .75, r: .215, e: .03, l: .005 }, odds2: { c: .65, r: .285, e: .055, l: .01 }, odds1: { c: .50, r: .37, e: .11, l: .02 }, min: null, min2: "r", min1: "r",  col: "#f2c230" },
+    elite:   { n: "Elite Pack",   cards: 5,  price: 2800, odds: { c: .52, r: .40, e: .068, l: .012 }, odds2: { c: .40, r: .455, e: .12, l: .025 }, odds1: { c: .22, r: .46, e: .25, l: .07 }, min: "r", min2: "r", min1: "e",  col: "#a855f7" },
     starter: { n: "Starter Squad", cards: 14, price: 0,   odds: null, min: null, col: "#5dba4a" }
   };
   var ORDER = ["c", "r", "e", "l"];
@@ -178,7 +179,7 @@
   // A Legend-rarity pull has a 1 in 3 chance to be one of the Legends instead of a made-up player.
   function maybeLegend(card, seed) {
     if (!card || card.r !== "l") return card;
-    var r = rng(seed + "~lg"); if (r() >= 1 / 3) return card;
+    var r = rng(seed + "~lg"); if (r() >= 1 / 5) return card;
     return legendCard(LEGENDS[Math.floor(r() * LEGENDS.length)], seed);
   }
   function sellValue(card) { return (RAR[card.r] || RAR.c).sell; }
@@ -306,7 +307,7 @@
   }
   // Undo realize() on a stored card that remembers its made-up identity.
   // Owned players come up more often (30% of non-Legend cards, same position). Names only, never stats.
-  var P_OWN = 0.3;
+  var P_OWN = 0.25;
   function putPlayer(c, p) { var T = teamOf(p.team); c.n = p.n; c.num = p.num; c.home = T ? T.n : ""; c.tm = p.team; if (p.arch && POS[c.pos].arch.indexOf(p.arch) >= 0) c.arch = p.arch;
     if (T) c.look = { skin: c.look ? c.look.skin : 0, kit: T.kit, hair: c.look ? c.look.hair : 0 }; return c; }
   function preferOf(cards) { buildPool(); var out = [], seen = {}; (cards || []).forEach(function (c) { if (!c || c.lg || !c.tm || !c.n) return; var k = c.tm + "|" + c.n + "|" + c.pos; if (seen[k]) return;
@@ -317,11 +318,11 @@
   var DROPS_PER_DAY = 1e9;
   function teamDrop(cpuId, seed) { buildPool(); var r = rng(seed + "~drop"), roll = r(), AS = teamOf(cpuId);
     if (AS && AS.as) { var tq = CPU[AS.as.from + Math.floor(r() * (AS.as.to - AS.as.from + 1))].id;
-      if (roll < 0.25) { var Ls = LEGENDS.filter(function (L) { return L.team === tq; }); if (Ls.length) { var lc0 = legendCard(Ls[Math.floor(r() * Ls.length)], seed + "L"); return REAL ? realize(lc0, lc0.id) : lc0; } }
+      if (roll < 0.10) { var Ls = LEGENDS.filter(function (L) { return L.team === tq; }); if (Ls.length) { var lc0 = legendCard(Ls[Math.floor(r() * Ls.length)], seed + "L"); return REAL ? realize(lc0, lc0.id) : lc0; } }
       cpuId = tq; roll = 1; }
-    if (roll < 0.05) { for (var li = 0; li < LEGENDS.length; li++) if (LEGENDS[li].team === cpuId) { var lc = legendCard(LEGENDS[li], seed + "L"); return REAL ? realize(lc, lc.id) : lc; } }
+    if (roll < 0.015) { for (var li = 0; li < LEGENDS.length; li++) if (LEGENDS[li].team === cpuId) { var lc = legendCard(LEGENDS[li], seed + "L"); return REAL ? realize(lc, lc.id) : lc; } }
     var all = []; var tp = TEAMPOOL[cpuId] || {}; Object.keys(tp).forEach(function (pos) { all = all.concat(tp[pos]); }); if (!all.length) return null;
-    var p = all[Math.floor(r() * all.length)], q = r(), rar = q < 0.7 ? "c" : q < 0.95 ? "r" : "e";
+    var p = all[Math.floor(r() * all.length)], q = r(), rar = q < 0.88 ? "c" : q < 0.985 ? "r" : "e";
     return putPlayer(makeCard(seed + "d", p.pos, rar), p); }
   // three players to choose from after a win (the first is the one older pages gave)
   function teamDrops(cpuId, seed) { var out = [], seen = {}, sfx = ["", "~b", "~c", "~d", "~e", "~f", "~g", "~h"];
@@ -944,8 +945,8 @@
           var c = JSON.parse(JSON.stringify(cand[z])); c.id = "as" + A.k + side[0] + j; c.ovr = Math.min(99, c.ovr + 3); for (var k in c.at) c.at[k] = Math.min(99, c.at[k] + 3); return c; } return null; };
     var off = SLOTS.off.map(function (p, j) { return best("off", j); }), def = SLOTS.def.map(function (p, j) { return best("def", j); });
     return { id: T.id, n: T.n, short: T.short, style: T.style, kit: T.kit, blurb: T.blurb, off: off, def: def, R: teamRatings(off, def), as: A }; }
-  function ladderReward(i) { if (CPU[i] && CPU[i].as) return { pack: "elite", coins: 200 + 200 * CPU[i].as.k }; return { pack: i >= 34 ? "elite" : i >= 13 ? "gold" : "silver", coins: 50 + 12 * i }; }
-  var REPEAT_WIN = 10, REPEAT_PER_DAY = 3;
+  function ladderReward(i) { if (CPU[i] && CPU[i].as) return { pack: "elite", coins: 150 + 150 * CPU[i].as.k }; return { pack: i >= 34 ? "elite" : i >= 16 ? "gold" : "silver", coins: 35 + 10 * i }; }
+  var REPEAT_WIN = 6, REPEAT_PER_DAY = 2;
   // ── training: feed a spare player into another for +1 (max +5) ──
   var TRAIN_MAX = 5;
   // Crafting: two copies of the same real player (not Legends) make one card a tier up, +10 to OVR and every rating.
@@ -955,7 +956,7 @@
   function craft(a, b) { if (!canCraft(a, b)) return null;
     var base = (a.ovr > b.ovr || (a.ovr === b.ovr && a.id < b.id)) ? a : b, c = JSON.parse(JSON.stringify(base));
     delete c.plus; c.id = craftId(a, b); c.r = ORDER[Math.max(ORDER.indexOf(a.r), ORDER.indexOf(b.r)) + 1];
-    c.ovr = Math.min(99, base.ovr + 10); for (var k in c.at) c.at[k] = Math.min(99, c.at[k] + 10); c.cr = (base.cr || 0) + 1; return c; }
+    c.ovr = Math.min(99, base.ovr + 5); for (var k in c.at) c.at[k] = Math.min(99, c.at[k] + 5); c.cr = (base.cr || 0) + 1; return c; }
   function trained(feed) { var n = {}; Object.keys(feed || {}).forEach(function (k) { var t = feed[k]; if (t) n[t] = Math.min(TRAIN_MAX, (n[t] || 0) + 1); }); return n; }
   function boosted(card, plus) { if (!card || !plus) return card; var c = JSON.parse(JSON.stringify(card)); c.ovr = Math.min(99, c.ovr + plus); for (var k in c.at) c.at[k] = Math.min(99, c.at[k] + plus); c.plus = plus; return c; }
 

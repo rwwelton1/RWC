@@ -11,7 +11,7 @@
 // Secret: FIREBASE_SERVICE_ACCOUNT. DRY_RUN=1 prints instead of writing.
 import admin from "firebase-admin";
 import { createRequire } from "module";
-const BOWL8 = createRequire(import.meta.url)("./bowl8.js");   // 8-Bit Bowl's shared card rules
+const BOWL8 = createRequire(import.meta.url)("./bowl8.js");
 
 const DB_URL = "https://rwc-picks-default-rtdb.firebaseio.com";
 const DRY = !!process.env.DRY_RUN, NOW = Date.now(), D = 864e5;
@@ -29,29 +29,26 @@ const safe = (s) => String(s).replace(/[.#$\[\]\/]/g, "_");
 
 // ── what things pay ──────────────────────────────────────────────────────────
 export const PAY = {
-  welcome: 100,                       // everyone starts with this
-  pick: 1,                            // each pick on a game that's been graded
-  correct: 3,                         // extra for each pick you got right (push: +1)
-  weekWin: 25,                        // best score in a week / matchweek / round
-  place: { 1: 200, 2: 100, 3: 50 },   // pool finish
-  finished: 20,                       // finished a pool outside the top 3
-  psPlay: 1, psWin: 2,                // Prophescore: each graded play, plus a win
+  welcome: 100,
+  pick: 1,
+  correct: 3,
+  weekWin: 25,
+  place: { 1: 200, 2: 100, 3: 50 },
+  finished: 20,
+  psPlay: 1, psWin: 2,
 };
 
 // ── the store ───────────────────────────────────────────────────────────────
-// k: emoji | theme | logo | card | font. p: price. v: the emoji, theme id, ESPN team id, or card id.
 export const CATALOG = {
-  // Themes change the whole look of the app (colours, fonts, cards, backgrounds). pv drives the store preview.
-  th_bcast07:    { k: "theme", p: 600, n: "Primetime '07",   v: "bcast07",    pv: { bg: "#0d0f13", card: "#1a1d23", ink: "#f5f5f5", acc: "#e1251b", f: "'Oswald',sans-serif", it: 1 }, d: "Mid-2000s sports broadcast: chrome, gloss and red lower-thirds" },
+  th_bcast07:    { k: "theme", p: 600, n: "Primetime '07", v: "bcast07", pv: { bg: "#0d0f13", card: "#1a1d23", ink: "#f5f5f5", acc: "#e1251b", f: "'Oswald',sans-serif", it: 1 }, d: "Mid-2000s sports broadcast: chrome, gloss and red lower-thirds" },
   th_scoreboard: { k: "theme", p: 500, n: "Stadium Scoreboard", v: "scoreboard", pv: { bg: "#050505", card: "#0e0e0e", ink: "#ffcf4a", acc: "#ffb000", f: "'VT323',monospace" }, d: "Amber LED lights on black" },
-  th_gridiron:   { k: "theme", p: 400, n: "Gridiron",        v: "gridiron",   pv: { bg: "#2f7d32", card: "#ffffff", ink: "#102414", acc: "#ffd23f", f: "'Graduate',serif" }, d: "Turf, yard lines and varsity lettering" },
-  th_hardwood:   { k: "theme", p: 400, n: "Hardwood",        v: "hardwood",   pv: { bg: "#d9a066", card: "#fffaf2", ink: "#2a1806", acc: "#ff7a1a", f: "'Bungee',sans-serif" }, d: "Court planks and basketball orange" },
-  th_ballpark:   { k: "theme", p: 400, n: "Ballpark '55",    v: "ballpark",   pv: { bg: "#f3ead7", card: "#fffdf6", ink: "#1d2b4f", acc: "#c8102e", f: "'Yellowtail',cursive" }, d: "Vintage baseball: cream, navy and stitched script" },
-  th_rink:       { k: "theme", p: 400, n: "Center Ice",      v: "rink",       pv: { bg: "#eef6fb", card: "#ffffff", ink: "#0b2545", acc: "#d62828", f: "'Bebas Neue',sans-serif" }, d: "Fresh ice with red and blue lines" },
-  th_arcade:     { k: "theme", p: 500, n: "16-Bit Sports",   v: "arcade",     pv: { bg: "#0b0b2b", card: "#15154a", ink: "#f1f1ff", acc: "#ff3fa4", f: "'Press Start 2P',monospace" }, d: "Retro sports video game, pixels and all" },
-  th_boxscore:   { k: "theme", p: 300, n: "Box Score",       v: "boxscore",   pv: { bg: "#efece4", card: "#fbfaf6", ink: "#1a1a1a", acc: "#1a1a1a", f: "Georgia,serif", it: 1 }, d: "The morning sports page in black and white" },
+  th_gridiron:   { k: "theme", p: 400, n: "Gridiron", v: "gridiron", pv: { bg: "#2f7d32", card: "#ffffff", ink: "#102414", acc: "#ffd23f", f: "'Graduate',serif" }, d: "Turf, yard lines and varsity lettering" },
+  th_hardwood:   { k: "theme", p: 400, n: "Hardwood", v: "hardwood", pv: { bg: "#d9a066", card: "#fffaf2", ink: "#2a1806", acc: "#ff7a1a", f: "'Bungee',sans-serif" }, d: "Court planks and basketball orange" },
+  th_ballpark:   { k: "theme", p: 400, n: "Ballpark '55", v: "ballpark", pv: { bg: "#f3ead7", card: "#fffdf6", ink: "#1d2b4f", acc: "#c8102e", f: "'Yellowtail',cursive" }, d: "Vintage baseball: cream, navy and stitched script" },
+  th_rink:       { k: "theme", p: 400, n: "Center Ice", v: "rink", pv: { bg: "#eef6fb", card: "#ffffff", ink: "#0b2545", acc: "#d62828", f: "'Bebas Neue',sans-serif" }, d: "Fresh ice with red and blue lines" },
+  th_arcade:     { k: "theme", p: 500, n: "16-Bit Sports", v: "arcade", pv: { bg: "#0b0b2b", card: "#15154a", ink: "#f1f1ff", acc: "#ff3fa4", f: "'Press Start 2P',monospace" }, d: "Retro sports video game, pixels and all" },
+  th_boxscore:   { k: "theme", p: 300, n: "Box Score", v: "boxscore", pv: { bg: "#efece4", card: "#fbfaf6", ink: "#1a1a1a", acc: "#1a1a1a", f: "Georgia,serif", it: 1 }, d: "The morning sports page in black and white" },
 
-  // College logos as your profile picture (team logos from ESPN). v = ESPN team id.
   lg_333: { k: "logo", p: 250, n: "Alabama", v: 333 },
   lg_61: { k: "logo", p: 250, n: "Georgia", v: 61 },
   lg_194: { k: "logo", p: 250, n: "Ohio State", v: 194 },
@@ -105,7 +102,7 @@ export const CATALOG = {
   lg_349: { k: "logo", p: 100, n: "Army", v: 349 },
   lg_2005: { k: "logo", p: 100, n: "Air Force", v: 2005 },
   lg_2426: { k: "logo", p: 100, n: "Navy", v: 2426 },
-  // Name plates: a sports-themed plate behind your name everywhere it shows (styles in scorecery.css).
+
   nc_tcard: { k: "card", p: 150, n: "Rookie Card", v: "tcard", d: "Trading card frame" },
   nc_ticket: { k: "card", p: 150, n: "Ticket Stub", v: "ticket", d: "Admit one" },
   nc_yard: { k: "card", p: 200, n: "Yard Lines", v: "yard", d: "Turf with chalk lines" },
@@ -123,7 +120,7 @@ export const CATALOG = {
   nc_holo: { k: "card", p: 600, n: "Holo Rookie", v: "holo", d: "Shiny chase card" },
   nc_hof: { k: "card", p: 700, n: "Hall of Fame", v: "hof", d: "Bronze plaque" },
   nc_gold: { k: "card", p: 800, n: "Championship Gold", v: "gold", d: "Solid gold" },
-  // Team-style fonts: your name and your comments.
+
   tf_broadcast: { k: "font", p: 450, n: "Primetime '07", v: "broadcast", d: "Broadcast italic caps" },
   tf_led: { k: "font", p: 400, n: "LED Board", v: "led", d: "Glowing scoreboard dots" },
   tf_varsity: { k: "font", p: 300, n: "Varsity Jersey", v: "varsity", d: "Collegiate block" },
@@ -144,7 +141,7 @@ export const CATALOG = {
   tf_speed: { k: "font", p: 400, n: "Speedway", v: "speed", d: "Racing stripes" },
   tf_pirate: { k: "font", p: 400, n: "Jolly Roger", v: "pirate", d: "Pirate blackletter" },
   tf_neon: { k: "font", p: 500, n: "Sports Bar", v: "neon", d: "Neon tube lines" },
-  // Profile emoji packs (the free set stays free). g = pack.
+
   em_tiger: { k: "emoji", p: 120, v: "🐯", n: "Tiger", g: "Mascots" },
   em_bison: { k: "emoji", p: 120, v: "🦬", n: "Bison", g: "Mascots" },
   em_gator: { k: "emoji", p: 120, v: "🐊", n: "Gator", g: "Mascots" },
@@ -192,8 +189,7 @@ export const CATALOG = {
   em_bag: { k: "emoji", p: 500, v: "💰", n: "Bag", g: "Legends" },
 };
 
-// Retro and 2000s logos: every image in logos/retro and logos/2000s goes in the store.
-// The file name becomes the team name, so dropping a new file in the folder adds it.
+// Retro and 2000s logos
 import { readdirSync } from "fs";
 const NOISE = /\b(logos?|primary|alternate|alt|secondary|wordmark|helmet|athletics|university|college|ncaa|football|old|retro|\d{4}s?)\b/gi;
 function teamName(file) {
@@ -207,9 +203,8 @@ for (const [era, label, price] of [["retro", "Retro", 300], ["2000s", "2000s", 2
 }
 
 // ── the ledger ──────────────────────────────────────────────────────────────
-const LED = {}, ADD = {};                 // what's been paid / what to add this run
+const LED = {}, ADD = {};
 async function ledgerOf(uid) { if (!(uid in LED)) LED[uid] = (await val(`coins/${uid}/led`)) || {}; return LED[uid]; }
-// Pay up to `total` for `key`: only the part not paid before.
 async function pay(uid, key, total, why) {
   if (!uid || !(total > 0)) return;
   const L = await ledgerOf(uid), k = safe(key), had = Number(L[k]) || 0;
@@ -218,36 +213,42 @@ async function pay(uid, key, total, why) {
 }
 
 // ── 8-Bit Bowl packs ─────────────────────────────────────────────────────────
-// Packs are rolled here (never in the app), stored under bowl8/<uid>/packs, and opened in the app.
-const B8_START = Date.parse("2026-12-08T00:00:00Z");   // only things that finish after launch earn packs
+const B8_START = Date.parse("2026-12-08T00:00:00Z");
 const B8LED = {}, B8ADD = {};
 async function b8led(uid) { if (!(uid in B8LED)) B8LED[uid] = (await val(`bowl8/${uid}/led`)) || {}; return B8LED[uid]; }
-// cards a player owns right now (for "players you own come up more often" and for checking names on packs the page rolled)
-async function ownedCards(uid) { const packs = (await val(`bowl8/${uid}/packs`)) || {}, stock = (await val(`bowl8/${uid}/stock`)) || {}, sold = (await val(`bowl8/${uid}/sold`)) || {}, feed = (await val(`bowl8/${uid}/feed`)) || {}, out = [];
+async function ownedCards(uid) {
+  const packs = (await val(`bowl8/${uid}/packs`)) || {}, stock = (await val(`bowl8/${uid}/stock`)) || {}, sold = (await val(`bowl8/${uid}/sold`)) || {}, feed = (await val(`bowl8/${uid}/feed`)) || {}, out = [];
   Object.values(packs).forEach((p) => { if (p && p.open) Object.values(p.cards || {}).forEach((c) => { if (c && !sold[c.id] && !feed[c.id]) out.push(c); }); });
   Object.values(stock).forEach((sh) => Object.values(sh || {}).forEach((p) => { if (p && p.own && p.open) Object.values(p.cards || {}).forEach((c) => { if (c && !sold[c.id] && !feed[c.id]) out.push(c); }); }));
-  return out; }
+  return out;
+}
 const coreOf = (c) => c ? [c.id, c.pos, c.r, c.ovr, JSON.stringify(c.at), c.lg || ""].join("|") : "";
-// a pack the page rolled: stats must be the real roll; a name may be the default player or one the player already owns (the 30% owned-player boost)
-// TRUST_PACKS: packs are awarded and recorded immediately by the page, so the job no longer re-rolls, replaces or deletes them (it still verifies wins and pays Scoins).
-// Set to false to bring the pack checks back.
 const TRUST_PACKS = true;
-function checkRolled(got, want, ownList) { if (TRUST_PACKS) return null; const ids = Object.keys(want).sort(), ownKeys = new Set((ownList || []).filter((c) => !(c.id in want)).map((c) => `${c.tm}|${c.n}|${c.pos}`)); if (JSON.stringify(Object.keys(got || {}).sort()) !== JSON.stringify(ids)) return { cards: want };
+function checkRolled(got, want, ownList) {
+  if (TRUST_PACKS) return null;
+  const ids = Object.keys(want).sort(), ownKeys = new Set((ownList || []).filter((c) => !(c.id in want)).map((c) => `${c.tm}|${c.n}|${c.pos}`));
+  if (JSON.stringify(Object.keys(got || {}).sort()) !== JSON.stringify(ids)) return { cards: want };
   const fix = {}; let bad = false;
-  for (const id of ids) { const g = got[id], w = want[id]; if (coreOf(g) !== coreOf(w)) return { cards: want };
-    if (!w.lg && (g.n !== w.n || g.tm !== w.tm) && !ownKeys.has(`${g.tm}|${g.n}|${g.pos}`)) { fix[id] = w; bad = true; } }
-  return bad ? { fix } : null; }
-// the player picked after a win must be one of the three offered
-async function checkDrop(uid, dk, cpuId, gid, got) { if (TRUST_PACKS) return; const opts = BOWL8.teamDrops(cpuId, `${uid}~drop~${gid}`);
+  for (const id of ids) {
+    const g = got[id], w = want[id];
+    if (coreOf(g) !== coreOf(w)) return { cards: want };
+    if (!w.lg && (g.n !== w.n || g.tm !== w.tm) && !ownKeys.has(`${g.tm}|${g.n}|${g.pos}`)) { fix[id] = w; bad = true; }
+  }
+  return bad ? { fix } : null;
+}
+async function checkDrop(uid, dk, cpuId, gid, got) {
+  if (TRUST_PACKS) return;
+  const opts = BOWL8.teamDrops(cpuId, `${uid}~drop~${gid}`);
   const ok = got.length === 1 && opts.some((w) => coreOf(got[0]) === coreOf(w) && got[0].n === w.n && got[0].tm === w.tm);
-  if (!ok && opts[0] && !DRY) await db.ref(`bowl8/${uid}/packs/${dk}`).update({ tier: "drop", cards: { [opts[0].id]: opts[0] } }); }
+  if (!ok && opts[0] && !DRY) await db.ref(`bowl8/${uid}/packs/${dk}`).update({ tier: "drop", cards: { [opts[0].id]: opts[0] } });
+}
 async function grantPack(uid, key, tier, why) {
   if (!uid || !BOWL8.PACKS[tier]) return;
   const L = await b8led(uid), k = safe(key); if (L[k]) return;
   L[k] = NOW; (B8ADD[uid] ||= []).push({ k, tier, why });
 }
 
-// ── weekly pools: NFL, CFB, EPL, Bowl Season ─────────────────────────────────
+// ── weekly pools ─────────────────────────────────────────────────────────────
 const WEEKLY = { nfl: { node: "nflpool", conf: false, unit: "week" }, cfb: { node: "cfbpool", conf: true, unit: "week" },
                  epl: { node: "eplpool", conf: false, unit: "matchweek" }, bowl: { node: "bowlpool", conf: false, unit: "bowl" } };
 const done = (p, cfg) => !!(p && p.side && (!cfg.conf || Number(p.conf) > 0));
@@ -263,12 +264,14 @@ async function weekly(gid, pid, players, gname) {
     const picks = (await val(`${base}/picks/${w}`)) || {}, label = (labels || {})[w] || w, pts = {};
     for (const uid of players) {
       const mine = picks[uid] || {}; let n = 0, s = 0;
-      graded.forEach((id) => { const p = mine[id], r = res[id]; if (!done(p, cfg)) return; n += PAY.pick;
+      graded.forEach((id) => {
+        const p = mine[id], r = res[id]; if (!done(p, cfg)) return; n += PAY.pick;
         const c = cfg.conf ? Number(p.conf) || 0 : 1;
-        if (r === "push") { n += 1; s += c / 2; } else if (p.side === r) { n += PAY.correct; s += c; } });
+        if (r === "push") { n += 1; s += c / 2; }
+        else if (p.side === r) { n += PAY.correct; s += c; }
+      });
       pts[uid] = s;
       await pay(uid, `wk~${gid}~${pid}~${tag}~${w}`, n, `${gname}: ${label} picks`);
-      // 8-Bit Bowl: a Bronze pack for playing the week, and another for every 5 correct picks
       const right = graded.filter((id) => done(mine[id], cfg) && mine[id].side === res[id]).length;
       if (n > 0 && ids.every((id) => res[id]) && lastTs >= B8_START) {
         await grantPack(uid, `wk~${gid}~${pid}~${tag}~${w}`, "bronze", `${gname}: played ${label}`);
@@ -301,7 +304,7 @@ async function finish(gid, pid, players, gname, poolName) {
   }
 }
 
-// ── Prophescore: graded plays ───────────────────────────────────────────────
+// ── Prophescore ─────────────────────────────────────────────────────────────
 const PS = { nfl: "spread", cfb: "spread", cbb: "spread", nhl: "ml2", epl: "ml3" };
 function grade(m, p, as, hs) {
   if (m === "spread") { if (p.line == null) return null; const d = (hs - as) + Number(p.line); const v = p.side === "home" ? d : -d; return v > 0 ? "W" : v < 0 ? "L" : "P"; }
@@ -318,7 +321,12 @@ async function prophescore() {
         const R = (results || {})[slate] || {};
         for (const [uid, P] of Object.entries(byU || {})) {
           let n = 0, wins = 0, newest = 0;
-          for (const [gid, p] of Object.entries(P || {})) { const r = R[gid]; if (!p || !r || r.as == null) continue; const g = grade(m, p, Number(r.as), Number(r.hs)); if (!g) continue; n += PAY.psPlay + (g === "W" ? PAY.psWin : 0); if (g === "W") wins++; newest = Math.max(newest, Number(p.at) || 0); }
+          for (const [gid, p] of Object.entries(P || {})) {
+            const r = R[gid]; if (!p || !r || r.as == null) continue;
+            const g = grade(m, p, Number(r.as), Number(r.hs)); if (!g) continue;
+            n += PAY.psPlay + (g === "W" ? PAY.psWin : 0); if (g === "W") wins++;
+            newest = Math.max(newest, Number(p.at) || 0);
+          }
           if (wins >= 3 && newest >= B8_START) await grantPack(uid, `ps~${sp}~${y}~${slate}`, "bronze", `Prophescore: ${wins} winners`);
           await pay(uid, `ps~${sp}~${y}~${slate}`, n, `Prophescore ${sp.toUpperCase()} plays`);
         }
@@ -350,133 +358,212 @@ for (const gid of await keys("groups")) {
 }
 await prophescore().catch((e) => console.warn("prophescore:", e.message));
 
-// ── 8-Bit Bowl: starter squad, a sealed pack of each kind on the shelf, and sold players ──
+// ── 8-Bit Bowl ───────────────────────────────────────────────────────────────
 let packsOut0 = 0;
 const b8users = await keys("bowl8");
 if (!DRY) { const rw = {}; BOWL8.CPU.forEach((t, i) => { rw[t.id] = BOWL8.ladderReward(i).coins; }); await db.ref("b8cfg").set({ rw, rep: BOWL8.REPEAT_WIN }); }
-const CLAW = {};   // instant win payouts whose game didn't check out (old pages)
-const INST = {}, OWNK = {}, PREF = {};   // live Scoins shown right away; trued up below once the real payouts are worked out
+const INST = {}, OWNK = {}, PREF = {};
 for (const uid of b8users) {
   try {
-    { const inst = (await val(`coins/${uid}/inst`)) || {}, ks = Object.keys(inst);   // read first: every entry's sale/game is already saved
-      if (ks.length) INST[uid] = { ks, sum: ks.reduce((t, k) => t + (Number(inst[k] && inst[k].n) || 0), 0) }; }
-    // starter squad: the page hands it out on first visit; here we make sure it's the real roll (or hand it out if missing)
-    { const L = await b8led(uid), sp = await val(`bowl8/${uid}/packs/starter`), want = {}, rn = Number(await val(`coins/${uid}/resets`)) || 0;   // each start-over rolls a new squad
+    {
+      const inst = (await val(`coins/${uid}/inst`)) || {}, ks = Object.keys(inst);
+      if (ks.length) INST[uid] = { ks, sum: ks.reduce((t, k) => t + (Number(inst[k] && inst[k].n) || 0), 0) };
+    }
+    {
+      const L = await b8led(uid), sp = await val(`bowl8/${uid}/packs/starter`), want = {}, rn = Number(await val(`coins/${uid}/resets`)) || 0;
       BOWL8.rollPack("starter", `${uid}~starter${rn ? "~" + rn : ""}`).forEach((x) => { want[x.id] = x; });
-      const core = (c) => c ? [c.id, c.pos, c.r, c.ovr, JSON.stringify(c.at)].join("|") : "";   // the stats, not the name on the card
+      const core = (c) => c ? [c.id, c.pos, c.r, c.ovr, JSON.stringify(c.at)].join("|") : "";
       const same = sp && sp.tier === "starter" && JSON.stringify(Object.keys(sp.cards || {}).sort().map((k) => core(sp.cards[k]))) === JSON.stringify(Object.keys(want).sort().map((k) => core(want[k])));
       const up = {};
-      if (!TRUST_PACKS && sp && !same) { up["packs/starter/tier"] = "starter"; up["packs/starter/cards"] = want; }                 // tampered: put the real cards back
+      if (!TRUST_PACKS && sp && !same) { up["packs/starter/tier"] = "starter"; up["packs/starter/cards"] = want; }
       if (sp && (Number(sp.r) || 0) !== rn) { if (rn) up["packs/starter/r"] = rn; else up["packs/starter/r"] = null; }
       if (!sp && !L.starter) up["packs/starter"] = Object.assign({ tier: "starter", why: "Your starter squad", t: NOW, open: true, cards: want }, rn ? { r: rn } : {});
       if (!L.starter) { up["led/starter"] = NOW; L.starter = NOW; }
-      if (Object.keys(up).length) { if (!sp) packsOut0++; if (!DRY) await db.ref(`bowl8/${uid}`).update(up); else console.log("[dry] starter", uid, Object.keys(up)); } }
+      if (Object.keys(up).length) { if (!sp) packsOut0++; if (!DRY) await db.ref(`bowl8/${uid}`).update(up); else console.log("[dry] starter", uid, Object.keys(up)); }
+    }
+
     const stock = (await val(`bowl8/${uid}/stock`)) || {}, up = {}, L0 = await b8led(uid);
-    // real names: give every owned card its real player (remembering the old made-up name), or put the old names back if REAL is off
-    { const allP = (await val(`bowl8/${uid}/packs`)) || {}, ren = {};
-      const fix = (base, cards) => { for (const [cid, c] of Object.entries(cards || {})) { if (!c) continue;
-        if (BOWL8.REAL && !c.tm) { const was = { n: c.n, num: c.num ?? null, home: c.home ?? "", arch: c.arch, look: c.look || null }, nc = BOWL8.realize(JSON.parse(JSON.stringify(c)), cid);
-          if (nc.tm) ren[`${base}/${cid}`] = Object.assign({}, nc, { was }); }
-        else if (!BOWL8.REAL && c.was) ren[`${base}/${cid}`] = BOWL8.unrealize(JSON.parse(JSON.stringify(c))); } };
+    {
+      const allP = (await val(`bowl8/${uid}/packs`)) || {}, ren = {};
+      const fix = (base, cards) => {
+        for (const [cid, c] of Object.entries(cards || {})) {
+          if (!c) continue;
+          if (BOWL8.REAL && !c.tm) {
+            const was = { n: c.n, num: c.num ?? null, home: c.home ?? "", arch: c.arch, look: c.look || null }, nc = BOWL8.realize(JSON.parse(JSON.stringify(c)), cid);
+            if (nc.tm) ren[`${base}/${cid}`] = Object.assign({}, nc, { was });
+          } else if (!BOWL8.REAL && c.was) ren[`${base}/${cid}`] = BOWL8.unrealize(JSON.parse(JSON.stringify(c)));
+        }
+      };
       for (const [pid, pk] of Object.entries(allP)) if (pk) fix(`packs/${pid}/cards`, pk.cards);
-      for (const tier of Object.keys(stock)) for (const [pid, pk] of Object.entries(stock[tier] || {})) if (pk) fix(`stock/${tier}/${pid}/cards`, pk.cards);   // shelf packs too
-      if (Object.keys(ren).length) { if (DRY) console.log(`[dry] ${uid} rename ${Object.keys(ren).length} cards`); else await db.ref(`bowl8/${uid}`).update(ren); } }
+      for (const tier of Object.keys(stock)) for (const [pid, pk] of Object.entries(stock[tier] || {})) if (pk) fix(`stock/${tier}/${pid}/cards`, pk.cards);
+      if (Object.keys(ren).length) { if (DRY) console.log(`[dry] ${uid} rename ${Object.keys(ren).length} cards`); else await db.ref(`bowl8/${uid}`).update(ren); }
+    }
+
     const ownNow = await ownedCards(uid); OWNK[uid] = ownNow; PREF[uid] = BOWL8.preferOf(ownNow); const prefer = PREF[uid], ownKeys = OWNK[uid];
     for (const tier of Object.keys(packPrices)) {
       const shelf = Object.values(stock[tier] || {}).filter((p) => p && !p.own);
-      for (let i = shelf.length; i < 3; i++) { const pid = `${tier}${NOW.toString(36)}${Math.random().toString(36).slice(2, 7)}`; const cards = {}; BOWL8.rollPack(tier, `${uid}~${pid}~${i}`, prefer).forEach((c) => { cards[c.id] = c; }); up[`stock/${tier}/${pid}${i}`] = { tier, t: NOW, cards }; }
+      for (let i = shelf.length; i < 3; i++) {
+        const pid = `${tier}${NOW.toString(36)}${Math.random().toString(36).slice(2, 7)}`, cards = {};
+        BOWL8.rollPack(tier, `${uid}~${pid}~${i}`, prefer).forEach((c) => { cards[c.id] = c; });
+        up[`stock/${tier}/${pid}${i}`] = { tier, t: NOW, cards };
+      }
     }
-    // packs bought straight from the page when the shelf was empty: make sure each is the real numbered roll
+
     for (const tier of Object.keys(stock)) for (const [pid, p] of Object.entries(stock[tier] || {})) {
-      const m = /^buy(\d+)$/.exec(pid); if (!m || !p || TRUST_PACKS) continue; const lk = safe(`stock~${tier}~${pid}`); if (L0[lk]) continue;
+      const m = /^buy(\d+)$/.exec(pid); if (!m || !p || TRUST_PACKS) continue;
+      const lk = safe(`stock~${tier}~${pid}`); if (L0[lk]) continue;
       let want = {}; BOWL8.rollPack(tier, `${uid}~buy~${tier}~${m[1]}`).forEach((x) => { want[x.id] = x; });
       let ck = checkRolled(p.cards, want, ownKeys);
-      for (const ov of [2, true]) { if (!ck || !ck.cards) break; const w1 = {}; BOWL8.rollPack(tier, `${uid}~buy~${tier}~${m[1]}`, null, ov).forEach((x) => { w1[x.id] = x; }); const c1 = checkRolled(p.cards, w1, ownKeys); if (!c1 || !c1.cards) { want = w1; ck = c1; } }   // rolled before the new odds
+      for (const ov of [2, true]) {
+        if (!ck || !ck.cards) break;
+        const w1 = {}; BOWL8.rollPack(tier, `${uid}~buy~${tier}~${m[1]}`, null, ov).forEach((x) => { w1[x.id] = x; });
+        const c1 = checkRolled(p.cards, w1, ownKeys); if (!c1 || !c1.cards) { want = w1; ck = c1; }
+      }
       if (p.tier !== tier || (ck && ck.cards)) { up[`stock/${tier}/${pid}/cards`] = want; up[`stock/${tier}/${pid}/tier`] = tier; }
       else if (ck && ck.fix) for (const [id, w] of Object.entries(ck.fix)) up[`stock/${tier}/${pid}/cards/${id}`] = w;
       up[`led/${lk}`] = NOW; L0[lk] = NOW;
     }
     if (!DRY && Object.keys(up).length) await db.ref(`bowl8/${uid}`).update(up);
-    await ladder(uid, stock).catch((e) => console.warn("ladder", uid, e.message));   // first: wins and team drops, so crafts and sales below can use those cards
-    // crafted cards: both source cards must be real copies of the same player, and the new card must be the exact craft
-    { const packs = (await val(`bowl8/${uid}/packs`)) || {}, feed = (await val(`bowl8/${uid}/feed`)) || {}, Lc = await b8led(uid), own = {}, fix = {};
+    await ladder(uid, stock).catch((e) => console.warn("ladder", uid, e.message));
+
+    {
+      const packs = (await val(`bowl8/${uid}/packs`)) || {}, feed = (await val(`bowl8/${uid}/feed`)) || {}, Lc = await b8led(uid), own = {}, fix = {};
       Object.entries(packs).forEach(([pid, p]) => { if (p && !pid.startsWith("craft~")) Object.values(p.cards || {}).forEach((c) => { own[c.id] = c; }); });
       Object.values(stock).forEach((sh) => Object.values(sh || {}).forEach((p) => { if (p && p.own) Object.values(p.cards || {}).forEach((c) => { own[c.id] = c; }); }));
       const crafts = Object.entries(packs).filter(([pid, p]) => pid.startsWith("craft~") && p).sort((x, y) => (x[1].t || 0) - (y[1].t || 0));
-      for (const [pid, p] of crafts) { const id = pid.slice(6), card = (p.cards || {})[id];
+      for (const [pid, p] of crafts) {
+        const id = pid.slice(6), card = (p.cards || {})[id];
         if (Lc[safe(pid)]) { if (card) own[id] = card; continue; }
         const a = own[p.fa], b = own[p.fb], want = a && b ? BOWL8.craft(a, b) : null, tag = `cr~${id}`;
         const core = (c) => c ? [c.id, c.pos, c.r, c.ovr, JSON.stringify(c.at), c.n].join("|") : "";
-        if (TRUST_PACKS ? !!card : want && want.id === id && feed[p.fa] === tag && feed[p.fb] === tag && core(want) === core(card)) { own[id] = card; fix[`led/${safe(pid)}`] = NOW; }
-        else { fix[`packs/${pid}`] = null; if (feed[p.fa] === tag) fix[`feed/${p.fa}`] = null; if (feed[p.fb] === tag) fix[`feed/${p.fb}`] = null; console.log(`craft ${uid} ${pid} rejected`); } }
-      if (Object.keys(fix).length) { if (DRY) console.log(`[dry] ${uid} crafts`, Object.keys(fix)); else await db.ref(`bowl8/${uid}`).update(fix); } }
-    // sold players pay out once (only cards the player really owns)
+        if (TRUST_PACKS) {
+          if (card) { own[id] = card; fix[`led/${safe(pid)}`] = NOW; }
+          else console.warn(`craft ${uid} ${pid} is incomplete; preserved for review`);
+        } else if (want && want.id === id && feed[p.fa] === tag && feed[p.fb] === tag && core(want) === core(card)) {
+          own[id] = card; fix[`led/${safe(pid)}`] = NOW;
+        } else {
+          console.warn(`craft ${uid} ${pid} could not be verified; preserved for review`);
+        }
+      }
+      if (Object.keys(fix).length) { if (DRY) console.log(`[dry] ${uid} crafts`, Object.keys(fix)); else await db.ref(`bowl8/${uid}`).update(fix); }
+    }
+
     const sold = (await val(`bowl8/${uid}/sold`)) || {};
     if (Object.keys(sold).length) {
       const packs = (await val(`bowl8/${uid}/packs`)) || {}, own = {};
       Object.values(packs).forEach((p) => Object.values((p && p.cards) || {}).forEach((c) => { own[c.id] = c; }));
       Object.values(stock).forEach((sh) => Object.values(sh || {}).forEach((p) => { if (p && p.own) Object.values(p.cards || {}).forEach((c) => { own[c.id] = c; }); }));
       const fedAway = (await val(`bowl8/${uid}/feed`)) || {};
-      const freeSquad = new Set(packs.starter && packs.starter.r ? Object.keys(packs.starter.cards || {}) : []);   // a start-over squad sells for nothing
-      for (const cid of Object.keys(sold)) { const c = own[cid]; if (c && !fedAway[cid] && !freeSquad.has(cid)) await pay(uid, `sell~${cid}`, BOWL8.sellValue(c), `Sold ${c.n} (${c.pos})`); }
+      const freeSquad = new Set(packs.starter && packs.starter.r ? Object.keys(packs.starter.cards || {}) : []);
+      for (const cid of Object.keys(sold)) {
+        const c = own[cid]; if (c && !fedAway[cid] && !freeSquad.has(cid)) await pay(uid, `sell~${cid}`, BOWL8.sellValue(c), `Sold ${c.n} (${c.pos})`);
+      }
     }
   } catch (e) { console.warn("bowl8", uid, e.message); }
 }
-// ── 8-Bit Bowl ladder: replay each submitted game; real wins pay out ──
+
+// ── 8-Bit Bowl ladder ────────────────────────────────────────────────────────
 async function ladder(uid, stock) {
   const games = (await val(`bowl8/${uid}/games`)) || {}, packs = (await val(`bowl8/${uid}/packs`)) || {};
-  const early = Object.keys(packs).filter((k) => k.startsWith("ladder~"));   // reward packs the page handed out right after a win
+  const early = Object.keys(packs).filter((k) => k.startsWith("ladder~"));
   if (!Object.keys(games).length && !early.length) return;
   const L = await b8led(uid), feed = (await val(`bowl8/${uid}/feed`)) || {}, own = {};
   Object.values(packs).forEach((p) => Object.values((p && p.cards) || {}).forEach((x) => { own[x.id] = x; }));
   Object.values(stock || {}).forEach((sh) => Object.values(sh || {}).forEach((p) => { if (p && p.own) Object.values(p.cards || {}).forEach((x) => { own[x.id] = x; }); }));
   const okG = new Set(), plus = BOWL8.trained(feed), ver = {}, day = new Date(NOW).toISOString().slice(0, 10);
   const pick = (ids, side) => String(ids || "").split(",").map((id, i) => { const x = own[id]; return x && !feed[id] && x.pos === BOWL8.SLOTS[side][i] ? BOWL8.boosted(x, plus[id]) : null; });
+
   for (const [gid, gm] of Object.entries(games).sort((a, b) => (a[1].t || 0) - (b[1].t || 0))) {
-    const k = safe(`g~${gid}`); if (L[k]) continue; L[k] = NOW; (B8ADD[uid] ||= []);   // mark processed
-    const idx = BOWL8.CPU.findIndex((t) => t.id === gm.cpu); if (idx < 0 || !gm.seed || !(gm.calls || gm.log)) continue;
-    const AS = BOWL8.CPU[idx].as;   // All-Star games open once their 10th week is beaten
-    if (AS ? !L[safe(`beat~${BOWL8.CPU[AS.gate].id}`)] && !L[safe(`beat~${gm.cpu}`)] : idx > 0 && !L[safe(`beat~${BOWL8.CPU[idx - 1].id}`)] && !L[safe(`beat~${gm.cpu}`)]) continue;   // in order (a team already beaten stays open)
+    const k = safe(`g~${gid}`); if (L[k]) continue;
+    const idx = BOWL8.CPU.findIndex((t) => t.id === gm.cpu);
+    if (idx < 0 || !gm.seed || !(gm.calls || gm.log)) {
+      console.warn(`8-Bit Bowl ${uid}/${gid}: incomplete game data; deferred`);
+      continue;
+    }
+    const AS = BOWL8.CPU[idx].as;
+    if (AS ? !L[safe(`beat~${BOWL8.CPU[AS.gate].id}`)] && !L[safe(`beat~${gm.cpu}`)] : idx > 0 && !L[safe(`beat~${BOWL8.CPU[idx - 1].id}`)] && !L[safe(`beat~${gm.cpu}`)]) continue;
     const me = { n: "me", kit: gm.kit || 0, off: pick(gm.off, "off"), def: pick(gm.def, "def") };
     const g = gm.v >= 2 ? BOWL8.replayArcade(gm.seed, me, BOWL8.cpuTeam(idx), gm.log || "", gm.v)
                          : BOWL8.replay(gm.seed, me, BOWL8.cpuTeam(idx), String(gm.calls).split(","));
-    if (!g.over || g.score.me !== gm.me || g.score.cpu !== gm.them || g.score.me <= g.score.cpu) continue;   // not a real, finished win
+
+    if (!g || !g.over || g.score.me !== gm.me || g.score.cpu !== gm.them) {
+      console.warn(`8-Bit Bowl ${uid}/${gid}: replay inconclusive; deferred without clawback`);
+      continue;
+    }
+
+    L[k] = NOW; (B8ADD[uid] ||= []);
+    if (g.score.me <= g.score.cpu) continue;
     const T = BOWL8.CPU[idx], bk = safe(`beat~${T.id}`);
-    if (!L[bk]) { L[bk] = NOW; const rw = BOWL8.ladderReward(idx), ek = `ladder~${T.id}`;
-      if (packs[ek]) {   // the page already handed this pack out: keep it, but make sure it is the real roll
+    if (!L[bk]) {
+      L[bk] = NOW; const rw = BOWL8.ladderReward(idx), ek = `ladder~${T.id}`;
+      if (packs[ek]) {
         let want = {}; BOWL8.rollPack(rw.pack, `${uid}~${ek}`).forEach((x) => { want[x.id] = x; });
         let ck = checkRolled(packs[ek].cards, want, OWNK[uid] || []);
-        for (const ov of [2, true]) { if (!ck || !ck.cards) break; const w1 = {}; BOWL8.rollPack(rw.pack, `${uid}~${ek}`, null, ov).forEach((x) => { w1[x.id] = x; }); const c1 = checkRolled(packs[ek].cards, w1, OWNK[uid] || []); if (!c1 || !c1.cards) { want = w1; ck = c1; } }
+        for (const ov of [2, true]) {
+          if (!ck || !ck.cards) break;
+          const w1 = {}; BOWL8.rollPack(rw.pack, `${uid}~${ek}`, null, ov).forEach((x) => { w1[x.id] = x; });
+          const c1 = checkRolled(packs[ek].cards, w1, OWNK[uid] || []);
+          if (!c1 || !c1.cards) { want = w1; ck = c1; }
+        }
         if (!TRUST_PACKS && !DRY && (packs[ek].tier !== rw.pack || (ck && ck.cards))) await db.ref(`bowl8/${uid}/packs/${ek}`).update({ tier: rw.pack, cards: want });
-        else if (!TRUST_PACKS && !DRY && ck && ck.fix) { const u2 = {}; for (const [id, w] of Object.entries(ck.fix)) u2[`cards/${id}`] = w; await db.ref(`bowl8/${uid}/packs/${ek}`).update(u2); }
+        else if (!TRUST_PACKS && !DRY && ck && ck.fix) {
+          const u2 = {}; for (const [id, w] of Object.entries(ck.fix)) u2[`cards/${id}`] = w;
+          await db.ref(`bowl8/${uid}/packs/${ek}`).update(u2);
+        }
         L[safe(ek)] = NOW;
       } else await grantPack(uid, ek, rw.pack, `Beat ${T.n}`);
-      await pay(uid, ek, rw.coins, `8-Bit Bowl: beat ${T.n}`); }
-    else { const dk = safe(`rep~${day}`), n = Number(L[dk + "_n"]) || 0;
-      if (n < BOWL8.REPEAT_PER_DAY) { L[dk + "_n"] = n + 1; await pay(uid, `rep~${gid}`, BOWL8.REPEAT_WIN, `8-Bit Bowl: beat ${T.n} again`); } }
+      await pay(uid, ek, rw.coins, `8-Bit Bowl: beat ${T.n}`);
+    } else {
+      const dk = safe(`rep~${day}`), n = Number(L[dk + "_n"]) || 0;
+      if (n < BOWL8.REPEAT_PER_DAY) { L[dk + "_n"] = n + 1; await pay(uid, `rep~${gid}`, BOWL8.REPEAT_WIN, `8-Bit Bowl: beat ${T.n} again`); }
+    }
     ver[T.id] = true; okG.add(gid); L[safe(`ok~${gid}`)] = NOW;
-    { const dk = `drop~${gid}`, pk = packs[dk];   // a player from the team you beat
-      if (pk && !L[safe(dk)]) { const dn = safe(`drops~${day}`), n = Number(L[dn]) || 0;
+    {
+      const dk = `drop~${gid}`, pk = packs[dk];
+      if (pk && !L[safe(dk)]) {
+        const dn = safe(`drops~${day}`), n = Number(L[dn]) || 0;
         if (!TRUST_PACKS && n >= BOWL8.DROPS_PER_DAY) { if (!DRY) await db.ref(`bowl8/${uid}/packs/${dk}`).set(null); }
-        else { L[dn] = n + 1; L[safe(dk)] = NOW; const got = Object.values(pk.cards || {}); await checkDrop(uid, dk, T.id, gid, got); } } }
+        else { L[dn] = n + 1; L[safe(dk)] = NOW; const got = Object.values(pk.cards || {}); await checkDrop(uid, dk, T.id, gid, got); }
+      }
+    }
   }
-  // instant win payouts: keep the ones whose game checked out, take back the rest
+
   const wins = (await val(`coins/${uid}/wins`)) || {};
-  for (const [gid, w] of Object.entries(wins)) {
-    if (okG.has(gid) || L[safe(`ok~${gid}`)]) { if (!DRY) await db.ref(`coins/${uid}/wins/${gid}`).set(null); continue; }
-    const seen = games[gid] && L[safe(`g~${gid}`)];
-    if (seen || (!games[gid] && NOW - (w.t || 0) > 3600e3)) (CLAW[uid] ||= []).push({ gid, k: safe(w.k), n: Number(w.n) || 0 });
+  for (const [gid] of Object.entries(wins)) {
+    if (okG.has(gid) || L[safe(`ok~${gid}`)]) {
+      if (!DRY) await db.ref(`coins/${uid}/wins/${gid}`).set(null);
+    } else if (games[gid]) {
+      console.warn(`8-Bit Bowl ${uid}/${gid}: win not verified; reward preserved for review`);
+    }
   }
-  // a team drop with no checked win behind it is taken back; one picked after its win was already checked is checked now
-  for (const dk of Object.keys(packs).filter((k) => k.startsWith("drop~"))) { const gid = dk.slice(5); if (L[safe(dk)]) continue;
-    if (L[safe(`ok~${gid}`)] && games[gid] && !okG.has(gid)) { const dn = safe(`drops~${day}`), n = Number(L[dn]) || 0;
+
+  for (const dk of Object.keys(packs).filter((k) => k.startsWith("drop~"))) {
+    const gid = dk.slice(5); if (L[safe(dk)]) continue;
+    if (L[safe(`ok~${gid}`)] && games[gid] && !okG.has(gid)) {
+      const dn = safe(`drops~${day}`), n = Number(L[dn]) || 0;
       if (!TRUST_PACKS && n >= BOWL8.DROPS_PER_DAY) { if (!DRY) await db.ref(`bowl8/${uid}/packs/${dk}`).set(null); }
       else { L[dn] = n + 1; L[safe(dk)] = NOW; await checkDrop(uid, dk, games[gid].cpu, gid, Object.values(packs[dk].cards || {})); }
-      continue; }
-    if (!TRUST_PACKS && ((L[safe(`g~${gid}`)] && !L[safe(`ok~${gid}`)]) || !games[gid])) { if (DRY) console.log(`[dry] ${uid} remove ${dk}`); else await db.ref(`bowl8/${uid}/packs/${dk}`).set(null); } }
-  // an early reward pack with no checked win behind it is taken back
-  for (const ek of early) { const tid = ek.slice(7); if (!TRUST_PACKS && !L[safe(`beat~${tid}`)]) { if (DRY) console.log(`[dry] ${uid} remove unearned ${ek}`); else await db.ref(`bowl8/${uid}/packs/${ek}`).set(null); } }
-  if (!DRY) { const up = {}; for (const kk of Object.keys(L)) if (/^(g~|beat~|rep~|ladder~|ok~|drop)/.test(kk)) up[`led/${kk}`] = L[kk]; Object.keys(ver).forEach((t) => { up[`ver/${t}`] = true; }); if (Object.keys(up).length) await db.ref(`bowl8/${uid}`).update(up); }
+      continue;
+    }
+    if (!TRUST_PACKS && ((L[safe(`g~${gid}`)] && !L[safe(`ok~${gid}`)]) || !games[gid])) {
+      if (DRY) console.log(`[dry] ${uid} remove ${dk}`);
+      else await db.ref(`bowl8/${uid}/packs/${dk}`).set(null);
+    }
+  }
+
+  for (const ek of early) {
+    const tid = ek.slice(7);
+    if (!TRUST_PACKS && !L[safe(`beat~${tid}`)]) {
+      if (DRY) console.log(`[dry] ${uid} remove unearned ${ek}`);
+      else await db.ref(`bowl8/${uid}/packs/${ek}`).set(null);
+    }
+  }
+  if (!DRY) {
+    const up = {};
+    for (const kk of Object.keys(L)) if (/^(g~|beat~|rep~|ladder~|ok~|drop)/.test(kk)) up[`led/${kk}`] = L[kk];
+    Object.keys(ver).forEach((t) => { up[`ver/${t}`] = true; });
+    if (Object.keys(up).length) await db.ref(`bowl8/${uid}`).update(up);
+  }
 }
 
 let packsOut = packsOut0;
@@ -492,7 +579,6 @@ for (const [uid, list] of Object.entries(B8ADD)) {
 }
 console.log(`8-Bit Bowl: ${packsOut} packs handed out`);
 
-// write: ledger, totals, and a short log of recent earnings
 let paid = 0, people = 0;
 for (const [uid, list] of Object.entries(ADD)) {
   const sum = list.reduce((s, x) => s + x.n, 0); if (!sum) continue;
@@ -503,23 +589,19 @@ for (const [uid, list] of Object.entries(ADD)) {
   Object.entries(byWhy).slice(0, 20).forEach(([why, n], i) => { up[`log/${NOW + i}`] = { n, why }; });
   await db.ref(`coins/${uid}`).update(up);
   await db.ref(`coins/${uid}/earned`).transaction((cur) => (Number(cur) || 0) + sum);
-  const log = await keys(`coins/${uid}/log`); if (log.length > 40) { const del = {}; log.sort().slice(0, log.length - 40).forEach((k) => { del[k] = null; }); await db.ref(`coins/${uid}/log`).update(del); }
+  const log = await keys(`coins/${uid}/log`);
+  if (log.length > 40) {
+    const del = {}; log.sort().slice(0, log.length - 40).forEach((k) => { del[k] = null; });
+    await db.ref(`coins/${uid}/log`).update(del);
+  }
 }
 console.log(`coins: ${paid} paid to ${people} players`);
-for (const [uid, list] of Object.entries(CLAW)) {
-  const sum = list.reduce((s, x) => s + x.n, 0);
-  if (DRY) { console.log(`[dry] ${uid} take back ${sum}`); continue; }
-  const up = { [`log/${NOW + 50}`]: { n: -sum, why: "8-Bit Bowl: unverified win taken back" } };
-  list.forEach((x) => { up[`wins/${x.gid}`] = null; up[`led/${x.k}`] = 0; });
-  await db.ref(`coins/${uid}`).update(up);
-  await db.ref(`coins/${uid}/earned`).transaction((cur) => (Number(cur) || 0) - sum);
-  console.log(`took back ${sum} from ${uid}`);
-}
-// true-up: live entries leave the pending pile (done += n); the verified amounts were paid into earned above
+
 for (const [uid, x] of Object.entries(INST)) {
   if (DRY) { console.log(`[dry] ${uid} true-up ${x.ks.length} live entries (${x.sum})`); continue; }
   await db.ref(`coins/${uid}/done`).transaction((cur) => (Number(cur) || 0) + x.sum);
-  const del = {}; x.ks.forEach((k) => { del[`inst/${k}`] = null; }); await db.ref(`coins/${uid}`).update(del);
+  const del = {}; x.ks.forEach((k) => { del[`inst/${k}`] = null; });
+  await db.ref(`coins/${uid}`).update(del);
 }
 console.log(`live Scoins trued up for ${Object.keys(INST).length} players`);
 process.exit(0);
