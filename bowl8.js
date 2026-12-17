@@ -107,18 +107,40 @@
   // Roll a whole pack. Returns an array of cards.
   // old: roll with earlier odds (true = before crafting, 2 = the first cut), only to recognise packs rolled back then
   // captainPos: optional "QB" | "RB" | "WR" for starter pack captain selection
-  function rollPack(tier, seed, prefer, old, captainPos) {
+  // favSchool: optional school name (e.g. "Wake Forest"). 3 of the 14 starters, captain included, come from it.
+  function rollPack(tier, seed, prefer, old, captainPos, favSchool) {
     var T0 = PACKS[tier], T = old === 2 && T0.odds2 ? { cards: T0.cards, odds: T0.odds2, min: T0.min2 } : old && T0.odds1 ? { cards: T0.cards, odds: T0.odds1, min: T0.min1 } : T0, r = rng(seed + "~pack"), out = [];
     if (tier === "starter") {
       var all = SLOTS.off.concat(SLOTS.def);
       var eligible = CAPTAIN_OPTIONS.map(function (o) { return o.pos; });
-      var chosenCap = eligible.indexOf(captainPos) >= 0 ? captainPos : pick(r, eligible);
+      // the favorite school's players by position (null if no school given)
+      var fp = favPool(favSchool);
+      // the captain's position must be one this school has (Wake Forest has no QB, so RB or WR)
+      var capOpts = fp ? eligible.filter(function (p) { return (fp[p] || []).length && all.indexOf(p) >= 0; }) : [];
+      if (!capOpts.length) { fp = null; capOpts = eligible; }
+      var chosenCap = capOpts.indexOf(captainPos) >= 0 ? captainPos : pick(r, capOpts);
       var matchingSlots = [];
       all.forEach(function (pos, idx) { if (pos === chosenCap) matchingSlots.push(idx); });
       var capIdx = matchingSlots.length ? pick(r, matchingSlots) : 0;
+      // which slots get a favorite-school player: the captain, then random slots that school can fill
+      var favSlots = {}, favN = Math.round(all.length * FAV_SHARE);
+      if (fp) {
+        favSlots[capIdx] = 1;
+        var cand = [];
+        all.forEach(function (pos, i) { if (i !== capIdx && (fp[pos] || []).length) cand.push(i); });
+        while (Object.keys(favSlots).length < favN && cand.length) { var k = Math.floor(r() * cand.length); favSlots[cand[k]] = 1; cand.splice(k, 1); }
+      }
+      var taken = {};
       all.forEach(function (pos, i) {
         var sc = i === capIdx ? makeCaptain(seed + "s" + i, pos) : makeCard(seed + "s" + i, pos, "c");
-        out.push(realize(sc, sc.id));
+        if (favSlots[i]) {
+          var list = fp[pos].filter(function (p) { return !taken[p.n]; });
+          if (!list.length) list = fp[pos];
+          var p = pick(r, list); taken[p.n] = 1;
+          out.push(putPlayer(sc, p));
+        } else {
+          out.push(fp ? realizeOutside(sc, sc.id, favSchool) : realize(sc, sc.id));
+        }
       });
       return out;
     }
@@ -314,6 +336,22 @@
           var p = { n: m[1].trim(), num: m[2] ? +m[2] : null, arch: m[3] || null, pos: pos, team: tid };
           (POOL[pos] = POOL[pos] || []).push(p); (TEAMPOOL[tid][pos] = TEAMPOOL[tid][pos] || []).push(p); }); }); });
     return POOL;
+  }
+  // ── favorite school: a school's ladder seasons together (Wake Forest '06 and '21, etc.) ──
+  var FAV_SHARE = 0.2;   // share of the starter squad from the favorite school (14 x 0.2 = 3)
+  function schoolOf(T) { return T ? T.n.replace(/^\d{4} /, "") : ""; }
+  function schools() { var seen = {}, out = []; CPU.forEach(function (T) { var s = schoolOf(T); if (!seen[s]) { seen[s] = 1; out.push(s); } }); return out.sort(); }
+  // every player from that school's seasons, by position; null if the school is unknown
+  function favPool(school) { if (!school) return null; buildPool(); var out = {}, any = false;
+    CPU.forEach(function (T) { if (schoolOf(T) !== school) return; var tp = TEAMPOOL[T.id] || {};
+      Object.keys(tp).forEach(function (pos) { out[pos] = (out[pos] || []).concat(tp[pos]); any = true; }); });
+    return any ? out : null; }
+  // a real name for a starter card, drawn from every school except favSchool (so the 20% stays exact)
+  function realizeOutside(c, seed, school) {
+    if (!REAL || !c) return c;
+    var pool = (buildPool()[c.pos] || []).filter(function (p) { return schoolOf(teamOf(p.team)) !== school; });
+    if (!pool.length) return realize(c, seed);
+    return putPlayer(c, pool[Math.floor(rng(String(seed) + "~real")() * pool.length)]);
   }
   function teamOf(id) { for (var i = 0; i < CPU.length; i++) if (CPU[i].id === id) return CPU[i]; return null; }
   function shortSeason(T) { return T ? T.n.replace(/^(\d{2})(\d{2}) (.*)$/, "$3 '$2") : ""; }
@@ -1023,7 +1061,7 @@
   function trained(feed) { var n = {}; Object.keys(feed || {}).forEach(function (k) { var t = feed[k]; if (t) n[t] = Math.min(TRAIN_MAX, (n[t] || 0) + 1); }); return n; }
   function boosted(card, plus) { if (!card || !plus) return card; var c = JSON.parse(JSON.stringify(card)); c.ovr = Math.min(99, c.ovr + plus); for (var k in c.at) c.at[k] = Math.min(99, c.at[k] + plus); c.plus = plus; return c; }
 
-  var API = { rng: rng, SLOTS: SLOTS, POS: POS, AT: AT, RAR: RAR, CAPTAIN_OPTIONS: CAPTAIN_OPTIONS, PACKS: PACKS, ORDER: ORDER, makeCard: makeCard, makeCaptain: makeCaptain, rollPack: rollPack, sellValue: sellValue,
+  var API = { schools: schools, schoolOf: schoolOf, FAV_SHARE: FAV_SHARE, rng: rng, SLOTS: SLOTS, POS: POS, AT: AT, RAR: RAR, CAPTAIN_OPTIONS: CAPTAIN_OPTIONS, PACKS: PACKS, ORDER: ORDER, makeCard: makeCard, makeCaptain: makeCaptain, rollPack: rollPack, sellValue: sellValue,
     teamRatings: teamRatings, CPU: CPU, cpuTeam: cpuTeam, OFF_PLAYS: OFF_PLAYS, DEF_PLAYS: DEF_PLAYS, MATCH: MATCH, newGame: newGame, runPlay: runPlay, fourth: fourth, cpu4th: cpu4th, cpuCall: cpuCall, replay: replay, fgDist: fgDist,
     ladderReward: ladderReward, REAL: REAL, skinOf: skinOf, SKIN_REAL: SKIN_REAL, canCraft: canCraft, craft: craft, craftId: craftId, craftKey: craftKey, preferOf: preferOf, favor: favor, teamDrop: teamDrop, DROPS_PER_DAY: DROPS_PER_DAY, LADDER_N: LADDER_N, ALLSTARS: ALLSTARS, teamDrops: teamDrops, realize: realize, unrealize: unrealize, ROSTERS: ROSTERS, ARC: ARC, DIRS: DIRS, FW: FW, TICK: TICK, arcStart: arcStart, arcStep: arcStep, arcApply: arcApply, arcRun: arcRun, cpuDrive: cpuDrive, replayArcade: replayArcade, carrier: carrier, LEGENDS: LEGENDS, legendCard: legendCard, REPEAT_WIN: REPEAT_WIN, REPEAT_PER_DAY: REPEAT_PER_DAY, TRAIN_MAX: TRAIN_MAX, trained: trained, boosted: boosted,
     krApply: krApply, PLAY_NAMES: PLAY_NAMES, pat: pat, patSetup2: patSetup2, patApply: patApply, settle: settle, fgNeed: fgNeed, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl };

@@ -12,7 +12,7 @@
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
-<script src="bowl8.js?v=e20111fd"></script>
+<script src="bowl8.js?v=fav1"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 :root{--bg:#f5f0e8;--card:#fff;--card2:#fdf8ee;--border:#111;--border2:#ddd;--text:#111;--muted:#777;--dim:#aaa;--gold:#e8c840;--gold-bg:#fffbe8;--gold-dark:#b89a00;
@@ -43,6 +43,9 @@ button{font-family:inherit;cursor:pointer;border:none;color:inherit}
 .btn:active{transform:translate(1px,1px);box-shadow:1px 1px 0 var(--border)}
 .btn.ghost{background:var(--card);color:var(--text)}.btn.dark{background:var(--text);color:var(--bg)}
 .btn[disabled]{opacity:.45;box-shadow:none}
+.fav-list{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;max-height:55vh;overflow-y:auto}
+.fav-opt{text-align:left;font-size:12px;font-weight:800;padding:8px 9px;border:2px solid var(--border);border-radius:8px;background:var(--card);color:var(--text)}
+.fav-opt.on{background:var(--gold);box-shadow:2px 2px 0 var(--border)}
 /* packs */
 .packs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .pk{position:relative;aspect-ratio:3/4;border:3px solid #111;border-radius:6px;box-shadow:4px 4px 0 #111;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;cursor:pointer;overflow:hidden;image-rendering:pixelated}
@@ -1542,7 +1545,7 @@ function resetAll(){ if(!DB||!UID) return Promise.reject({code:"Sign in first"})
     try{ localStorage.removeItem("b8_seen"); }catch(e){} S.seen={}; STARTER_TRIED=false; starterCheck({},true); }); }
 function confirmReset(){ var el=document.createElement("div"); el.className="ov";
   el.innerHTML='<div class="sheet"><div class="sh-hd"><b>Start over?</b><button class="btn ghost" data-x="1">Close</button></div>'+
-    '<div class="note" style="font-size:13px;line-height:1.5">This wipes your 8-Bit Bowl save: <b>every player, pack and craft</b>, and your <b>season record</b> (back to week 1). You open a brand-new starter squad, and it goes straight into your lineup.<br><br>Your <b>Scoins stay</b>, and your team name and colors stay. Rewards you have already been paid for don&rsquo;t pay again, and the new squad can&rsquo;t be sold for Scoins. This can&rsquo;t be undone.</div>'+
+    '<div class="note" style="font-size:13px;line-height:1.5">This wipes your 8-Bit Bowl save: <b>every player, pack and craft</b>, and your <b>season record</b> (back to week 1). You pick a favorite team again, then open a brand-new starter squad, and it goes straight into your lineup.<br><br>Your <b>Scoins stay</b>, and your team name and colors stay. Rewards you have already been paid for don&rsquo;t pay again, and the new squad can&rsquo;t be sold for Scoins. This can&rsquo;t be undone.</div>'+
     '<button class="btn dark rs-go" data-rsgo="1" style="width:100%;margin-top:14px">Yes, start over</button></div>';
   document.body.appendChild(el);
   el.addEventListener("click",function(e){ if(e.target===el||e.target.closest("[data-x]")){ el.remove(); return; }
@@ -1552,10 +1555,34 @@ function starterCheck(v,show){
   if(STARTER_TRIED||!DB||!UID) return; STARTER_TRIED=true;
   var led=v.led||{}, has=Object.keys(v.packs||{}).some(function(k){ return v.packs[k]&&v.packs[k].tier==="starter"; });
   if(has||led.starter) return;
-  var rn=Number((S.coins||{}).resets)||0, cards={}; B.rollPack("starter", UID+"~starter"+(rn?"~"+rn:"")).forEach(function(c){ cards[c.id]=c; });   // a new squad after each start-over
+  // new players pick a favorite team first (STARTER_TRIED stays on while the picker is open)
+  if(!v.fav){ showFavPick(show); return; }
+  giveStarter(v.fav, show).catch(function(){ STARTER_TRIED=false; });
+}
+// the starter squad: 3 of its 14 players (captain included) come from the favorite school
+function giveStarter(fav, show){
+  var rn=Number((S.coins||{}).resets)||0, cards={}; B.rollPack("starter", UID+"~starter"+(rn?"~"+rn:""), null, null, null, fav).forEach(function(c){ cards[c.id]=c; });   // a new squad after each start-over
   var pk={tier:"starter", why:"Your starter squad", t:Date.now(), open:true, cards:cards}; if(rn) pk.r=rn;   // opened and put straight into your lineup
-  DB.ref("bowl8/"+UID+"/packs/starter").set(pk)
-    .then(function(){ S.packs=S.packs||{}; S.packs.starter=pk; TEAM.off=[]; TEAM.def=[]; autoFill(); saveTeam(); draw(); if(show) openPack("packs","starter"); else toast("Your starter squad is in your lineup"); }).catch(function(){ STARTER_TRIED=false; });
+  var up={}; up["bowl8/"+UID+"/fav"]=fav; up["bowl8/"+UID+"/packs/starter"]=pk;
+  return DB.ref().update(up)
+    .then(function(){ S.fav=fav; S.packs=S.packs||{}; S.packs.starter=pk; TEAM.off=[]; TEAM.def=[]; autoFill(); saveTeam(); draw(); if(show) openPack("packs","starter"); else toast("Your starter squad is in your lineup"); });
+}
+// the favorite-team picker, shown once before the starter squad
+function showFavPick(show){
+  var names=B.schools(), chosen="";
+  var el=document.createElement("div"); el.className="ov";
+  el.innerHTML='<div class="sheet"><div class="sh-hd"><b>Pick your favorite team</b></div>'+
+    '<div class="note" style="margin-bottom:10px">Three of your 14 starters, your captain included, will come from this school, across every season it has on the ladder.</div>'+
+    '<div class="fav-list">'+names.map(function(n){ return '<button class="fav-opt" data-fav="'+x(n)+'">'+x(n)+'</button>'; }).join("")+'</div>'+
+    '<button class="btn dark" data-favgo="1" disabled style="width:100%;margin-top:12px">Pick a team</button></div>';
+  document.body.appendChild(el);
+  el.addEventListener("click",function(e){
+    var o=e.target.closest("[data-fav]");
+    if(o){ chosen=o.getAttribute("data-fav"); el.querySelectorAll("[data-fav]").forEach(function(q){ q.classList.toggle("on", q===o); });
+      var go=el.querySelector("[data-favgo]"); go.disabled=false; go.textContent="Build my squad: "+chosen; return; }
+    var b=e.target.closest("[data-favgo]"); if(!b||b.disabled||!chosen) return; b.disabled=true; b.textContent="Building your squad…";
+    giveStarter(chosen, show).then(function(){ el.remove(); }, function(er){ b.disabled=false; b.textContent="Build my squad: "+chosen; STARTER_TRIED=false; toast("Couldn&rsquo;t save your team: "+(er&&er.code||"error")); });
+  });
 }
 // ── Legends checklist: found ones show in full; the rest show only number, team and spot ──
 function showLegends(){
