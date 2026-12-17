@@ -111,7 +111,7 @@
   }
   // Roll a whole pack. Returns an array of cards.
   // old: roll with earlier odds (true = before crafting, 2 = the first cut), only to recognise packs rolled back then
-  // captainPos: optional "QB" | "RB" | "WR" for starter pack captain selection
+  // captainPos: optional position from CAPTAIN_OPTIONS ("QB", "RB", "WR", "TE", "DL", "LB", "CB", "S") for starter pack captain selection
   function rollPack(tier, seed, prefer, old, captainPos) {
     var T0 = PACKS[tier], T = old === 2 && T0.odds2 ? { cards: T0.cards, odds: T0.odds2, min: T0.min2 } : old && T0.odds1 ? { cards: T0.cards, odds: T0.odds1, min: T0.min1 } : T0, r = rng(seed + "~pack"), out = [];
     if (tier === "starter") {
