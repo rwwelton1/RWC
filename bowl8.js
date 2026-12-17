@@ -102,7 +102,7 @@
     var eligible = CAPTAIN_OPTIONS.map(function (o) { return o.pos; });
     var capPos = eligible.indexOf(pos) >= 0 ? pos : pick(r, eligible);
     var card = makeCard(seed, capPos, "r");
-    card.ovr = between(r, Math.max(RAR.r.ovr[0], 70), RAR.r.ovr[1]);
+    card.ovr = between(r, Math.max(RAR.r.ovr[0], 73), RAR.r.ovr[1]);
     card.isCaptain = true;
     var pAttrs = POS[capPos].at;
     if (pAttrs[0]) card.at[pAttrs[0]] = Math.min(99, card.ovr + 5);
