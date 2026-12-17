@@ -42,11 +42,16 @@
     l: { n: "Legend", ovr: [86, 96], sell: 600, col: "#f5b301" }
   };
 
-  // ── starter pack offensive captain options (choice of 3) ──
+  // ── starter pack featured captain options (mixed positions) ──
   var CAPTAIN_OPTIONS = [
     { pos: "QB", label: "Field General QB", desc: "Anchor the passing attack" },
     { pos: "RB", label: "Workhorse RB",     desc: "Control the ground game" },
-    { pos: "WR", label: "Go-To WR",         desc: "Stretch the field" }
+    { pos: "WR", label: "Go-To WR",         desc: "Stretch the field" },
+    { pos: "TE", label: "Seam TE",          desc: "Move the chains and block" },
+    { pos: "DL", label: "Edge Disruptor",   desc: "Pressure the pocket" },
+    { pos: "LB", label: "Signal Caller LB", desc: "Quarterback the defense" },
+    { pos: "CB", label: "Lockdown CB",      desc: "Take away a side of the field" },
+    { pos: "S",  label: "Center Fielder S", desc: "Patrol the deep third" }
   ];
 
   // ── packs: the harder the task, the better the odds ──
@@ -91,16 +96,17 @@
       n: pick(r, FIRST) + " " + pick(r, LAST), num: between(r, nr[0], nr[1]), home: pick(r, HOME),
       look: { skin: between(r, 0, 5), kit: between(r, 0, 11), hair: between(r, 0, 3) } };
   }
-  // Guaranteed offensive Team Captain for the starter squad (fixed at 74 OVR Epic floor)
+  // Featured Rare Team Captain for the starter squad (66–73 OVR)
   function makeCaptain(seed, pos) {
-    var valid = ["QB", "RB", "WR"];
-    var capPos = valid.indexOf(pos) >= 0 ? pos : "QB";
-    var card = makeCard(seed, capPos, "e");
-    card.ovr = 74;
+    var r = rng(seed + "~cap");
+    var eligible = CAPTAIN_OPTIONS.map(function (o) { return o.pos; });
+    var capPos = eligible.indexOf(pos) >= 0 ? pos : pick(r, eligible);
+    var card = makeCard(seed, capPos, "r");
+    card.ovr = between(r, Math.max(RAR.r.ovr[0], 70), RAR.r.ovr[1]);
     card.isCaptain = true;
     var pAttrs = POS[capPos].at;
-    if (pAttrs[0]) card.at[pAttrs[0]] = Math.min(99, card.ovr + 6);
-    if (pAttrs[1]) card.at[pAttrs[1]] = Math.min(99, card.ovr + 4);
+    if (pAttrs[0]) card.at[pAttrs[0]] = Math.min(99, card.ovr + 5);
+    if (pAttrs[1]) card.at[pAttrs[1]] = Math.min(99, card.ovr + 3);
     return card;
   }
   // Roll a whole pack. Returns an array of cards.
@@ -110,9 +116,11 @@
     var T0 = PACKS[tier], T = old === 2 && T0.odds2 ? { cards: T0.cards, odds: T0.odds2, min: T0.min2 } : old && T0.odds1 ? { cards: T0.cards, odds: T0.odds1, min: T0.min1 } : T0, r = rng(seed + "~pack"), out = [];
     if (tier === "starter") {
       var all = SLOTS.off.concat(SLOTS.def);
-      var validCaps = ["QB", "RB", "WR"];
-      var chosenCap = validCaps.indexOf(captainPos) >= 0 ? captainPos : validCaps[between(r, 0, validCaps.length - 1)];
-      var capIdx = all.indexOf(chosenCap);
+      var eligible = CAPTAIN_OPTIONS.map(function (o) { return o.pos; });
+      var chosenCap = eligible.indexOf(captainPos) >= 0 ? captainPos : pick(r, eligible);
+      var matchingSlots = [];
+      all.forEach(function (pos, idx) { if (pos === chosenCap) matchingSlots.push(idx); });
+      var capIdx = matchingSlots.length ? pick(r, matchingSlots) : 0;
       all.forEach(function (pos, i) {
         var sc = i === capIdx ? makeCaptain(seed + "s" + i, pos) : makeCard(seed + "s" + i, pos, "c");
         out.push(realize(sc, sc.id));
