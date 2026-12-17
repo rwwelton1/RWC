@@ -204,7 +204,7 @@
     if (REAL && L.name) c.tm = L.team;
     return c;
   }
-  // A Legend-rarity pull has a 1 in 3 chance to be one of the Legends instead of a made-up player.
+  // A Legend-rarity pull has a 1 in 5 chance to be one of the Legends instead of a made-up player.
   function maybeLegend(card, seed) {
     if (!card || card.r !== "l") return card;
     var r = rng(seed + "~lg"); if (r() >= 1 / 5) return card;
@@ -233,6 +233,9 @@
       runD: avg([A(dl[0], "pow"), A(dl[1], "pow"), A(lb[0], "tackle"), A(lb[1], "tackle"), A(sf, "tackle")]),
       cov: avg([A(cb[0], "cov"), A(cb[0], "spd"), A(cb[1], "cov"), A(cb[1], "spd"), A(sf, "cov"), A(lb[0], "cov"), A(lb[1], "cov")])
     };
+    if (qb && qb.isCaptain) R.pass += 1;
+    else if (rb && rb.isCaptain) R.run += 1;
+    else if ((wr[0] && wr[0].isCaptain) || (wr[1] && wr[1].isCaptain)) R.pass += 1;
     R.ovrO = Math.round(avg(off.map(function (c) { return c ? c.ovr : 40; })));
     R.ovrD = Math.round(avg(def.map(function (c) { return c ? c.ovr : 40; })));
     R.ovr = Math.round((R.ovrO + R.ovrD) / 2);
@@ -475,7 +478,7 @@
     var g = { seed: String(seed), plays: 0, log: [], calls: [], score: { me: 0, cpu: 0 }, drive: 0, drives: 8, ot: 0,
       teams: { me: me, cpu: cpu }, R: { me: me.R || teamRatings(me.off, me.def), cpu: cpu.R || teamRatings(cpu.off, cpu.def) },
       pos: "me", yd: 25, down: 1, togo: 10, over: false, need4th: false, st: {} };
-    if (v >= 3) { g.v = v >= 14 ? 14 : v >= 13 ? 13 : v >= 12 ? 12 : v >= 11 ? 11 : v >= 10 ? 10 : v >= 9 ? 9 : v >= 8 ? 8 : v >= 7 ? 7 : v >= 6 ? 6 : v >= 5 ? 5 : v >= 4 ? 4 : 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
+    if (v >= 3) { g.v = v >= 15 ? 15 : v >= 14 ? 14 : v >= 13 ? 13 : v >= 12 ? 12 : v >= 11 ? 11 : v >= 10 ? 10 : v >= 9 ? 9 : v >= 8 ? 8 : v >= 7 ? 7 : v >= 6 ? 6 : v >= 5 ? 5 : v >= 4 ? 4 : 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
     return g;
   }
   function other(s) { return s === "me" ? "cpu" : "me"; }
@@ -558,6 +561,32 @@
         if (g.down === 3 && g.togo >= 3 && g.togo <= 7) { w.blitz += 1.5; }                // 3rd & medium: bring pressure
         if (g.down >= 3 && g.togo >= 10) { w.zone += 2; w.blitz -= 1; }                    // 3rd & long: sit back
         if ((g.q === 2 || g.q === 4) && g.clk <= 120 && g.score.cpu > g.score.me) { w.zone += 3; w.blitz -= 1.5; w.stuff -= 1; }   // protect the lead
+      }
+      if (g.v >= 15) {   // player tendency & short-yardage reactions
+        if (g.down >= 3 && g.togo <= 1) { w.stuff += 3; w.zone -= 1; }
+        var recent = [];
+        for (var li = (g.log || []).length - 1; li >= 0 && recent.length < 4; li--) {
+          var lp = g.log[li];
+          if (lp && lp.side === "me" && (lp.kind === "run" || lp.kind === "pass")) recent.push(lp);
+        }
+        if (recent.length >= 2) {
+          var runs = 0, passes = 0, deeps = 0;
+          recent.forEach(function (lp) {
+            if (lp.kind === "run") runs++;
+            else { passes++; if (lp.off === "deep" || lp.off === "post" || lp.off === "verts" || lp.off === "seams") deeps++; }
+          });
+          if (runs >= 3 || (recent[0].kind === "run" && recent[1].kind === "run")) { w.stuff += 2.5; w.zone -= 0.5; }
+          if (passes >= 3) { w.zone += 2; w.man += 1; w.stuff -= 1; }
+          if (deeps >= 1) { w.zone += 1.5; w.blitz -= 0.5; }
+          if (recent[0].off === recent[1].off) {   // anti-spam counter
+            var lastOff = recent[0].off;
+            if (lastOff === "inside" || lastOff === "outside" || lastOff === "power" || lastOff === "counter" || lastOff === "sweepL") w.stuff += 2.5;
+            else if (lastOff === "slant" || lastOff === "mesh" || lastOff === "drags") w.man += 2;
+            else if (lastOff === "deep" || lastOff === "post" || lastOff === "verts" || lastOff === "pa") w.zone += 2;
+            else if (lastOff === "screen" || lastOff === "bubble") w.blitz -= 1;
+          }
+          if (recent[0].def === "blitz" && (recent[0].off === "screen" || recent[0].off === "slant") && recent[0].yards >= 6) w.blitz -= 1.5;
+        }
       }
     }
     var tot = 0, k; for (k in w) { w[k] = Math.max(.2, w[k]); tot += w[k]; }
@@ -945,7 +974,13 @@
     g.log.push(o); endDrive(g); return o;
   }
   function cpu4th(g) {
-    var dist = fgDist(g);
+    var dist = fgDist(g), diff = g.score.cpu - g.score.me;
+    if (g.v >= 15) {
+      if (g.q === 4 && g.clk <= 150 && diff < 0 && diff >= -8 && g.yd >= 35) return "go";   // late trailing by 1 score
+      if (g.q === 4 && g.clk <= 90 && diff < 0 && g.yd >= 25) return "go";                   // desperation
+      if (diff <= -9 && g.yd >= 45 && g.togo <= 4) return "go";                              // down 2+ scores past midfield
+      if (g.togo <= 1 && g.yd >= 35) return "go";
+    }
     if (g.togo <= 2 && g.yd >= 45) return "go";
     if (dist <= 50) return "fg";
     if (g.togo <= 1 && g.yd >= 35) return "go";
@@ -977,7 +1012,7 @@
   var REPEAT_WIN = 6, REPEAT_PER_DAY = 2;
   // ── training: feed a spare player into another for +1 (max +5) ──
   var TRAIN_MAX = 5;
-  // Crafting: two copies of the same real player (not Legends) make one card a tier up, +10 to OVR and every rating.
+  // Crafting: two copies of the same real player (not Legends) make one card a tier up, +5 to OVR and every rating.
   function craftKey(c) { return c && !c.lg && c.tm && c.n ? c.tm + "|" + c.n + "|" + c.pos : null; }
   function canCraft(a, b) { var k = craftKey(a); return !!(k && b && a.id !== b.id && k === craftKey(b) && a.r === b.r && ORDER.indexOf(a.r) < ORDER.length - 1); }   // same player, same rarity
   function craftId(a, b) { var s2 = [a.id, b.id].sort().join("+"), h = 2166136261; for (var i = 0; i < s2.length; i++) { h ^= s2.charCodeAt(i); h = Math.imul(h, 16777619); } return "cx" + (h >>> 0).toString(36); }
