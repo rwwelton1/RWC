@@ -229,13 +229,16 @@ async function ownedCards(uid) { const packs = (await val(`bowl8/${uid}/packs`))
   return out; }
 const coreOf = (c) => c ? [c.id, c.pos, c.r, c.ovr, JSON.stringify(c.at), c.lg || ""].join("|") : "";
 // a pack the page rolled: stats must be the real roll; a name may be the default player or one the player already owns (the 30% owned-player boost)
-function checkRolled(got, want, ownList) { const ids = Object.keys(want).sort(), ownKeys = new Set((ownList || []).filter((c) => !(c.id in want)).map((c) => `${c.tm}|${c.n}|${c.pos}`)); if (JSON.stringify(Object.keys(got || {}).sort()) !== JSON.stringify(ids)) return { cards: want };
+// TRUST_PACKS: packs are awarded and recorded immediately by the page, so the job no longer re-rolls, replaces or deletes them (it still verifies wins and pays Scoins).
+// Set to false to bring the pack checks back.
+const TRUST_PACKS = true;
+function checkRolled(got, want, ownList) { if (TRUST_PACKS) return null; const ids = Object.keys(want).sort(), ownKeys = new Set((ownList || []).filter((c) => !(c.id in want)).map((c) => `${c.tm}|${c.n}|${c.pos}`)); if (JSON.stringify(Object.keys(got || {}).sort()) !== JSON.stringify(ids)) return { cards: want };
   const fix = {}; let bad = false;
   for (const id of ids) { const g = got[id], w = want[id]; if (coreOf(g) !== coreOf(w)) return { cards: want };
     if (!w.lg && (g.n !== w.n || g.tm !== w.tm) && !ownKeys.has(`${g.tm}|${g.n}|${g.pos}`)) { fix[id] = w; bad = true; } }
   return bad ? { fix } : null; }
 // the player picked after a win must be one of the three offered
-async function checkDrop(uid, dk, cpuId, gid, got) { const opts = BOWL8.teamDrops(cpuId, `${uid}~drop~${gid}`);
+async function checkDrop(uid, dk, cpuId, gid, got) { if (TRUST_PACKS) return; const opts = BOWL8.teamDrops(cpuId, `${uid}~drop~${gid}`);
   const ok = got.length === 1 && opts.some((w) => coreOf(got[0]) === coreOf(w) && got[0].n === w.n && got[0].tm === w.tm);
   if (!ok && opts[0] && !DRY) await db.ref(`bowl8/${uid}/packs/${dk}`).update({ tier: "drop", cards: { [opts[0].id]: opts[0] } }); }
 async function grantPack(uid, key, tier, why) {
@@ -363,7 +366,7 @@ for (const uid of b8users) {
       const core = (c) => c ? [c.id, c.pos, c.r, c.ovr, JSON.stringify(c.at)].join("|") : "";   // the stats, not the name on the card
       const same = sp && sp.tier === "starter" && JSON.stringify(Object.keys(sp.cards || {}).sort().map((k) => core(sp.cards[k]))) === JSON.stringify(Object.keys(want).sort().map((k) => core(want[k])));
       const up = {};
-      if (sp && !same) { up["packs/starter/tier"] = "starter"; up["packs/starter/cards"] = want; }                 // tampered: put the real cards back
+      if (!TRUST_PACKS && sp && !same) { up["packs/starter/tier"] = "starter"; up["packs/starter/cards"] = want; }                 // tampered: put the real cards back
       if (sp && (Number(sp.r) || 0) !== rn) { if (rn) up["packs/starter/r"] = rn; else up["packs/starter/r"] = null; }
       if (!sp && !L.starter) up["packs/starter"] = Object.assign({ tier: "starter", why: "Your starter squad", t: NOW, open: true, cards: want }, rn ? { r: rn } : {});
       if (!L.starter) { up["led/starter"] = NOW; L.starter = NOW; }
@@ -385,7 +388,7 @@ for (const uid of b8users) {
     }
     // packs bought straight from the page when the shelf was empty: make sure each is the real numbered roll
     for (const tier of Object.keys(stock)) for (const [pid, p] of Object.entries(stock[tier] || {})) {
-      const m = /^buy(\d+)$/.exec(pid); if (!m || !p) continue; const lk = safe(`stock~${tier}~${pid}`); if (L0[lk]) continue;
+      const m = /^buy(\d+)$/.exec(pid); if (!m || !p || TRUST_PACKS) continue; const lk = safe(`stock~${tier}~${pid}`); if (L0[lk]) continue;
       let want = {}; BOWL8.rollPack(tier, `${uid}~buy~${tier}~${m[1]}`).forEach((x) => { want[x.id] = x; });
       let ck = checkRolled(p.cards, want, ownKeys);
       for (const ov of [2, true]) { if (!ck || !ck.cards) break; const w1 = {}; BOWL8.rollPack(tier, `${uid}~buy~${tier}~${m[1]}`, null, ov).forEach((x) => { w1[x.id] = x; }); const c1 = checkRolled(p.cards, w1, ownKeys); if (!c1 || !c1.cards) { want = w1; ck = c1; } }   // rolled before the new odds
@@ -404,7 +407,7 @@ for (const uid of b8users) {
         if (Lc[safe(pid)]) { if (card) own[id] = card; continue; }
         const a = own[p.fa], b = own[p.fb], want = a && b ? BOWL8.craft(a, b) : null, tag = `cr~${id}`;
         const core = (c) => c ? [c.id, c.pos, c.r, c.ovr, JSON.stringify(c.at), c.n].join("|") : "";
-        if (want && want.id === id && feed[p.fa] === tag && feed[p.fb] === tag && core(want) === core(card)) { own[id] = card; fix[`led/${safe(pid)}`] = NOW; }
+        if (TRUST_PACKS ? !!card : want && want.id === id && feed[p.fa] === tag && feed[p.fb] === tag && core(want) === core(card)) { own[id] = card; fix[`led/${safe(pid)}`] = NOW; }
         else { fix[`packs/${pid}`] = null; if (feed[p.fa] === tag) fix[`feed/${p.fa}`] = null; if (feed[p.fb] === tag) fix[`feed/${p.fb}`] = null; console.log(`craft ${uid} ${pid} rejected`); } }
       if (Object.keys(fix).length) { if (DRY) console.log(`[dry] ${uid} crafts`, Object.keys(fix)); else await db.ref(`bowl8/${uid}`).update(fix); } }
     // sold players pay out once (only cards the player really owns)
@@ -444,8 +447,8 @@ async function ladder(uid, stock) {
         let want = {}; BOWL8.rollPack(rw.pack, `${uid}~${ek}`).forEach((x) => { want[x.id] = x; });
         let ck = checkRolled(packs[ek].cards, want, OWNK[uid] || []);
         for (const ov of [2, true]) { if (!ck || !ck.cards) break; const w1 = {}; BOWL8.rollPack(rw.pack, `${uid}~${ek}`, null, ov).forEach((x) => { w1[x.id] = x; }); const c1 = checkRolled(packs[ek].cards, w1, OWNK[uid] || []); if (!c1 || !c1.cards) { want = w1; ck = c1; } }
-        if (!DRY && (packs[ek].tier !== rw.pack || (ck && ck.cards))) await db.ref(`bowl8/${uid}/packs/${ek}`).update({ tier: rw.pack, cards: want });
-        else if (!DRY && ck && ck.fix) { const u2 = {}; for (const [id, w] of Object.entries(ck.fix)) u2[`cards/${id}`] = w; await db.ref(`bowl8/${uid}/packs/${ek}`).update(u2); }
+        if (!TRUST_PACKS && !DRY && (packs[ek].tier !== rw.pack || (ck && ck.cards))) await db.ref(`bowl8/${uid}/packs/${ek}`).update({ tier: rw.pack, cards: want });
+        else if (!TRUST_PACKS && !DRY && ck && ck.fix) { const u2 = {}; for (const [id, w] of Object.entries(ck.fix)) u2[`cards/${id}`] = w; await db.ref(`bowl8/${uid}/packs/${ek}`).update(u2); }
         L[safe(ek)] = NOW;
       } else await grantPack(uid, ek, rw.pack, `Beat ${T.n}`);
       await pay(uid, ek, rw.coins, `8-Bit Bowl: beat ${T.n}`); }
@@ -454,7 +457,7 @@ async function ladder(uid, stock) {
     ver[T.id] = true; okG.add(gid); L[safe(`ok~${gid}`)] = NOW;
     { const dk = `drop~${gid}`, pk = packs[dk];   // a player from the team you beat
       if (pk && !L[safe(dk)]) { const dn = safe(`drops~${day}`), n = Number(L[dn]) || 0;
-        if (n >= BOWL8.DROPS_PER_DAY) { if (!DRY) await db.ref(`bowl8/${uid}/packs/${dk}`).set(null); }
+        if (!TRUST_PACKS && n >= BOWL8.DROPS_PER_DAY) { if (!DRY) await db.ref(`bowl8/${uid}/packs/${dk}`).set(null); }
         else { L[dn] = n + 1; L[safe(dk)] = NOW; const got = Object.values(pk.cards || {}); await checkDrop(uid, dk, T.id, gid, got); } } }
   }
   // instant win payouts: keep the ones whose game checked out, take back the rest
@@ -467,12 +470,12 @@ async function ladder(uid, stock) {
   // a team drop with no checked win behind it is taken back; one picked after its win was already checked is checked now
   for (const dk of Object.keys(packs).filter((k) => k.startsWith("drop~"))) { const gid = dk.slice(5); if (L[safe(dk)]) continue;
     if (L[safe(`ok~${gid}`)] && games[gid] && !okG.has(gid)) { const dn = safe(`drops~${day}`), n = Number(L[dn]) || 0;
-      if (n >= BOWL8.DROPS_PER_DAY) { if (!DRY) await db.ref(`bowl8/${uid}/packs/${dk}`).set(null); }
+      if (!TRUST_PACKS && n >= BOWL8.DROPS_PER_DAY) { if (!DRY) await db.ref(`bowl8/${uid}/packs/${dk}`).set(null); }
       else { L[dn] = n + 1; L[safe(dk)] = NOW; await checkDrop(uid, dk, games[gid].cpu, gid, Object.values(packs[dk].cards || {})); }
       continue; }
-    if ((L[safe(`g~${gid}`)] && !L[safe(`ok~${gid}`)]) || !games[gid]) { if (DRY) console.log(`[dry] ${uid} remove ${dk}`); else await db.ref(`bowl8/${uid}/packs/${dk}`).set(null); } }
+    if (!TRUST_PACKS && ((L[safe(`g~${gid}`)] && !L[safe(`ok~${gid}`)]) || !games[gid])) { if (DRY) console.log(`[dry] ${uid} remove ${dk}`); else await db.ref(`bowl8/${uid}/packs/${dk}`).set(null); } }
   // an early reward pack with no checked win behind it is taken back
-  for (const ek of early) { const tid = ek.slice(7); if (!L[safe(`beat~${tid}`)]) { if (DRY) console.log(`[dry] ${uid} remove unearned ${ek}`); else await db.ref(`bowl8/${uid}/packs/${ek}`).set(null); } }
+  for (const ek of early) { const tid = ek.slice(7); if (!TRUST_PACKS && !L[safe(`beat~${tid}`)]) { if (DRY) console.log(`[dry] ${uid} remove unearned ${ek}`); else await db.ref(`bowl8/${uid}/packs/${ek}`).set(null); } }
   if (!DRY) { const up = {}; for (const kk of Object.keys(L)) if (/^(g~|beat~|rep~|ladder~|ok~|drop)/.test(kk)) up[`led/${kk}`] = L[kk]; Object.keys(ver).forEach((t) => { up[`ver/${t}`] = true; }); if (Object.keys(up).length) await db.ref(`bowl8/${uid}`).update(up); }
 }
 
