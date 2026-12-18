@@ -12,7 +12,7 @@
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
-<script src="bowl8.js?v=fav1"></script>
+<script src="bowl8.js?v=fav2"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 :root{--bg:#f5f0e8;--card:#fff;--card2:#fdf8ee;--border:#111;--border2:#ddd;--text:#111;--muted:#777;--dim:#aaa;--gold:#e8c840;--gold-bg:#fffbe8;--gold-dark:#b89a00;
@@ -46,6 +46,17 @@ button{font-family:inherit;cursor:pointer;border:none;color:inherit}
 .fav-list{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;max-height:55vh;overflow-y:auto}
 .fav-opt{text-align:left;font-size:12px;font-weight:800;padding:8px 9px;border:2px solid var(--border);border-radius:8px;background:var(--card);color:var(--text)}
 .fav-opt.on{background:var(--gold);box-shadow:2px 2px 0 var(--border)}
+.lw-wrap{margin:4px -16px 0}
+.lw-track{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding:12px calc(50% - 46px) 14px}
+.lw-track::-webkit-scrollbar{display:none}
+.lw-item{flex:0 0 92px;scroll-snap-align:center;display:flex;flex-direction:column;align-items:center;gap:6px;background:none;border:none;transform:scale(.78);opacity:.5;transition:transform .15s,opacity .15s}
+.lw-item.on{transform:scale(1.1);opacity:1}
+.lw-badge{width:72px;height:72px;border-radius:50%;background:var(--card);border:2px solid var(--border);box-shadow:2px 2px 0 var(--border);display:flex;align-items:center;justify-content:center;overflow:hidden}
+.lw-item.on .lw-badge{background:var(--gold-bg)}
+.lw-badge img{width:62px;height:62px;object-fit:contain}
+.lw-ini{font-weight:900;font-size:17px}
+.lw-name{font-size:10px;font-weight:800;text-align:center;line-height:1.15;width:92px;color:var(--text)}
+
 /* packs */
 .packs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .pk{position:relative;aspect-ratio:3/4;border:3px solid #111;border-radius:6px;box-shadow:4px 4px 0 #111;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;cursor:pointer;overflow:hidden;image-rendering:pixelated}
@@ -1567,21 +1578,55 @@ function giveStarter(fav, show){
   return DB.ref().update(up)
     .then(function(){ S.fav=fav; S.packs=S.packs||{}; S.packs.starter=pk; TEAM.off=[]; TEAM.def=[]; autoFill(); saveTeam(); draw(); if(show) openPack("packs","starter"); else toast("Your starter squad is in your lineup"); });
 }
-// the favorite-team picker, shown once before the starter squad
+// the favorite-team picker: a swipeable logo wheel of schools (logos from ESPN, initials if ESPN is unreachable)
+var ESPN_TEAMS=null, WHEEL_W=92;
+function espnTeams(){
+  if(ESPN_TEAMS) return ESPN_TEAMS;
+  ESPN_TEAMS=fetch("https://site.api.espn.com/apis/site/v2/sports/football/college-football/teams?limit=1000")
+    .then(function(r){ if(!r.ok) throw new Error(r.status); return r.json(); })
+    .then(function(j){ var list=[]; (((j.sports||[])[0]||{}).leagues||[]).forEach(function(lg){ (lg.teams||[]).forEach(function(t){
+      var T=t.team||{}; list.push({ loc:String(T.location||"").toLowerCase(), name:String(T.displayName||"").toLowerCase(),
+        logo:(T.logos&&T.logos[0]&&T.logos[0].href)||(T.id?"https://a.espncdn.com/i/teamlogos/ncaa/500/"+T.id+".png":"") }); }); });
+      return list; })
+    .catch(function(){ ESPN_TEAMS=null; return []; });
+  return ESPN_TEAMS;
+}
+function espnLogoFor(school, list){
+  var k=school.toLowerCase();
+  var hit=list.filter(function(t){ return t.loc===k; })[0] || list.filter(function(t){ return t.name.indexOf(k+" ")===0; })[0];
+  return hit&&hit.logo||"";
+}
+function schoolInitials(n){ var w=n.split(" "); return w.length>1 ? w.map(function(p){ return p.charAt(0); }).join("").slice(0,3).toUpperCase() : n.slice(0,3).toUpperCase(); }
 function showFavPick(show){
-  var names=B.schools(), chosen="";
+  var names=B.schools(), idx=0;
   var el=document.createElement("div"); el.className="ov";
   el.innerHTML='<div class="sheet"><div class="sh-hd"><b>Pick your favorite team</b></div>'+
-    '<div class="note" style="margin-bottom:10px">Three of your 14 starters, your captain included, will come from this school, across every season it has on the ladder.</div>'+
-    '<div class="fav-list">'+names.map(function(n){ return '<button class="fav-opt" data-fav="'+x(n)+'">'+x(n)+'</button>'; }).join("")+'</div>'+
-    '<button class="btn dark" data-favgo="1" disabled style="width:100%;margin-top:12px">Pick a team</button></div>';
+    '<div class="note" style="margin-bottom:8px">Swipe the wheel. Three of your 14 starters, your captain included, will come from the school in the middle.</div>'+
+    '<div class="lw-wrap"><div class="lw-track">'+names.map(function(n,i){
+      return '<button class="lw-item" type="button" data-i="'+i+'"><span class="lw-badge"><span class="lw-ini">'+x(schoolInitials(n))+'</span></span><span class="lw-name">'+x(n)+'</span></button>'; }).join("")+
+    '</div></div>'+
+    '<button class="btn dark" data-favgo="1" style="width:100%;margin-top:12px"></button></div>';
   document.body.appendChild(el);
-  el.addEventListener("click",function(e){
-    var o=e.target.closest("[data-fav]");
-    if(o){ chosen=o.getAttribute("data-fav"); el.querySelectorAll("[data-fav]").forEach(function(q){ q.classList.toggle("on", q===o); });
-      var go=el.querySelector("[data-favgo]"); go.disabled=false; go.textContent="Build my squad: "+chosen; return; }
-    var b=e.target.closest("[data-favgo]"); if(!b||b.disabled||!chosen) return; b.disabled=true; b.textContent="Building your squad…";
-    giveStarter(chosen, show).then(function(){ el.remove(); }, function(er){ b.disabled=false; b.textContent="Build my squad: "+chosen; STARTER_TRIED=false; toast("Couldn&rsquo;t save your team: "+(er&&er.code||"error")); });
+  var track=el.querySelector(".lw-track"), items=el.querySelectorAll(".lw-item"), go=el.querySelector("[data-favgo]");
+  function setIdx(i){
+    i=Math.max(0,Math.min(names.length-1,i));
+    idx=i;
+    items.forEach(function(it,k){ it.classList.toggle("on", k===i); });
+    go.textContent="Build my squad: "+names[i];
+  }
+  var raf=0;
+  track.addEventListener("scroll",function(){ if(raf) return; raf=requestAnimationFrame(function(){ raf=0; setIdx(Math.round(track.scrollLeft/WHEEL_W)); }); });
+  track.addEventListener("click",function(e){ var it=e.target.closest(".lw-item"); if(!it) return; var i=+it.getAttribute("data-i");
+    track.scrollTo({left:i*WHEEL_W, behavior:"smooth"}); setIdx(i); });
+  setIdx(0);
+  // logos from ESPN, swapped in over the initials once they load
+  espnTeams().then(function(list){
+    items.forEach(function(it,k){ var url=espnLogoFor(names[k], list); if(!url) return;
+      var im=new Image(); im.alt=""; im.onload=function(){ var badge=it.querySelector(".lw-badge"); if(badge){ badge.innerHTML=""; badge.appendChild(im); } }; im.src=url; });
+  });
+  go.addEventListener("click",function(){
+    if(go.disabled) return; go.disabled=true; go.textContent="Building your squad…";
+    giveStarter(names[idx], show).then(function(){ el.remove(); }, function(er){ go.disabled=false; setIdx(idx); STARTER_TRIED=false; toast("Couldn&rsquo;t save your team: "+(er&&er.code||"error")); });
   });
 }
 // ── Legends checklist: found ones show in full; the rest show only number, team and spot ──

@@ -340,9 +340,10 @@
   // ── favorite school: a school's ladder seasons together (Wake Forest '06 and '21, etc.) ──
   var FAV_SHARE = 0.2;   // share of the starter squad from the favorite school (14 x 0.2 = 3)
   function schoolOf(T) { return T ? T.n.replace(/^\d{4} /, "") : ""; }
-  function schools() { var seen = {}, out = []; CPU.forEach(function (T) { var s = schoolOf(T); if (!seen[s]) { seen[s] = 1; out.push(s); } }); return out.sort(); }
+  // schools only: the All-Star games' rosters are not schools, so they are left out
+  function schools() { var seen = {}, out = []; CPU.forEach(function (T) { if (ALLSTARS.indexOf(T) >= 0) return; var s = schoolOf(T); if (!seen[s]) { seen[s] = 1; out.push(s); } }); return out.sort(); }
   // every player from that school's seasons, by position; null if the school is unknown
-  function favPool(school) { if (!school) return null; buildPool(); var out = {}, any = false;
+  function favPool(school) { if (!school || schools().indexOf(school) < 0) return null; buildPool(); var out = {}, any = false;
     CPU.forEach(function (T) { if (schoolOf(T) !== school) return; var tp = TEAMPOOL[T.id] || {};
       Object.keys(tp).forEach(function (pos) { out[pos] = (out[pos] || []).concat(tp[pos]); any = true; }); });
     return any ? out : null; }
