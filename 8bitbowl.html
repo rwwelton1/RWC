@@ -46,7 +46,7 @@ button{font-family:inherit;cursor:pointer;border:none;color:inherit}
 .fav-list{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;max-height:55vh;overflow-y:auto}
 .fav-opt{text-align:left;font-size:12px;font-weight:800;padding:8px 9px;border:2px solid var(--border);border-radius:8px;background:var(--card);color:var(--text)}
 .fav-opt.on{background:var(--gold);box-shadow:2px 2px 0 var(--border)}
-.lw-wrap{margin:4px -16px 0}
+.lw-wrap{margin:4px -14px 0;-webkit-mask-image:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent);mask-image:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent)}
 .lw-track{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding:12px calc(50% - 46px) 14px}
 .lw-track::-webkit-scrollbar{display:none}
 .lw-item{flex:0 0 92px;scroll-snap-align:center;display:flex;flex-direction:column;align-items:center;gap:6px;background:none;border:none;transform:scale(.78);opacity:.5;transition:transform .15s,opacity .15s}
@@ -55,6 +55,9 @@ button{font-family:inherit;cursor:pointer;border:none;color:inherit}
 .lw-item.on .lw-badge{background:var(--gold-bg)}
 .lw-badge img{width:62px;height:62px;object-fit:contain}
 .lw-ini{font-weight:900;font-size:17px}
+.ov.mid{align-items:center;padding:16px}
+.sheet.pop{border-bottom:3px solid var(--border);border-radius:16px;max-width:380px;box-shadow:5px 5px 0 var(--border);padding:16px 14px}
+.lw-diag{margin-top:8px;text-align:center;font-size:10px;font-weight:800;color:var(--muted)}
 .lw-name{font-size:10px;font-weight:800;text-align:center;line-height:1.15;width:92px;color:var(--text)}
 
 /* packs */
@@ -1578,36 +1581,58 @@ function giveStarter(fav, show){
   return DB.ref().update(up)
     .then(function(){ S.fav=fav; S.packs=S.packs||{}; S.packs.starter=pk; TEAM.off=[]; TEAM.def=[]; autoFill(); saveTeam(); draw(); if(show) openPack("packs","starter"); else toast("Your starter squad is in your lineup"); });
 }
-// the favorite-team picker: a swipeable logo wheel of schools (logos from ESPN, initials if ESPN is unreachable)
-var ESPN_TEAMS=null, WHEEL_W=92;
+// the favorite-team picker: a swipeable logo wheel in a centered popup, logos from the ESPN API
+var ESPN_TEAMS=null, ESPN_INFO="", WHEEL_W=92;
+// ESPN team ids: only used for the logo image if the API list has no match for a school
+var ESPN_ID={"Alabama":333,"Auburn":2,"BYU":252,"Boise State":68,"Clemson":228,"Florida":57,"Florida State":52,"Georgia":61,"Georgia Tech":59,"Indiana":84,"LSU":99,"Miami":2390,"Michigan":130,"Michigan State":127,"Nebraska":158,"Notre Dame":87,"Ohio State":194,"Oklahoma":201,"Oklahoma State":197,"Oregon":2483,"Penn State":213,"TCU":2628,"Tennessee":2633,"Texas":251,"UCF":2116,"USC":30,"Utah":254,"Virginia Tech":259,"Wake Forest":154,"Washington":264};
+function espnParse(j){
+  var list=[];
+  function add(t){ var T=(t&&t.team)||t||{}; if(!T.id&&!T.location) return;
+    list.push({ loc:String(T.location||"").toLowerCase(), name:String(T.displayName||"").toLowerCase(),
+      logo:(T.logos&&T.logos[0]&&T.logos[0].href)||(T.logo)||(T.id?"https://a.espncdn.com/i/teamlogos/ncaa/500/"+T.id+".png":"") }); }
+  ((j&&j.sports)||[]).forEach(function(sp){ (sp.leagues||[]).forEach(function(lg){ (lg.teams||[]).forEach(add); }); });
+  if(!list.length) ((j&&j.teams)||[]).forEach(add);
+  return list;
+}
 function espnTeams(){
   if(ESPN_TEAMS) return ESPN_TEAMS;
-  ESPN_TEAMS=fetch("https://site.api.espn.com/apis/site/v2/sports/football/college-football/teams?limit=1000")
-    .then(function(r){ if(!r.ok) throw new Error(r.status); return r.json(); })
-    .then(function(j){ var list=[]; (((j.sports||[])[0]||{}).leagues||[]).forEach(function(lg){ (lg.teams||[]).forEach(function(t){
-      var T=t.team||{}; list.push({ loc:String(T.location||"").toLowerCase(), name:String(T.displayName||"").toLowerCase(),
-        logo:(T.logos&&T.logos[0]&&T.logos[0].href)||(T.id?"https://a.espncdn.com/i/teamlogos/ncaa/500/"+T.id+".png":"") }); }); });
-      return list; })
-    .catch(function(){ ESPN_TEAMS=null; return []; });
+  var base="https://site.api.espn.com/apis/site/v2/sports/football/college-football/teams", urls=[base+"?groups=80&limit=500", base+"?limit=1000"], lastErr="";
+  function go(i){
+    if(i>=urls.length){ ESPN_INFO=lastErr?"ESPN API error ("+lastErr+")":"ESPN API returned no teams"; return Promise.resolve([]); }
+    return fetch(urls[i]).then(function(r){ if(!r.ok) throw new Error("HTTP "+r.status); return r.json(); })
+      .then(function(j){ var l=espnParse(j); if(l.length){ ESPN_INFO="ESPN API: "+l.length+" teams"; return l; } return go(i+1); })
+      .catch(function(e){ lastErr=(e&&e.message)||"failed"; return go(i+1); });
+  }
+  ESPN_TEAMS=go(0).then(function(l){ if(!l.length) ESPN_TEAMS=null; return l; });   // a failed lookup is retried next time
   return ESPN_TEAMS;
 }
-function espnLogoFor(school, list){
-  var k=school.toLowerCase();
+function logoUrls(school, list){
+  var k=school.toLowerCase(), out=[];
   var hit=list.filter(function(t){ return t.loc===k; })[0] || list.filter(function(t){ return t.name.indexOf(k+" ")===0; })[0];
-  return hit&&hit.logo||"";
+  if(hit&&hit.logo) out.push(hit.logo);
+  if(ESPN_ID[school]) out.push("https://a.espncdn.com/i/teamlogos/ncaa/500/"+ESPN_ID[school]+".png");
+  return out.filter(function(u,i,a){ return a.indexOf(u)===i; });
+}
+function loadLogo(badge, urls, done){
+  if(!urls.length){ done(false); return; }
+  var im=new Image(); im.alt="";
+  im.onload=function(){ badge.innerHTML=""; badge.appendChild(im); done(true); };
+  im.onerror=function(){ loadLogo(badge, urls.slice(1), done); };
+  im.src=urls[0];
 }
 function schoolInitials(n){ var w=n.split(" "); return w.length>1 ? w.map(function(p){ return p.charAt(0); }).join("").slice(0,3).toUpperCase() : n.slice(0,3).toUpperCase(); }
 function showFavPick(show){
   var names=B.schools(), idx=0;
-  var el=document.createElement("div"); el.className="ov";
-  el.innerHTML='<div class="sheet"><div class="sh-hd"><b>Pick your favorite team</b></div>'+
-    '<div class="note" style="margin-bottom:8px">Swipe the wheel. Three of your 14 starters, your captain included, will come from the school in the middle.</div>'+
+  var el=document.createElement("div"); el.className="ov mid";
+  el.innerHTML='<div class="sheet pop"><div class="sh-hd" style="justify-content:center"><b style="text-align:center">Pick your favorite team</b></div>'+
+    '<div class="note" style="margin-bottom:6px;text-align:center">Swipe the wheel. Three of your 14 starters, your captain included, will come from the school in the middle.</div>'+
     '<div class="lw-wrap"><div class="lw-track">'+names.map(function(n,i){
       return '<button class="lw-item" type="button" data-i="'+i+'"><span class="lw-badge"><span class="lw-ini">'+x(schoolInitials(n))+'</span></span><span class="lw-name">'+x(n)+'</span></button>'; }).join("")+
     '</div></div>'+
-    '<button class="btn dark" data-favgo="1" style="width:100%;margin-top:12px"></button></div>';
+    '<button class="btn dark" data-favgo="1" style="width:100%;margin-top:10px"></button>'+
+    '<div class="lw-diag">Loading logos…</div></div>';
   document.body.appendChild(el);
-  var track=el.querySelector(".lw-track"), items=el.querySelectorAll(".lw-item"), go=el.querySelector("[data-favgo]");
+  var track=el.querySelector(".lw-track"), items=el.querySelectorAll(".lw-item"), go=el.querySelector("[data-favgo]"), diag=el.querySelector(".lw-diag");
   function setIdx(i){
     i=Math.max(0,Math.min(names.length-1,i));
     idx=i;
@@ -1619,10 +1644,15 @@ function showFavPick(show){
   track.addEventListener("click",function(e){ var it=e.target.closest(".lw-item"); if(!it) return; var i=+it.getAttribute("data-i");
     track.scrollTo({left:i*WHEEL_W, behavior:"smooth"}); setIdx(i); });
   setIdx(0);
-  // logos from ESPN, swapped in over the initials once they load
+  // logos from the ESPN API; the initials stay for any school whose logo can't be loaded
   espnTeams().then(function(list){
-    items.forEach(function(it,k){ var url=espnLogoFor(names[k], list); if(!url) return;
-      var im=new Image(); im.alt=""; im.onload=function(){ var badge=it.querySelector(".lw-badge"); if(badge){ badge.innerHTML=""; badge.appendChild(im); } }; im.src=url; });
+    var left=names.length, ok=0;
+    items.forEach(function(it,k){
+      loadLogo(it.querySelector(".lw-badge"), logoUrls(names[k], list), function(good){
+        if(good) ok++; left--;
+        if(!left) diag.textContent=(ESPN_INFO||"ESPN API")+" · logos "+ok+"/"+names.length;
+      });
+    });
   });
   go.addEventListener("click",function(){
     if(go.disabled) return; go.disabled=true; go.textContent="Building your squad…";
