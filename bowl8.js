@@ -683,7 +683,7 @@
     var g = { seed: String(seed), plays: 0, log: [], calls: [], score: { me: 0, cpu: 0 }, drive: 0, drives: 8, ot: 0,
       teams: { me: me, cpu: cpu }, R: { me: me.R || teamRatings(me.off, me.def), cpu: cpu.R || teamRatings(cpu.off, cpu.def) },
       pos: "me", yd: 25, down: 1, togo: 10, over: false, need4th: false, st: {} };
-    if (v >= 3) { g.v = v >= AI_V ? AI_V : v >= 18 ? 18 : v >= 17 ? 17 : v >= 16 ? 16 : v >= 15 ? 15 : v >= 14 ? 14 : v >= 13 ? 13 : v >= 12 ? 12 : v >= 11 ? 11 : v >= 10 ? 10 : v >= 9 ? 9 : v >= 8 ? 8 : v >= 7 ? 7 : v >= 6 ? 6 : v >= 5 ? 5 : v >= 4 ? 4 : 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
+    if (v >= 3) { g.v = v >= PASS_V ? PASS_V : v >= AI_V ? AI_V : v >= 18 ? 18 : v >= 17 ? 17 : v >= 16 ? 16 : v >= 15 ? 15 : v >= 14 ? 14 : v >= 13 ? 13 : v >= 12 ? 12 : v >= 11 ? 11 : v >= 10 ? 10 : v >= 9 ? 9 : v >= 8 ? 8 : v >= 7 ? 7 : v >= 6 ? 6 : v >= 5 ? 5 : v >= 4 ? 4 : 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
     if (g.v >= MYTHIC_V && cpu && !cpu.mv && cpu.id) { for (var ci = 0; ci < CPU.length; ci++) if (CPU[ci].id === cpu.id) break;   // v18: their Mythic, not a named Legend
       if (ci < CPU.length) { var T2 = cpuTeam(ci, g.v); cpu = Object.assign({}, cpu, { off: T2.off, def: T2.def, R: T2.R, mv: true }); g.teams.cpu = cpu; g.R.cpu = cpu.R; } }
     if (g.v >= CHEM_V) { g.chem = chemistry(me.off, me.def); g.R.me = chemRatings(g.R.me, g.chem); }   // v16: your squad's chemistry
@@ -950,6 +950,19 @@
   var FW = 53, TICK = 30, ARC_MAX = 600;
   var DIRS = [[0, 0], [0, 1], [.7071, .7071], [1, 0], [.7071, -.7071], [0, -1], [-.7071, -.7071], [-1, 0], [-.7071, .7071]];
   function dst(a, b) { var dx = a.x - b.x, dy = a.y - b.y; return Math.sqrt(dx * dx + dy * dy); }
+  // ── PASSING GAME (game version 20, PASS_V) ──
+  // Three throws, picked by how you touch the receiver: 1 touch (tap: a normal arc), 2 bullet (press and hold: fast and flat),
+  // 3 lob (drag up off him: high and slow, over the top). sp = ball speed, h = arc height, spr = how much harder it is to place.
+  // In the air a flat ball can be batted or tipped by a defender in its path; at the catch, the nearest defender contests it
+  // (coverage against hands and routes, or jumping on a lob). Throwing with a rusher in your face sprays the ball.
+  var PASS_V = 20;
+  var PASS_K = { 1: { n: "TOUCH", sp: 1, h: .42, hMax: 12, spr: 1, react: 7, rad: 0, lenK: 230 },
+                 2: { n: "BULLET", sp: 1.24, h: .18, hMax: 5, spr: 1.15, react: 9, rad: -.3, lenK: 190 },
+                 3: { n: "LOB", sp: .86, h: .55, hMax: 22, spr: 1.15, react: 7, rad: 1, lenK: 340 } };
+  var PASS_PRESS = 3.2, PASS_LANE = .75, PASS_REACH = 6, PASS_CONTEST = 2.2;
+  function passKind(st, aim) { var k = st.v20 && aim ? aim[3] | 0 : 1; return k >= 1 && k <= 3 ? k : 1; }
+  function passH(k, len) { var K = PASS_K[k] || PASS_K[1]; return Math.min(K.hMax, (k === 3 ? 4 : 0) + len * K.h); }
+  function passReach(p, i) { return PASS_REACH + (i < 2 ? .5 : (A(p.c, "cov") - 70) / 40); }
   function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
   function moveTo(p, tx, ty, sp) {
     var dx = tx - p.x, dy = ty - p.y, d = Math.sqrt(dx * dx + dy * dy);
@@ -1045,7 +1058,7 @@
     // man-coverage assignments and how far behind each defender reacts (route running vs coverage)
     st.man = { 4: 2, 5: 3, 2: 4, 3: 1, 6: -1 };
     st.lag = {}; [2, 3, 4, 5, 6].forEach(function (di) { var oi = st.man[di]; st.lag[di] = oi >= 0 ? clamp(Math.round(4 + (A(o[oi].c, "route") - A(d[di].c, "cov")) / 8) + Math.round(pfx(o[oi], "sep") - pfx(d[di], "lagDn")), 1, 10) : 4; });
-    st.v4 = g.v >= 4; st.v5 = g.v >= 5; st.v6 = g.v >= 6; st.v9 = g.v >= 9; st.v12 = g.v >= 12; st.v13 = g.v >= 13; st.rush = { 0: 1, 1: 1 };
+    st.v4 = g.v >= 4; st.v5 = g.v >= 5; st.v6 = g.v >= 6; st.v9 = g.v >= 9; st.v12 = g.v >= 12; st.v13 = g.v >= 13; st.v20 = g.v >= PASS_V; st.rush = { 0: 1, 1: 1 };
     var LK = g.v >= AI_V ? AI_LOOKS : DEF_LOOKS, LL = LK[defCall] && g.v >= AI_V && g.lastLook ? LK[defCall].filter(function (q) { return q.n !== g.lastLook; }) : LK[defCall];   // v19: more looks, never the same one twice running
     var look = g.v >= 10 && LL && LL.length ? LL[Math.floor(rd() * LL.length)] : null;
     if (g.v >= AI_V && LL && LL.length) { var lt = 0, lx; LL.forEach(function (q) { lt += q.wt || 1; }); lx = rd() * lt; look = LL[0]; for (var lq = 0; lq < LL.length; lq++) { lx -= LL[lq].wt || 1; if (lx <= 0) { look = LL[lq]; break; } } }
@@ -1090,6 +1103,25 @@
     if (st.def === "zone" || st.def === "stuff") { var Z = (st.zones || ZONES).slice(); for (var zi = 2; zi < Z.length; zi++) if (Z[zi]) Z[zi] = [clamp(Z[zi][0] + (ra() - .5) * 3, 3, FW - 3), Math.max(3, Z[zi][1] + (ra() - .5) * 3)]; st.zones = Z; }
     for (var li in st.lag) st.lag[li] = clamp(st.lag[li] + Math.round((ra() - .5) * 2.4), 1, 10);
   }
+  // v20 catch: overthrown / underthrown, then the nearest defender contests the catch point
+  function passCatch(st, B2, blk) {
+    var o = st.o, d = st.d, r = st.r, qb = o[0], rc = B2.to > 0 ? o[B2.to] : null, near = null, nd = 99, K = PASS_K[B2.k] || PASS_K[1];
+    d.forEach(function (p) { var q = Math.sqrt((p.x - B2.x) * (p.x - B2.x) + (p.y - B2.y) * (p.y - B2.y)); if (q < nd) { nd = q; near = p; } });
+    var dr = rc ? Math.sqrt((rc.x - B2.x) * (rc.x - B2.x) + (rc.y - B2.y) * (rc.y - B2.y)) : 99, cov = near ? A(near.c, "cov") : 60;
+    var pickc = function (base) { return nd < 1.3 && r() < base + (cov - 70) / 300 + pfx(near, "pick") - (rc ? (A(rc.c, "hands") - 70) / 500 : 0) + (B2.k === 2 ? -.02 : 0); };
+    var rad = 2.6 + pfx(rc, "reach") + K.rad + (B2.k === 3 && rc ? (A(rc.c, "jump") - 70) / 60 : 0);
+    if (!rc || dr > rad) { st.ball = B2; st.miss = 1; if (pickc(.1)) return endPlay(st, "int", "INTERCEPTED!");
+      return endPlay(st, "inc", !rc ? "THROWN AWAY" : (B2.y - B2.fy) > (rc.y - B2.fy) + 1 ? "OVERTHROWN!" : "UNDERTHROWN!"); }
+    var skill = B2.k === 3 ? (A(rc.c, "hands") + A(rc.c, "jump")) / 2 : (A(rc.c, "hands") + A(rc.c, "route")) / 2;
+    var contest = nd < PASS_CONTEST ? (PASS_CONTEST - nd) * Math.max(.08, .24 + (cov - skill) / 350 + pfx(near, "pick")) : 0;
+    var pc = clamp(.9 + (A(rc.c, "hands") - 70) / 250 + pfx(rc, "hands") + (A(qb.c, "acc") - 70) / 300 + pfx(qb, "acc") * .1 - B2.len / K.lenK
+      - dr * .05 - contest - (B2.k === 2 && B2.len < 9 ? .02 : 0) - (B2.k === 3 && B2.len < 12 ? .06 : 0) + (B2.k === 1 ? .03 : 0), .05, .97);
+    if (r() < pc) { st.car = B2.to; st.caught = B2.to; st.cont = nd < PASS_CONTEST ? 1 : 0; rc.x = B2.x; rc.y = B2.y; rc.route = null;
+      if (rc.y >= 100) return endPlay(st, "td", "TOUCHDOWN!"); return; }
+    st.ball = B2; if (pickc(.11)) return endPlay(st, "int", "INTERCEPTED!");
+    st.pbu = nd < PASS_CONTEST ? d.indexOf(near) : -1;
+    return endPlay(st, "inc", nd < PASS_CONTEST ? "BROKEN UP!" : "DROPPED!");
+  }
   function carrier(st) { return st.car < 0 ? null : (st.side === "o" ? st.o : st.d)[st.car]; }
   function lagged(p, k) { var h = p.hist; return h.length ? h[Math.max(0, h.length - 1 - k)] : p; }
   function endPlay(st, res, msg) { st.done = true; st.res = res; st.msg = msg || ""; }
@@ -1106,16 +1138,24 @@
     if (st.v4 && scr && st.car === 0 && !st.run && !st.ball) st.scr = true;
     // v4: aimed throw — aim = [dx, dy] in tenths of a yard from the QB (pull back to aim; length = power)
     if (st.v4 && aim && !st.run && st.car === 0 && !st.ball && qb.y <= y0 + .5) {
-      var adx = aim[0] / 10, ady = aim[1] / 10, ad = Math.sqrt(adx * adx + ady * ady), maxd = 30 + A(qb.c, "arm") * .3;
+      var pk = passKind(st, aim), PK = PASS_K[pk], adx = aim[0] / 10, ady = aim[1] / 10, ad = Math.sqrt(adx * adx + ady * ady), maxd = 30 + A(qb.c, "arm") * .3 + (st.v20 && pk === 3 ? 6 : 0);
       if (ad >= 2) {
         if (ad > maxd) { adx = adx * maxd / ad; ady = ady * maxd / ad; ad = maxd; }
         var spr2 = (.015 + (100 - A(qb.c, "acc")) / 2000) * ad * (1 - Math.min(.6, pfx(qb, "acc") + (ad >= 20 ? pfx(qb, "longAcc") : 0)));
+        var press = 0;
+        if (st.v20) {   // v20: the kind of throw, a rusher in his face, throwing on the move
+          var pd = 99; d.forEach(function (q) { if (q.stun > 0) return; var z = dst(q, qb); if (z < pd) pd = z; });
+          press = pd < PASS_PRESS ? (PASS_PRESS - pd) / PASS_PRESS : 0;
+          spr2 *= PK.spr * (1 + press * 1.6 * Math.max(.3, 1 - clamp((A(qb.c, "iq") - 50) / 100, 0, .45) - pfx(qb, "pocket") * 2));
+          if (Math.abs(qb.vx) + Math.abs(qb.vy) > .08) spr2 *= 1.2;
+        }
         var tx2 = clamp(qb.x + adx + (r() + r() - 1) * spr2 * 1.5, .5, FW - .5), ty2 = qb.y + ady + (r() + r() - 1) * spr2;
         var to = -1, tb = 7, want = aim[2] | 0;
         if (st.v6 && want >= 1 && want <= 4 && !(st.blocking && st.blocking[want])) { to = want; tb = -1; }   // v6: the receiver you tapped goes for it
         for (var j0 = 1; j0 <= 4 && tb >= 0; j0++) { if (st.blocking && st.blocking[j0]) continue; var q0 = o[j0], z0 = Math.sqrt((q0.x - tx2) * (q0.x - tx2) + (q0.y - ty2) * (q0.y - ty2)); if (z0 < tb) { tb = z0; to = j0; } }
-        var bs2 = (17 + A(qb.c, "arm") / 10) / TICK, L2 = Math.sqrt((tx2 - qb.x) * (tx2 - qb.x) + (ty2 - qb.y) * (ty2 - qb.y));
+        var bs2 = (17 + A(qb.c, "arm") / 10) / TICK * (st.v20 ? (pk === 2 ? PK.sp + (A(qb.c, "arm") - 70) / 500 : PK.sp) : 1), L2 = Math.sqrt((tx2 - qb.x) * (tx2 - qb.x) + (ty2 - qb.y) * (ty2 - qb.y));
         st.ball = { fx: qb.x, fy: qb.y, x: tx2, y: ty2, T: Math.max(4, Math.round(L2 / bs2)), t: 0, to: to, len: L2 };
+        if (st.v20) { st.ball.k = pk; st.ball.H = passH(pk, L2); st.ball.tr = 0; st.ball.pr = press; st.thrown = st.ball; }
         st.threw = to > 0 ? to : -1; st.car = -1; car = null;
       }
     }
@@ -1181,7 +1221,8 @@
       if (p.tcd > 0) p.tcd--;
       var sp = spd(p.c, st.v9 && live && !st.kr ? (st.v12 && st.run && car && car.y < y0 + 3 ? 5.1 : V9_PURSUIT) : 4.6) * p.slow * (st.kr ? 1.1 : 1), tx = p.x, ty = p.y;
       if (st.v12 && st.run && live && !st.rush[i] && t < (st.hand || 0) + 5) sp *= .66;   // linebackers and DBs read the run first
-      if (inAir && st.ball.t >= (st.v6 ? 7 : st.v5 ? 9 : 5) && dst(p, st.ball) < (st.v6 ? 13 : st.v5 ? 11 : 14)) { tx = st.ball.x; ty = st.ball.y; sp *= 1.05; }
+      if (inAir && (st.v20 ? st.ball.t >= clamp(PASS_K[st.ball.k].react - Math.round((A(p.c, "cov") - 70) / 12), 3, 11) && dst(p, st.ball) < clamp(10 + (A(p.c, "cov") - 70) / 8 + pfx(p, "pick") * 20, 8, 15) + (st.ball.k === 3 ? 1 : 0)
+          : st.ball.t >= (st.v6 ? 7 : st.v5 ? 9 : 5) && dst(p, st.ball) < (st.v6 ? 13 : st.v5 ? 11 : 14))) { tx = st.ball.x; ty = st.ball.y; sp *= 1.05; }
       else if (live) { var dd = dst(p, car), k = Math.min(dd / (sp * 2.2 || 1), 14); tx = car.x + car.vx * k; ty = car.y + car.vy * k; }
       else if (st.spy === i) { tx = qb.x; ty = Math.max(y0 + 4, qb.y + 5); }   // v19 spy: mirror the QB
       else if (st.rush[i]) { tx = qb.x; ty = qb.y; if (st.fake && t < 12 && i >= 2) { tx = p.x; ty = y0 + 1; } }
@@ -1198,6 +1239,17 @@
     st.lastDir = dir; st.t++;
     // the ball in the air
     if (st.ball) { var B2 = st.ball; B2.t++;
+      if (st.v20 && B2.t < B2.T) {   // v20: a flat ball can be batted at the line or tipped by a defender sitting in its path
+        var bu = B2.t / B2.T;
+        if (bu >= .08 && bu <= .8) { var bx = B2.fx + (B2.x - B2.fx) * bu, by = B2.fy + (B2.y - B2.fy) * bu, bh = 4 * bu * (1 - bu) * B2.H;
+          for (var di = 0; di < d.length; di++) { var dq = d[di]; if (B2.tr & (1 << di) || dq.stun > 0) continue;
+            var lz = Math.sqrt((dq.x - bx) * (dq.x - bx) + (dq.y - by) * (dq.y - by)); if (lz > PASS_LANE || bh > passReach(dq, di)) continue;
+            B2.tr |= 1 << di;
+            var dl = di < 2, sk = dl ? A(dq.c, "rush") : A(dq.c, "cov"), pdf = clamp(.32 + (sk - 70) / 160 + pfx(dq, "pick"), .12, .6) * (B2.k === 2 ? .85 : 1);
+            if (r() < pdf) { st.tip = di; if (r() < (dl ? .06 : .14 + (A(dq.c, "cov") - 70) / 250 + pfx(dq, "pick"))) return endPlay(st, "int", "TIPPED AND PICKED!"); return endPlay(st, "inc", dl ? "BATTED DOWN!" : "TIPPED AWAY!"); } } }
+        return;
+      }
+      if (B2.t >= B2.T && st.v20) { st.ball = null; return passCatch(st, B2, blk); }
       if (B2.t >= B2.T) {
         var rc2 = B2.to > 0 ? o[B2.to] : null, near = null, nd = 99; d.forEach(function (p) { var q = Math.sqrt((p.x - B2.x) * (p.x - B2.x) + (p.y - B2.y) * (p.y - B2.y)); if (q < nd) { nd = q; near = p; } });
         var dr = rc2 ? Math.sqrt((rc2.x - B2.x) * (rc2.x - B2.x) + (rc2.y - B2.y) * (rc2.y - B2.y)) : 99;
@@ -1233,10 +1285,12 @@
     var play = { off: st.call, def: st.def, side: "me", kind: st.run ? "run" : "pass", from: g.yd, down: g.down, togo: g.togo, yards: yds,
       res: res === "tackle" || res === "oob" ? "gain" : res, live: true, oob: res === "oob" };
     if (g.v >= AI_V && st.dname) play.look = st.dname;   // v19: which defensive look it was (for the page)
+    if (g.v >= PASS_V && !st.run && st.thrown) play.throw = PASS_K[st.thrown.k].n;   // v20: which throw
     if (play.res === "sack" && yds >= 0) play.res = "gain";
     play.secs = Math.max(2, Math.ceil(st.t / TICK));
     g.calls.push(st.call); g.plays++;
     var qb = st.o[0].c, out = applyPlay(g, play), y = out.yards || 0, td = out.res === "td" ? 1 : 0;
+    if (g.v >= PASS_V && out.res === "inc" && st.msg) out.text = st.msg.replace(/!$/, "");   // v20: why it fell incomplete
     if (!st.run && st.threw) {
       stat(g, qb, "pa", 1);
       if (out.res === "int") stat(g, qb, "int", 1);
@@ -1279,7 +1333,7 @@
   // events: <tick>d<dir> steer · <tick>p<i> tap-throw (old) · <tick>t<dx>_<dy> aimed throw · <tick>s QB scramble
   function parseEv(s) { var ev = {}; String(s || "").split(",").forEach(function (x) { var m = /^(\d+)([dp])(\d+)$/.exec(x); if (m) { (ev[m[1]] = ev[m[1]] || []).push([m[2], +m[3]]); return; }
       m = /^(\d+)s$/.exec(x); if (m) { (ev[m[1]] = ev[m[1]] || []).push(["s", 1]); return; }
-      m = /^(\d+)t(-?\d+)_(-?\d+)(?:_(\d))?$/.exec(x); if (m) (ev[m[1]] = ev[m[1]] || []).push(["t", [clamp(+m[2], -900, 900), clamp(+m[3], -900, 900), +(m[4] || 0)]]); }); return ev; }
+      m = /^(\d+)t(-?\d+)_(-?\d+)(?:_(\d))?(?:_(\d))?$/.exec(x); if (m) (ev[m[1]] = ev[m[1]] || []).push(["t", [clamp(+m[2], -900, 900), clamp(+m[3], -900, 900), +(m[4] || 0), +(m[5] || 0)]]); }); return ev; }
   function arcRun(g, call, evs) { var st = arcStart(g, call), dir = 0, ev = parseEv(evs);
     while (!st.done) { var pass = -1, aim = null, scr = false; (ev[st.t] || []).forEach(function (x) { if (x[0] === "d") dir = x[1]; else if (x[0] === "p") pass = x[1]; else if (x[0] === "t") aim = x[1]; else scr = true; }); arcStep(st, dir, pass, aim, scr); }
     return st; }
@@ -1553,7 +1607,7 @@
     MYTHIC_V: MYTHIC_V, MY_PACK: MY_PACK, MY_DROP: MY_DROP, MY_ALLSTAR: MY_ALLSTAR, CONVERT_LEGENDS: CONVERT_LEGENDS, convertLegend: convertLegend, CRAFT_TOP: CRAFT_TOP, REPEAT_WIN: REPEAT_WIN, REPEAT_PER_DAY: REPEAT_PER_DAY, TRAIN_MAX: TRAIN_MAX, trained: trained, boosted: boosted,
     chemistry: chemistry, chemRatings: chemRatings, chemKey: chemKey, confOf: confOf, CONF: CONF, CHEM_V: CHEM_V, CHEM_TEAM: CHEM_TEAM, CHEM_CONF: CHEM_CONF, CHEM_DECADE: CHEM_DECADE, CHEM_MAX: CHEM_MAX, CHEM_BOOST: CHEM_BOOST, CHEM_INDY: CHEM_INDY,
     PLAYSTYLES: PLAYSTYLES, PS_V: PS_V, PS_PLUS: PS_PLUS, PS_SIM: PS_SIM, PS_LIVE: PS_LIVE, PS_RAR: PS_RAR, PS_ARCH: PS_ARCH, PS_CPU: PS_CPU, playStyles: playStyles, psLive: psLive, psSim: psSim,
-    krApply: krApply, PLAY_NAMES: PLAY_NAMES, pat: pat, patSetup2: patSetup2, patApply: patApply, settle: settle, fgNeed: fgNeed, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl, AI_V: AI_V, AI_LOOKS: AI_LOOKS };
+    krApply: krApply, PLAY_NAMES: PLAY_NAMES, pat: pat, patSetup2: patSetup2, patApply: patApply, settle: settle, fgNeed: fgNeed, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl, AI_V: AI_V, AI_LOOKS: AI_LOOKS, PASS_V: PASS_V, PASS_K: PASS_K };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   root.BOWL8 = API;
 })(typeof window !== "undefined" ? window : globalThis);
