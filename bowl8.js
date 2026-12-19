@@ -683,7 +683,7 @@
     var g = { seed: String(seed), plays: 0, log: [], calls: [], score: { me: 0, cpu: 0 }, drive: 0, drives: 8, ot: 0,
       teams: { me: me, cpu: cpu }, R: { me: me.R || teamRatings(me.off, me.def), cpu: cpu.R || teamRatings(cpu.off, cpu.def) },
       pos: "me", yd: 25, down: 1, togo: 10, over: false, need4th: false, st: {} };
-    if (v >= 3) { g.v = v >= PASS_V ? PASS_V : v >= AI_V ? AI_V : v >= 18 ? 18 : v >= 17 ? 17 : v >= 16 ? 16 : v >= 15 ? 15 : v >= 14 ? 14 : v >= 13 ? 13 : v >= 12 ? 12 : v >= 11 ? 11 : v >= 10 ? 10 : v >= 9 ? 9 : v >= 8 ? 8 : v >= 7 ? 7 : v >= 6 ? 6 : v >= 5 ? 5 : v >= 4 ? 4 : 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
+    if (v >= 3) { g.v = v >= FIRE_V ? FIRE_V : v >= PURSUIT_V ? PURSUIT_V : v >= PASS_V ? PASS_V : v >= AI_V ? AI_V : v >= 18 ? 18 : v >= 17 ? 17 : v >= 16 ? 16 : v >= 15 ? 15 : v >= 14 ? 14 : v >= 13 ? 13 : v >= 12 ? 12 : v >= 11 ? 11 : v >= 10 ? 10 : v >= 9 ? 9 : v >= 8 ? 8 : v >= 7 ? 7 : v >= 6 ? 6 : v >= 5 ? 5 : v >= 4 ? 4 : 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
     if (g.v >= MYTHIC_V && cpu && !cpu.mv && cpu.id) { for (var ci = 0; ci < CPU.length; ci++) if (CPU[ci].id === cpu.id) break;   // v18: their Mythic, not a named Legend
       if (ci < CPU.length) { var T2 = cpuTeam(ci, g.v); cpu = Object.assign({}, cpu, { off: T2.off, def: T2.def, R: T2.R, mv: true }); g.teams.cpu = cpu; g.R.cpu = cpu.R; } }
     if (g.v >= CHEM_V) { g.chem = chemistry(me.off, me.def); g.R.me = chemRatings(g.R.me, g.chem); }   // v16: your squad's chemistry
@@ -959,6 +959,34 @@
   var PASS_K = { 1: { n: "TOUCH", sp: 1, h: .42, hMax: 12, spr: 1, react: 7, rad: 0, lenK: 230 },
                  2: { n: "BULLET", sp: 1.24, h: .18, hMax: 5, spr: 1.15, react: 9, rad: -.3, lenK: 190 },
                  3: { n: "LOB", sp: .86, h: .55, hMax: 22, spr: 1.15, react: 7, rad: 1, lenK: 340 } };
+  // ── PURSUIT (game version 21, PURSUIT_V): beaten defenders keep chasing. They take a true intercept angle on the ball carrier,
+  // a zone defender carries a receiver who runs past him instead of drifting back to his spot, and once the ball is up everyone breaks toward it.
+  var PURSUIT_V = 21, V21_PURSUIT = 5.6, V21_HUSTLE = .45;
+  function intercept(p, car, sp) {   // ticks until p can meet the carrier, running straight at sp (capped, so a faster runner is chased, not ignored)
+    var rx = car.x - p.x, ry = car.y - p.y, a = car.vx * car.vx + car.vy * car.vy - sp * sp, b = 2 * (rx * car.vx + ry * car.vy), c = rx * rx + ry * ry, T;
+    if (a > -1e-6 && a < 1e-6) T = b < 0 ? -c / b : 14;
+    else { var disc = b * b - 4 * a * c; if (disc < 0) T = 14; else { var sq = Math.sqrt(disc), t1 = (-b - sq) / (2 * a), t2 = (-b + sq) / (2 * a); T = t1 > 0 && t2 > 0 ? Math.min(t1, t2) : Math.max(t1, t2); if (T <= 0) T = 14; } }
+    return clamp(T, 0, 20);
+  }
+  // ── VERSION 22 (FIRE_V): players stay on the field (sidelines and end lines), a pass caught out of bounds is incomplete,
+  // the defense chases a touch slower, and players catch fire: a hot QB, receiver, runner or defender gets a small boost until he cools off.
+  var FIRE_V = 22, V22_PURSUIT = 5.45, V22_RUNREAD = 5.05, FIELD_BACK = 109.7, FIELD_FRONT = -9.7;
+  var FIRE_O = { carSpd: .03, rteSpd: .03, hands: .04, acc: .12, pocket: .04, brk: .02 }, FIRE_D = { passRush: 4, sackHit: .04, tackle: .04, pick: .03 }, FIRE_D_PLAYS = 3;
+  function fireUp(g, o, d) { if (g.v < FIRE_V || !g.fire) return;   // whoever is on fire gets his boost and a flag for the page's flames
+    o.concat(d).forEach(function (p) { if (!p.c || !g.fire[p.c.id]) return; var add = o.indexOf(p) >= 0 ? FIRE_O : FIRE_D, fx = {}, k; for (k in p.fx || {}) fx[k] = p.fx[k]; for (k in add) fx[k] = (fx[k] || 0) + add[k]; p.fx = fx; p.fire = 1; }); }
+  function fireAfter(g, st, out) {   // who heats up or cools off after one of your live plays
+    var F = g.fire = g.fire || {}, S = g.fireS = g.fireS || {}, nw = [], o = st.o, y = out.yards | 0, k;
+    for (k in F) if (F[k] < 99) { F[k]--; if (F[k] <= 0) delete F[k]; }   // a hot defender cools after a few snaps
+    var on = function (c, n) { if (c && c.id != null && !F[c.id]) { F[c.id] = n || 99; nw.push(c.id); } }, off = function (c) { if (c && c.id != null) delete F[c.id]; };
+    var qb = o[0].c;
+    if (!st.run && st.threw) {
+      if (st.caught > 0 && out.res !== "int") { S.qb = (S.qb || 0) + 1; if (S.qb >= 3) on(qb); var rc = o[st.caught].c, kr = "r" + rc.id; S[kr] = (S[kr] || 0) + 1; if (S[kr] >= 2 || y >= 25) on(rc); }
+      else { S.qb = 0; off(qb); if (st.threw > 0) { var tg = o[st.threw].c; S["r" + tg.id] = 0; off(tg); } }
+    } else if (out.res === "sack") { S.qb = 0; off(qb); }
+    else if (out.res !== "safety") { var ru = o[st.car > 0 ? st.car : st.run ? 1 : 0].c, ku = "u" + ru.id;
+      if (out.res === "fum" || y <= 1) { S[ku] = 0; off(ru); } else if (y >= 8) { S[ku] = (S[ku] || 0) + 1; if (S[ku] >= 2 || y >= 25) on(ru); } }
+    if (st.by >= 0 && (out.res === "sack" || out.res === "int" || (st.run && y < 0))) on(st.d[st.by].c, FIRE_D_PLAYS);
+    g.fireNew = nw; }
   var PASS_PRESS = 3.2, PASS_LANE = .75, PASS_REACH = 6, PASS_CONTEST = 2.2;
   function passKind(st, aim) { var k = st.v20 && aim ? aim[3] | 0 : 1; return k >= 1 && k <= 3 ? k : 1; }
   function passH(k, len) { var K = PASS_K[k] || PASS_K[1]; return Math.min(K.hMax, (k === 3 ? 4 : 0) + len * K.h); }
@@ -1033,7 +1061,7 @@
     if (full) o.forEach(function (p, i) { if (i !== 1) p.y += 22; });   // v14: full-field kickoff, the front line drops back into a wedge while the ball is in the air
     var st = { y0: y0, call: "kr", def: "kr", run: true, kr: true, fake: false, o: o, d: d, car: 1, side: "o", t: 0, ball: null,
                r: rng(g.seed + "~kr" + g.plays + "~" + g.drive), pairs: [], done: false, res: null, lastDir: 0, events: [], caught: -1, msg: "", man: {}, lag: {}, rush: {} };
-    st.v4 = g.v >= 4; KR_PAIRS.forEach(function (q) { st.pairs.push({ b: q[0], d: q[1], on: true }); });
+    st.v4 = g.v >= 4; KR_PAIRS.forEach(function (q) { st.pairs.push({ b: q[0], d: q[1], on: true }); }); fireUp(g, o, d);
     if (full) { var sp0 = 0; d.forEach(function (p) { sp0 += spd(p.c, 4.6) * 1.1; }); sp0 /= d.length;
       var T = Math.ceil((61 - KR_GAP) / sp0); st.kp = T; st.kb = { fx: 26.5, fy: y0 + 63, x: 26.5, y: y0 + .5, t: 0, T: T, len: 63, to: 1 }; }
     return st;
@@ -1058,7 +1086,7 @@
     // man-coverage assignments and how far behind each defender reacts (route running vs coverage)
     st.man = { 4: 2, 5: 3, 2: 4, 3: 1, 6: -1 };
     st.lag = {}; [2, 3, 4, 5, 6].forEach(function (di) { var oi = st.man[di]; st.lag[di] = oi >= 0 ? clamp(Math.round(4 + (A(o[oi].c, "route") - A(d[di].c, "cov")) / 8) + Math.round(pfx(o[oi], "sep") - pfx(d[di], "lagDn")), 1, 10) : 4; });
-    st.v4 = g.v >= 4; st.v5 = g.v >= 5; st.v6 = g.v >= 6; st.v9 = g.v >= 9; st.v12 = g.v >= 12; st.v13 = g.v >= 13; st.v20 = g.v >= PASS_V; st.rush = { 0: 1, 1: 1 };
+    st.v4 = g.v >= 4; st.v5 = g.v >= 5; st.v6 = g.v >= 6; st.v9 = g.v >= 9; st.v12 = g.v >= 12; st.v13 = g.v >= 13; st.v20 = g.v >= PASS_V; st.v21 = g.v >= PURSUIT_V; st.v22 = g.v >= FIRE_V; st.rush = { 0: 1, 1: 1 };
     var LK = g.v >= AI_V ? AI_LOOKS : DEF_LOOKS, LL = LK[defCall] && g.v >= AI_V && g.lastLook ? LK[defCall].filter(function (q) { return q.n !== g.lastLook; }) : LK[defCall];   // v19: more looks, never the same one twice running
     var look = g.v >= 10 && LL && LL.length ? LL[Math.floor(rd() * LL.length)] : null;
     if (g.v >= AI_V && LL && LL.length) { var lt = 0, lx; LL.forEach(function (q) { lt += q.wt || 1; }); lx = rd() * lt; look = LL[0]; for (var lq = 0; lq < LL.length; lq++) { lx -= LL[lq].wt || 1; if (lx <= 0) { look = LL[lq]; break; } } }
@@ -1075,6 +1103,7 @@
       if (look.zb) { st.def = "zone"; st.rush = { 0: 1, 2: 1, 3: 1 }; st.zones = ZONES.slice(); st.zones[1] = [26.5, 6]; st.zones[2] = [14, 7]; st.zones[3] = [39, 7]; }
       if (look.box8) { st.box8 = true; d[6].y = d[6].sy = y0 + 6; d[6].x = d[6].sx = 30; } }
     if (g.v >= AI_V) { aiAlign(g, st, look, call); g.lastLook = look ? look.n : null; st.why = g.dread || null; }
+    fireUp(g, o, d);
     return st;
   }
   // v19 defensive looks: the old ones plus a few more (DEF_LOOKS itself stays as it was, for older games)
@@ -1109,6 +1138,8 @@
     d.forEach(function (p) { var q = Math.sqrt((p.x - B2.x) * (p.x - B2.x) + (p.y - B2.y) * (p.y - B2.y)); if (q < nd) { nd = q; near = p; } });
     var dr = rc ? Math.sqrt((rc.x - B2.x) * (rc.x - B2.x) + (rc.y - B2.y) * (rc.y - B2.y)) : 99, cov = near ? A(near.c, "cov") : 60;
     var pickc = function (base) { return nd < 1.3 && r() < base + (cov - 70) / 300 + pfx(near, "pick") - (rc ? (A(rc.c, "hands") - 70) / 500 : 0) + (B2.k === 2 ? -.02 : 0); };
+    if (st.v22 && (B2.y > 110 || B2.x < 0 || B2.x > FW)) { st.ball = B2; st.miss = 1; return endPlay(st, "inc", "OUT OF BOUNDS"); }   // v22: nobody can catch it out there
+    st.by = near ? d.indexOf(near) : -1;
     var rad = 2.6 + pfx(rc, "reach") + K.rad + (B2.k === 3 && rc ? (A(rc.c, "jump") - 70) / 60 : 0);
     if (!rc || dr > rad) { st.ball = B2; st.miss = 1; if (pickc(.1)) return endPlay(st, "int", "INTERCEPTED!");
       return endPlay(st, "inc", !rc ? "THROWN AWAY" : (B2.y - B2.fy) > (rc.y - B2.fy) + 1 ? "OVERTHROWN!" : "UNDERTHROWN!"); }
@@ -1219,22 +1250,28 @@
     d.forEach(function (p, i) {
       if (p.stun > 0) { p.stun--; p.vx = 0; p.vy = 0; return; }
       if (p.tcd > 0) p.tcd--;
-      var sp = spd(p.c, st.v9 && live && !st.kr ? (st.v12 && st.run && car && car.y < y0 + 3 ? 5.1 : V9_PURSUIT) : 4.6) * p.slow * (st.kr ? 1.1 : 1), tx = p.x, ty = p.y;
+      var sp = spd(p.c, st.v9 && live && !st.kr ? (st.v12 && st.run && car && car.y < y0 + 3 ? (st.v22 ? V22_RUNREAD : 5.1) : st.v22 ? V22_PURSUIT : st.v21 ? V21_PURSUIT : V9_PURSUIT) : 4.6) * p.slow * (st.kr ? 1.1 : 1), tx = p.x, ty = p.y;
       if (st.v12 && st.run && live && !st.rush[i] && t < (st.hand || 0) + 5) sp *= .66;   // linebackers and DBs read the run first
       if (inAir && (st.v20 ? st.ball.t >= clamp(PASS_K[st.ball.k].react - Math.round((A(p.c, "cov") - 70) / 12), 3, 11) && dst(p, st.ball) < clamp(10 + (A(p.c, "cov") - 70) / 8 + pfx(p, "pick") * 20, 8, 15) + (st.ball.k === 3 ? 1 : 0)
           : st.ball.t >= (st.v6 ? 7 : st.v5 ? 9 : 5) && dst(p, st.ball) < (st.v6 ? 13 : st.v5 ? 11 : 14))) { tx = st.ball.x; ty = st.ball.y; sp *= 1.05; }
-      else if (live) { var dd = dst(p, car), k = Math.min(dd / (sp * 2.2 || 1), 14); tx = car.x + car.vx * k; ty = car.y + car.vy * k; }
+      else if (live) { var dd = dst(p, car), k = st.v21 ? intercept(p, car, sp) : Math.min(dd / (sp * 2.2 || 1), 14); tx = car.x + car.vx * k; ty = car.y + car.vy * k; }
+      else if (st.v21 && inAir) { tx = st.ball.x; ty = st.ball.y; sp *= V21_HUSTLE; }   // v21: not on top of it, but everyone hustles toward the throw
       else if (st.spy === i) { tx = qb.x; ty = Math.max(y0 + 4, qb.y + 5); }   // v19 spy: mirror the QB
       else if (st.rush[i]) { tx = qb.x; ty = qb.y; if (st.fake && t < 12 && i >= 2) { tx = p.x; ty = y0 + 1; } }
       else if (st.def === "stuff" && (i === 2 || i === 3 || (st.box8 && i === 6)) && t < 20) { tx = p.sx; ty = y0 + 1.5; }
       else if ((st.def === "zone" || st.def === "stuff") && (st.zones || ZONES)[i]) { var Z = (st.zones || ZONES)[i], zx = Z[0], zy = y0 + Z[1], best = null, bd = 8;
-        for (var j = 1; j <= 4; j++) { var q = o[j], qd = Math.sqrt((q.x - zx) * (q.x - zx) + (q.y - zy) * (q.y - zy)); if (qd < bd && !blk[j]) { bd = qd; best = q; } }
-        if (best) { var lp = lagged(best, 6); tx = (lp.x + zx) / 2 + (lp.x - zx) * .3; ty = Math.max(lp.y + .6, (lp.y + zy) / 2); } else { tx = zx; ty = zy; } }
+        if (st.v21 && p.zc > 0 && !blk[p.zc] && dst(p, o[p.zc]) < 9) best = o[p.zc];   // v21: still carrying the receiver who got past him
+        else for (var j = 1; j <= 4; j++) { var q = o[j], qd = Math.sqrt((q.x - zx) * (q.x - zx) + (q.y - zy) * (q.y - zy)); if (qd < bd && !blk[j]) { bd = qd; best = q; } }
+        if (best && st.v21) { var lp4 = lagged(best, 5); p.zc = o.indexOf(best);
+          if (lp4.y > zy + 2) { tx = lp4.x * .9 + zx * .1; ty = lp4.y + 1; }   // he's deeper than the zone: run with him, staying over the top
+          else { tx = (lp4.x + zx) / 2 + (lp4.x - zx) * .3; ty = Math.max(lp4.y + .6, (lp4.y + zy) / 2); } }
+        else if (best) { var lp = lagged(best, 6); tx = (lp.x + zx) / 2 + (lp.x - zx) * .3; ty = Math.max(lp.y + .6, (lp.y + zy) / 2); } else { p.zc = 0; tx = zx; ty = zy; } }
       else { var oi = st.man[i];
         if (oi < 0 || oi === undefined) { var deep = o[2]; for (var j2 = 3; j2 <= 4; j2++) if (o[j2].y > deep.y) deep = o[j2]; var lp2 = lagged(deep, 4); tx = (lp2.x + 26.5) / 2; ty = Math.max(lp2.y + 3, y0 + 8); }
         else { var lp3 = lagged(o[oi], st.lag[i]); tx = lp3.x; ty = lp3.y + .8; } }
       moveTo(p, tx, ty, sp); p.x = clamp(p.x, .3, FW - .3);
     });
+    if (st.v22) o.concat(d).forEach(function (p) { if (p === car) return; if (p.y > FIELD_BACK) { p.y = FIELD_BACK; p.vy = 0; } else if (p.y < FIELD_FRONT) { p.y = FIELD_FRONT; p.vy = 0; } if (p.x < .3 || p.x > FW - .3) { p.x = clamp(p.x, .3, FW - .3); p.vx = 0; } });   // v22: nobody runs off the field
     o.concat(d).forEach(function (p) { p.hist.push({ x: p.x, y: p.y }); if (p.hist.length > 12) p.hist.shift(); });
     st.lastDir = dir; st.t++;
     // the ball in the air
@@ -1246,7 +1283,7 @@
             var lz = Math.sqrt((dq.x - bx) * (dq.x - bx) + (dq.y - by) * (dq.y - by)); if (lz > PASS_LANE || bh > passReach(dq, di)) continue;
             B2.tr |= 1 << di;
             var dl = di < 2, sk = dl ? A(dq.c, "rush") : A(dq.c, "cov"), pdf = clamp(.32 + (sk - 70) / 160 + pfx(dq, "pick"), .12, .6) * (B2.k === 2 ? .85 : 1);
-            if (r() < pdf) { st.tip = di; if (r() < (dl ? .06 : .14 + (A(dq.c, "cov") - 70) / 250 + pfx(dq, "pick"))) return endPlay(st, "int", "TIPPED AND PICKED!"); return endPlay(st, "inc", dl ? "BATTED DOWN!" : "TIPPED AWAY!"); } } }
+            if (r() < pdf) { st.tip = di; st.by = di; if (r() < (dl ? .06 : .14 + (A(dq.c, "cov") - 70) / 250 + pfx(dq, "pick"))) return endPlay(st, "int", "TIPPED AND PICKED!"); return endPlay(st, "inc", dl ? "BATTED DOWN!" : "TIPPED AWAY!"); } } }
         return;
       }
       if (B2.t >= B2.T && st.v20) { st.ball = null; return passCatch(st, B2, blk); }
@@ -1272,7 +1309,7 @@
       var pocket = st.car === 0 && car.y <= y0, pt;
       if (pocket) pt = clamp(.8 + (A(p3.c, "rush") - A(car.c, "spd")) / 150 + pfx(p3, "sackHit") - pfx(car, "pocket"), .4, .97);
       else pt = clamp(.6 + (A(p3.c, "tackle") - (A(car.c, "pow") + A(car.c, "elu")) / 2) / 110 - (car.juke > 0 ? .18 + pfx(car, "juke") : 0) + pfx(p3, "tackle") - pfx(car, "brk"), .2, .93);
-      if (r() < pt) { if (st.v12 && st.run && !pocket && car.vy > 0 && car.y < 99) car.y = Math.min(99.5, car.y + 1);   // falls forward
+      if (r() < pt) { st.by = i3; if (st.v12 && st.run && !pocket && car.vy > 0 && car.y < 99) car.y = Math.min(99.5, car.y + 1);   // falls forward
         return endPlay(st, car.y <= 0 ? "safety" : pocket ? "sack" : "tackle", car.y <= 0 ? "SAFETY!" : pocket ? "SACKED!" : ""); }
       p3.stun = 18; p3.tcd = 25; st.broke = (st.broke || 0) + 1;
     }
@@ -1291,6 +1328,7 @@
     g.calls.push(st.call); g.plays++;
     var qb = st.o[0].c, out = applyPlay(g, play), y = out.yards || 0, td = out.res === "td" ? 1 : 0;
     if (g.v >= PASS_V && out.res === "inc" && st.msg) out.text = st.msg.replace(/!$/, "");   // v20: why it fell incomplete
+    if (g.v >= FIRE_V) fireAfter(g, st, out);
     if (!st.run && st.threw) {
       stat(g, qb, "pa", 1);
       if (out.res === "int") stat(g, qb, "int", 1);
@@ -1607,7 +1645,7 @@
     MYTHIC_V: MYTHIC_V, MY_PACK: MY_PACK, MY_DROP: MY_DROP, MY_ALLSTAR: MY_ALLSTAR, CONVERT_LEGENDS: CONVERT_LEGENDS, convertLegend: convertLegend, CRAFT_TOP: CRAFT_TOP, REPEAT_WIN: REPEAT_WIN, REPEAT_PER_DAY: REPEAT_PER_DAY, TRAIN_MAX: TRAIN_MAX, trained: trained, boosted: boosted,
     chemistry: chemistry, chemRatings: chemRatings, chemKey: chemKey, confOf: confOf, CONF: CONF, CHEM_V: CHEM_V, CHEM_TEAM: CHEM_TEAM, CHEM_CONF: CHEM_CONF, CHEM_DECADE: CHEM_DECADE, CHEM_MAX: CHEM_MAX, CHEM_BOOST: CHEM_BOOST, CHEM_INDY: CHEM_INDY,
     PLAYSTYLES: PLAYSTYLES, PS_V: PS_V, PS_PLUS: PS_PLUS, PS_SIM: PS_SIM, PS_LIVE: PS_LIVE, PS_RAR: PS_RAR, PS_ARCH: PS_ARCH, PS_CPU: PS_CPU, playStyles: playStyles, psLive: psLive, psSim: psSim,
-    krApply: krApply, PLAY_NAMES: PLAY_NAMES, pat: pat, patSetup2: patSetup2, patApply: patApply, settle: settle, fgNeed: fgNeed, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl, AI_V: AI_V, AI_LOOKS: AI_LOOKS, PASS_V: PASS_V, PASS_K: PASS_K };
+    krApply: krApply, PLAY_NAMES: PLAY_NAMES, pat: pat, patSetup2: patSetup2, patApply: patApply, settle: settle, fgNeed: fgNeed, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl, AI_V: AI_V, AI_LOOKS: AI_LOOKS, PASS_V: PASS_V, PASS_K: PASS_K, PURSUIT_V: PURSUIT_V, FIRE_V: FIRE_V };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   root.BOWL8 = API;
 })(typeof window !== "undefined" ? window : globalThis);
