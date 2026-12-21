@@ -152,7 +152,7 @@
           out.push(pp ? setRated(sc, pp, isCap) : realize(sc, sc.id));
         }
       });
-      if (REAL) ["K", "P"].forEach(function (pos, j) { var kc = makeCard(seed + "k" + j, pos, "c"); out.push(rateFit(kc, kc.id)); });   // a Common kicker and punter
+      starterKP(seed).forEach(function (kc) { out.push(kc); });   // a Common kicker and punter
       return out;
     }
     for (var i = 0; i < T.cards; i++) out.push(lift(makeCard(seed + "c" + i, rollPos(r), rollRarity(r, T.odds)), seed + "c" + i));
@@ -498,19 +498,17 @@
     if (a[2] != null) c.ps = a[2]; return c; }
   function rateFit(c, seed, keep) { if (!REAL || !c || c.lg || c.my) return c; var pool = POS[c.pos].side === "st" ? (specPool().all[c.pos] || []) : buildPool()[c.pos] || [];
     var p = ratedPick(pool, c.r, rng(String(seed) + "~rate"), keep) || (keep ? ratedPick(pool, c.r, rng(String(seed) + "~rate")) : null); return p ? setRated(c, p) : realize(c, seed); }
-  // Hometown star: the starter squad's captain is a real player from the favorite school that the new player picks,
-  // one option at each of QB, RB and WR. Rated 76 to 80 where the school has one (Epic), else the school's best there.
-  var STAR_POS = ["QB", "RB", "WR", "TE", "DL", "LB", "CB", "S", "OL"];   // the order options are shown in (skill spots first)
-  function starterStars(seed, school) { var fp = favPool(school), r = rng(String(seed) + "~star"), out = [], used = {};
-    function shuffle(a) { a = a.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(r() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
-    function cands(lo, hi, pool) { var l = []; STAR_POS.forEach(function (pos) { ((pool || fp || buildPool())[pos] || []).forEach(function (p) { var v = rateOf(p); if (v >= lo && v <= hi) l.push({ pos: pos, p: p, ovr: v, home: pool ? false : !!fp }); }); });
-      return shuffle(l.sort(function (a, b) { return a.p.n < b.p.n ? -1 : a.p.n > b.p.n ? 1 : a.pos < b.pos ? -1 : 1; })); }
-    function take(list, skillOnly) { list.forEach(function (o) { if (out.length < 3 && !used[o.pos] && (!skillOnly || STAR_POS.indexOf(o.pos) < 3)) { used[o.pos] = 1; out.push(o); } }); }
-    if (!fp && !REAL) return out;
-    var mid = cands(76, 80), near = fp ? cands(72, 84).sort(function (a, b) { return Math.abs(a.ovr - 78) - Math.abs(b.ovr - 78); }) : [];   // never a Legend or a Mythic
-    take(mid, true); take(near, true); take(mid); take(near);   // Epic 76 to 80 first, skill spots (QB, RB, WR) before the rest
-    if (fp && out.length < 3 && REAL) take(cands(76, 80, buildPool()), true);   // a small school roster: a national Epic star fills the rest
-    return out.sort(function (a, b) { return STAR_POS.indexOf(a.pos) - STAR_POS.indexOf(b.pos); }); }
+  // Starter star: the new player picks the squad's star from three national Epic players (rated 76 to 80, any school):
+  // one QB, one RB and one WR or TE. The rest of the squad fills in around him, three of them from the favorite school.
+  var STAR_POS = ["QB", "RB", "WR", "TE"];
+  function starterStars(seed, school) { if (!REAL) return []; var r = rng(String(seed) + "~star"), pool = buildPool(), out = [];
+    var keep = function (p) { var v = rateOf(p); return v >= 76 && v <= 80; };
+    [["QB"], ["RB"], ["WR", "TE"]].forEach(function (g) { var list = [].concat.apply([], g.map(function (q) { return pool[q] || []; })), p = ratedPick(list, "e", r, keep);   // receivers and tight ends in one list
+      var pos = p && g.length > 1 && (pool[g[0]] || []).indexOf(p) < 0 ? g[1] : g[0];
+      if (p) out.push({ pos: pos, p: p, ovr: rateOf(p), home: !!school && schoolOf(teamOf(p.team)) === school }); });
+    return out; }
+  // the starter squad's Common kicker and punter (also given once to players whose starter squad came without them)
+  function starterKP(seed) { return REAL ? ["K", "P"].map(function (pos, j) { var kc = makeCard(seed + "k" + j, pos, "c"); return rateFit(kc, kc.id); }) : []; }
   // owned players come up more often in new packs too, but only ones whose rating fits the card's rarity
   function favorRated(c, prefer) { if (!c || c.lg || c.my) return c; var r = rng(c.id + "~own"); if (r() >= P_OWN) return c;
     var p = ratedPick(prefer.filter(function (q) { return q.pos === c.pos; }), c.r, r); return p ? setRated(c, p) : c; }
@@ -1797,7 +1795,7 @@
     MYTHIC_V: MYTHIC_V, MY_PACK: MY_PACK, MY_DROP: MY_DROP, MY_ALLSTAR: MY_ALLSTAR, CONVERT_LEGENDS: CONVERT_LEGENDS, convertLegend: convertLegend, CRAFT_TOP: CRAFT_TOP, REPEAT_WIN: REPEAT_WIN, REPEAT_PER_DAY: REPEAT_PER_DAY, TRAIN_MAX: TRAIN_MAX, trained: trained, boosted: boosted,
     chemistry: chemistry, chemRatings: chemRatings, chemKey: chemKey, confOf: confOf, CONF: CONF, CHEM_V: CHEM_V, CHEM_TEAM: CHEM_TEAM, CHEM_CONF: CHEM_CONF, CHEM_DECADE: CHEM_DECADE, CHEM_MAX: CHEM_MAX, CHEM_BOOST: CHEM_BOOST, CHEM_INDY: CHEM_INDY,
     PLAYSTYLES: PLAYSTYLES, PS_V: PS_V, PS_PLUS: PS_PLUS, PS_SIM: PS_SIM, PS_LIVE: PS_LIVE, PS_RAR: PS_RAR, PS_ARCH: PS_ARCH, PS_CPU: PS_CPU, playStyles: playStyles, psLive: psLive, psSim: psSim,
-    krApply: krApply, PLAY_NAMES: PLAY_NAMES, pat: pat, patSetup2: patSetup2, patApply: patApply, settle: settle, fgNeed: fgNeed, kickNeed: kickNeed, RATE_V: RATE_V, RATE_W: RATE_W, RATE: RATE, rateOf: rateOf, ratedPick: ratedPick, PSTAT: PSTAT, ownStats: ownStats, PLAYSTYLES: PLAYSTYLES, PS_BY_POS: PS_BY_POS, bandOf: bandOf, rateFit: rateFit, starterStars: starterStars, STAR_POS: STAR_POS, buildPool: buildPool, kickers: kickers, WALKON: WALKON, KICK_V: KICK_V, ST_PACK: ST_PACK, specPool: specPool, SPEC: SPEC, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl, AI_V: AI_V, LINK_V: LINK_V, LINKS: LINKS, chemLinks: chemLinks, AI_LOOKS: AI_LOOKS, PASS_V: PASS_V, PASS_K: PASS_K, PURSUIT_V: PURSUIT_V, FIRE_V: FIRE_V };
+    krApply: krApply, PLAY_NAMES: PLAY_NAMES, pat: pat, patSetup2: patSetup2, patApply: patApply, settle: settle, fgNeed: fgNeed, kickNeed: kickNeed, RATE_V: RATE_V, RATE_W: RATE_W, RATE: RATE, rateOf: rateOf, ratedPick: ratedPick, PSTAT: PSTAT, ownStats: ownStats, PLAYSTYLES: PLAYSTYLES, PS_BY_POS: PS_BY_POS, bandOf: bandOf, rateFit: rateFit, starterStars: starterStars, starterKP: starterKP, STAR_POS: STAR_POS, buildPool: buildPool, kickers: kickers, WALKON: WALKON, KICK_V: KICK_V, ST_PACK: ST_PACK, specPool: specPool, SPEC: SPEC, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl, AI_V: AI_V, LINK_V: LINK_V, LINKS: LINKS, chemLinks: chemLinks, AI_LOOKS: AI_LOOKS, PASS_V: PASS_V, PASS_K: PASS_K, PURSUIT_V: PURSUIT_V, FIRE_V: FIRE_V };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   root.BOWL8 = API;
 })(typeof window !== "undefined" ? window : globalThis);
