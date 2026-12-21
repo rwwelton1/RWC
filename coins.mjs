@@ -217,6 +217,10 @@ async function pay(uid, key, total, why) {
 // ── 8-Bit Bowl packs ─────────────────────────────────────────────────────────
 const B8_START = Date.parse("2026-12-08T00:00:00Z");
 const B8LED = {}, B8ADD = {};
+// Gift packs (pick'em weeks, pool finishes, Prophescore) are also logged under coins/<uid>/b8gift, which a start-over
+// doesn't clear, so a reset loses the gift packs already given and they are not handed out again.
+const GIFT = /^(wk~|wk5~|ww~|pool~|ps~)/, B8GIFT = {}, B8GADD = {};
+async function b8gift(uid) { if (!(uid in B8GIFT)) B8GIFT[uid] = (await val(`coins/${uid}/b8gift`)) || {}; return B8GIFT[uid]; }
 async function b8led(uid) { if (!(uid in B8LED)) B8LED[uid] = (await val(`bowl8/${uid}/led`)) || {}; return B8LED[uid]; }
 async function ownedCards(uid) {
   const packs = (await val(`bowl8/${uid}/packs`)) || {}, stock = (await val(`bowl8/${uid}/stock`)) || {}, sold = (await val(`bowl8/${uid}/sold`)) || {}, feed = (await val(`bowl8/${uid}/feed`)) || {}, out = [];
@@ -246,8 +250,10 @@ async function checkDrop(uid, dk, cpuId, gid, got) {
 }
 async function grantPack(uid, key, tier, why) {
   if (!uid || !BOWL8.PACKS[tier]) return;
-  const L = await b8led(uid), k = safe(key); if (L[k]) return;
-  L[k] = NOW; (B8ADD[uid] ||= []).push({ k, tier, why });
+  const L = await b8led(uid), k = safe(key), gift = GIFT.test(k), G = gift ? await b8gift(uid) : null;
+  if (gift && G[k]) return;
+  if (L[k]) { if (gift) { G[k] = L[k]; (B8GADD[uid] ||= {})[k] = L[k]; } return; }   // given before this log existed: log it now
+  L[k] = NOW; if (gift) { G[k] = NOW; (B8GADD[uid] ||= {})[k] = NOW; } (B8ADD[uid] ||= []).push({ k, tier, why });
 }
 
 // ── weekly pools ─────────────────────────────────────────────────────────────
@@ -578,6 +584,11 @@ for (const [uid, list] of Object.entries(B8ADD)) {
   }
   if (DRY) { console.log(`[dry] ${uid} packs:`, list.map((x) => x.tier + " (" + x.why + ")").join(", ")); continue; }
   await db.ref(`bowl8/${uid}`).update(up);
+}
+for (const [uid, g] of Object.entries(B8GADD)) {
+  const up = {}; for (const [k, t] of Object.entries(g)) up[`b8gift/${k}`] = t;
+  if (DRY) { console.log(`[dry] ${uid} gift log:`, Object.keys(up).length); continue; }
+  await db.ref(`coins/${uid}`).update(up);
 }
 console.log(`8-Bit Bowl: ${packsOut} packs handed out`);
 
