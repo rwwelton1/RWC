@@ -1653,7 +1653,7 @@
     if (v >= MYTHIC_V) out.mv = true;
     if (v >= CPUR_V) out.rv = true;
     return out; }
-  function ladderReward(i) { if (CPU[i] && CPU[i].as) return { pack: "elite", coins: 150 + 150 * CPU[i].as.k }; return { pack: i >= Math.round(LADDER_N * 34 / 50) ? "elite" : i >= Math.round(LADDER_N * 16 / 50) ? "gold" : "silver", coins: 35 + 10 * i }; }
+  function ladderReward(i) { if (CPU[i] && CPU[i].as) return { pack: CPU[i].as.k <= 2 ? "gold" : "elite", coins: 150 + 150 * CPU[i].as.k };   /* the first two All-Star games give a Gold pack, later ones Elite */ return { pack: i >= Math.round(LADDER_N * 34 / 50) ? "elite" : i >= Math.round(LADDER_N * 16 / 50) ? "gold" : "silver", coins: 35 + 10 * i }; }
   var REPEAT_WIN = 6, REPEAT_PER_DAY = 2;
   // ── training: feed a spare player into another for +1 (max +5) ──
   var TRAIN_MAX = 5;
