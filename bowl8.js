@@ -415,7 +415,8 @@
   }
   // ── special teams: each ladder season's real kicker and punter, "K:Name#num;P:Name#num" (kept apart from ROSTERS
   //    so packs, drops and starter squads roll exactly as before) ──
-  var SPEC = {};
+  // from StatMuse season stats: the player with the most field-goal attempts and the one with the most punts
+  var SPEC = {"aub10s": "K:Wes Byrum;P:Ryan Shoemaker", "aub13s": "K:Cody Parkey;P:Steven Clark", "bama15s": "K:Adam Griffith;P:JK Scott", "fla08s": "K:Jonathan Phillips;P:Chas Henry", "ksu03s": "K:Joe Rheem;P:Jared Brite", "lou06s": "K:Art Carmody;P:Cory Goettsche", "lsu07s": "K:Colt David;P:Patrick Fisher", "lsu11s": "K:Drew Alleman;P:Brad Wing", "lsu19s": "K:Cade York;P:Zach Von Rosenberg", "mia01s": "K:Todd Sievers;P:Freddie Capshaw", "mia87s": "K:Greg Cox;P:Jeff Feagles", "mich16s": "K:Kenny Allen;P:Kenny Allen", "mich22s": "K:Jake Moody;P:Brad Robbins", "neb01s": "K:Josh Brown;P:Kyle Larson", "okst11s": "K:Quinn Sharp;P:Quinn Sharp", "osu02s": "K:Mike Nugent;P:Andy Groom", "osu14s": "K:Sean Nuernberger;P:Cameron Johnston", "osu19s": "K:Blake Haubeil;P:Drue Chrisman", "ou00s": "K:Tim Duncan;P:Jeff Ferguson", "psu94s": "K:Brett Conway;P:Darrell Kania", "tcu10s": "K:Ross Evans;P:Anson Kelton", "tcu22s": "K:Griffin Kell", "ten98s": "K:Jeff Hall;P:David Leaverton", "usc03s": "K:Ryan Killeen;P:Tom Malone", "usc04s": "K:Ryan Killeen;P:Tom Malone", "utah04s": "K:David Carroll;P:Matt Kovacevich", "utah08s": "K:Louie Sakoda;P:Louie Sakoda", "wf26s": "K:Connor Calvert;P:Ethan Hyams"};
   var SPECP = null;
   function specPool() {
     if (SPECP) return SPECP; SPECP = { team: {}, all: { K: [], P: [] } };
