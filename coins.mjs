@@ -12,6 +12,8 @@
 import admin from "firebase-admin";
 import { createRequire } from "module";
 const BOWL8 = createRequire(import.meta.url)("./bowl8.js");
+// which 8-Bit Bowl rules this run replays games with (v23 = link chemistry, v22 = passing, pursuit and fire; older games still replay as they were)
+console.log(`8-Bit Bowl rules: up to v${BOWL8.LINK_V || BOWL8.FIRE_V || BOWL8.PURSUIT_V || BOWL8.PASS_V || "19 or older"}`);
 
 const DB_URL = "https://rwc-picks-default-rtdb.firebaseio.com";
 const DRY = !!process.env.DRY_RUN, NOW = Date.now(), D = 864e5;
@@ -487,7 +489,7 @@ async function ladder(uid, stock) {
                          : BOWL8.replay(gm.seed, me, BOWL8.cpuTeam(idx), String(gm.calls).split(","));
 
     if (!g || !g.over || g.score.me !== gm.me || g.score.cpu !== gm.them) {
-      console.warn(`8-Bit Bowl ${uid}/${gid}: replay inconclusive; deferred without clawback`);
+      console.warn(`8-Bit Bowl ${uid}/${gid}: replay inconclusive (v${gm.v || 1}, saved ${gm.me}-${gm.them}, replayed ${g && g.score ? g.score.me + "-" + g.score.cpu : "none"}); deferred without clawback`);
       continue;
     }
 
