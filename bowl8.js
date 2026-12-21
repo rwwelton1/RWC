@@ -700,6 +700,12 @@
       ROSTERS[T.id] = groups.join(";"); if (prev) delete ROSTERS[base]; });
     LEGENDS.forEach(function (L) { if (RETIRED[L.team]) L.team = RETIRED[L.team]; });
   })();
+  // Ladder moves (Dec 21, 2026): a team whose real players play well above its neighbours goes a few weeks later, right after
+  // the team named here. Done after everything above is built, so packs, rosters and drops stay as they were; saved games and
+  // progress go by team id. Kept inside its block of 10 weeks so the All-Star rosters don't change.
+  var LADDER_MOVES = [["iowa15s", "kan07s"], ["tamu12s", "ksu03s"]];
+  LADDER_MOVES.forEach(function (mv) { var i = -1, j = -1; CPU.forEach(function (T, q) { if (T.id === mv[0]) i = q; });
+    if (i < 0) return; var T = CPU.splice(i, 1)[0]; CPU.forEach(function (U, q) { if (U.id === mv[1]) j = q; }); CPU.splice(j < 0 ? i : j + 1, 0, T); });
   // All-Star games: after every 10 weeks, the best players of those 10 teams on one roster. A bonus game with a bigger reward
   // (the ladder itself doesn't wait for it). They sit after the ladder teams so no ladder index ever moves.
   var LADDER_N = CPU.length, ALLSTARS = [];
@@ -1617,15 +1623,18 @@
   var REPEAT_WIN = 6, REPEAT_PER_DAY = 2;
   // ── training: feed a spare player into another for +1 (max +5) ──
   var TRAIN_MAX = 5;
-  // Crafting: two copies of the same real player (not named Legends or Mythics) make one card a tier up, +5 to OVR and every rating.
+  // Crafting: two copies of the same real player at the same rarity (not named Legends or Mythics) make one card +5 to OVR and every
+  // rating; it moves up a rarity only when the new OVR reaches that rarity's range.
   // It stops at CRAFT_TOP (Legend): nothing becomes a Mythic this way.
   function craftKey(c) { return c && !c.lg && !c.my && c.r !== "m" && c.tm && c.n ? c.tm + "|" + c.n + "|" + c.pos : null; }
   function canCraft(a, b) { var k = craftKey(a); return !!(k && b && a.id !== b.id && k === craftKey(b) && a.r === b.r && ORDER.indexOf(a.r) >= 0 && ORDER.indexOf(a.r) < ORDER.indexOf(CRAFT_TOP)); }   // same player, same rarity
   function craftId(a, b) { var s2 = [a.id, b.id].sort().join("+"), h = 2166136261; for (var i = 0; i < s2.length; i++) { h ^= s2.charCodeAt(i); h = Math.imul(h, 16777619); } return "cx" + (h >>> 0).toString(36); }
   function craft(a, b) { if (!canCraft(a, b)) return null;
     var base = (a.ovr > b.ovr || (a.ovr === b.ovr && a.id < b.id)) ? a : b, c = JSON.parse(JSON.stringify(base));
-    delete c.plus; c.id = craftId(a, b); c.r = ORDER[Math.max(ORDER.indexOf(a.r), ORDER.indexOf(b.r)) + 1];
-    c.ovr = Math.min(99, base.ovr + 5); for (var k in c.at) c.at[k] = Math.min(99, c.at[k] + 5); c.cr = (base.cr || 0) + 1; return c; }
+    delete c.plus; c.id = craftId(a, b);
+    c.ovr = Math.min(99, base.ovr + 5);
+    var b0 = Math.max(ORDER.indexOf(a.r), ORDER.indexOf(b.r)), b1 = ORDER.indexOf(bandOf(c.ovr)); c.r = ORDER[Math.min(ORDER.indexOf(CRAFT_TOP), Math.max(b0, b1))];   // rarity moves up only when the new rating reaches the next rarity's range (Dec 21, 2026)
+    for (var k in c.at) c.at[k] = Math.min(99, c.at[k] + 5); c.cr = (base.cr || 0) + 1; return c; }
   // boosted: a trained card's ratings (Mythics can't be trained, so they are returned as they are)
   function trained(feed) { var n = {}; Object.keys(feed || {}).forEach(function (k) { var t = feed[k]; if (t) n[t] = Math.min(TRAIN_MAX, (n[t] || 0) + 1); }); return n; }
   function boosted(card, plus) { if (!card || !plus || card.r === "m") return card; var c = JSON.parse(JSON.stringify(card)); c.ovr = Math.min(99, c.ovr + plus); for (var k in c.at) c.at[k] = Math.min(99, c.at[k] + plus); c.plus = plus; return c; }
