@@ -59,7 +59,7 @@
     silver:  { n: "Silver Pack",  cards: 4,  price: 450,  odds: { c: .86, r: .128, e: .01, l: .002 }, odds2: { c: .80, r: .175, e: .02, l: .005 }, odds1: { c: .68, r: .27, e: .042, l: .008 }, min: null, min2: "r", min1: "r",  col: "#b8c0cc" },
     gold:    { n: "Gold Pack",    cards: 5,  price: 1150, odds: { c: .75, r: .215, e: .03, l: .005 }, odds2: { c: .65, r: .285, e: .055, l: .01 }, odds1: { c: .50, r: .37, e: .11, l: .02 }, min: null, min2: "r", min1: "r",  col: "#f2c230" },
     elite:   { n: "Elite Pack",   cards: 5,  price: 2800, odds: { c: .52, r: .40, e: .068, l: .012 }, odds2: { c: .40, r: .455, e: .12, l: .025 }, odds1: { c: .22, r: .46, e: .25, l: .07 }, min: "r", min2: "r", min1: "e",  col: "#a855f7" },
-    starter: { n: "Starter Squad", cards: 14, price: 0,   odds: null, min: null, col: "#5dba4a" }
+    starter: { n: "Starter Squad", cards: 16, price: 0,   odds: null, min: null, col: "#5dba4a" }
   };
   var ORDER = ["c", "r", "e", "l", "m"];
   var CRAFT_TOP = "l";   // crafting stops here: nothing can be combined, trained or otherwise upgraded into a Mythic
@@ -113,7 +113,7 @@
   // old: roll with earlier rules, only to recognise packs rolled back then (true = before crafting, 2 = the first cut,
   //      3 = today's odds but before Mythics, when a Legend pull could be a named Legend). Any old value uses named Legends.
   // captainPos: optional "QB" | "RB" | "WR" for starter pack captain selection
-  // favSchool: optional school name (e.g. "Wake Forest"). 3 of the 14 starters, captain included, come from it.
+  // favSchool: optional school name (e.g. "Wake Forest"). 3 of the 16 starters, the star included when he is from there, come from it.
   function rollPack(tier, seed, prefer, old, captainPos, favSchool) {
     var T0 = PACKS[tier], T = old === 2 && T0.odds2 ? { cards: T0.cards, odds: T0.odds2, min: T0.min2 } : old && old !== 3 && T0.odds1 ? { cards: T0.cards, odds: T0.odds1, min: T0.min1 } : T0, r = rng(seed + "~pack"), out = [], lift = old ? maybeLegend : maybeMythic;
     if (tier === "starter") {
@@ -124,30 +124,35 @@
       // the captain's position must be one this school has (Wake Forest has no QB, so RB or WR)
       var capOpts = fp ? eligible.filter(function (p) { return (fp[p] || []).length && all.indexOf(p) >= 0; }) : [];
       if (!capOpts.length) { fp = null; capOpts = eligible; }
-      var chosenCap = capOpts.indexOf(captainPos) >= 0 ? captainPos : pick(r, capOpts);
+      var starPick = REAL && captainPos ? starterStars(seed, favSchool).filter(function (s) { return s.pos === captainPos; })[0] : null;   // the hometown star picked
+      var chosenCap = starPick ? captainPos : capOpts.indexOf(captainPos) >= 0 ? captainPos : pick(r, capOpts);
       var matchingSlots = [];
       all.forEach(function (pos, idx) { if (pos === chosenCap) matchingSlots.push(idx); });
       var capIdx = matchingSlots.length ? pick(r, matchingSlots) : 0;
       // which slots get a favorite-school player: the captain, then random slots that school can fill
       var favSlots = {}, favN = Math.round(all.length * FAV_SHARE);
       if (fp) {
-        favSlots[capIdx] = 1;
+        if (!starPick || starPick.home) favSlots[capIdx] = 1;
         var cand = [];
-        all.forEach(function (pos, i) { if (i !== capIdx && (fp[pos] || []).length) cand.push(i); });
+        all.forEach(function (pos, i) { if (i !== capIdx && (fp[pos] || []).some(function (p) { return !starPick || rateOf(p) <= 75; })) cand.push(i); });   // with a star: school players rated up to 75 (Common or Rare)
         while (Object.keys(favSlots).length < favN && cand.length) { var k = Math.floor(r() * cand.length); favSlots[cand[k]] = 1; cand.splice(k, 1); }
       }
       var taken = {};
       all.forEach(function (pos, i) {
+        var star = i === capIdx ? starPick : null;
+        if (star) { var hs = makeCard(seed + "s" + i, pos, bandOf(star.ovr)); setRated(hs, star.p); hs.isCaptain = true; hs.star = 1; taken[star.p.n] = 1; out.push(hs); return; }   // the hometown star
         var sc = i === capIdx ? makeCaptain(seed + "s" + i, pos) : makeCard(seed + "s" + i, pos, "c");
         var isCap = i === capIdx, rr = rng(sc.id + "~rate"), top = function (p) { return !isCap || rateOf(p) >= 70; };   // captains (73) get a player rated 70 to 73
-        var fit = favSlots[i] ? ratedPick(fp[pos].filter(function (p) { return !taken[p.n]; }), sc.r, rr, top) : null;
+        var fit = favSlots[i] ? ratedPick(fp[pos].filter(function (p) { return !taken[p.n]; }), sc.r, rr, top) || (starPick && !isCap ? ratedPick(fp[pos].filter(function (p) { return !taken[p.n]; }), "r", rr) : null) : null;
         if (fit) { taken[fit.n] = 1; out.push(setRated(sc, fit, isCap)); }
         else {
-          var far = fp ? function (p) { return schoolOf(teamOf(p.team)) !== favSchool && top(p); } : top;
+          var far = fp ? function (p) { return !taken[p.n] && schoolOf(teamOf(p.team)) !== favSchool && top(p); } : function (p) { return !taken[p.n] && top(p); };
           var pp = REAL ? ratedPick(buildPool()[pos] || [], sc.r, rr, far) || ratedPick(buildPool()[pos] || [], sc.r, rr) : null;
+          if (pp) taken[pp.n] = 1;
           out.push(pp ? setRated(sc, pp, isCap) : realize(sc, sc.id));
         }
       });
+      if (REAL) ["K", "P"].forEach(function (pos, j) { var kc = makeCard(seed + "k" + j, pos, "c"); out.push(rateFit(kc, kc.id)); });   // a Common kicker and punter
       return out;
     }
     for (var i = 0; i < T.cards; i++) out.push(lift(makeCard(seed + "c" + i, rollPos(r), rollRarity(r, T.odds)), seed + "c" + i));
@@ -493,6 +498,19 @@
     if (a[2] != null) c.ps = a[2]; return c; }
   function rateFit(c, seed, keep) { if (!REAL || !c || c.lg || c.my) return c; var pool = POS[c.pos].side === "st" ? (specPool().all[c.pos] || []) : buildPool()[c.pos] || [];
     var p = ratedPick(pool, c.r, rng(String(seed) + "~rate"), keep) || (keep ? ratedPick(pool, c.r, rng(String(seed) + "~rate")) : null); return p ? setRated(c, p) : realize(c, seed); }
+  // Hometown star: the starter squad's captain is a real player from the favorite school that the new player picks,
+  // one option at each of QB, RB and WR. Rated 76 to 80 where the school has one (Epic), else the school's best there.
+  var STAR_POS = ["QB", "RB", "WR", "TE", "DL", "LB", "CB", "S", "OL"];   // the order options are shown in (skill spots first)
+  function starterStars(seed, school) { var fp = favPool(school), r = rng(String(seed) + "~star"), out = [], used = {};
+    function shuffle(a) { a = a.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(r() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+    function cands(lo, hi, pool) { var l = []; STAR_POS.forEach(function (pos) { ((pool || fp || buildPool())[pos] || []).forEach(function (p) { var v = rateOf(p); if (v >= lo && v <= hi) l.push({ pos: pos, p: p, ovr: v, home: pool ? false : !!fp }); }); });
+      return shuffle(l.sort(function (a, b) { return a.p.n < b.p.n ? -1 : a.p.n > b.p.n ? 1 : a.pos < b.pos ? -1 : 1; })); }
+    function take(list, skillOnly) { list.forEach(function (o) { if (out.length < 3 && !used[o.pos] && (!skillOnly || STAR_POS.indexOf(o.pos) < 3)) { used[o.pos] = 1; out.push(o); } }); }
+    if (!fp && !REAL) return out;
+    var mid = cands(76, 80), near = fp ? cands(72, 84).sort(function (a, b) { return Math.abs(a.ovr - 78) - Math.abs(b.ovr - 78); }) : [];   // never a Legend or a Mythic
+    take(mid, true); take(near, true); take(mid); take(near);   // Epic 76 to 80 first, skill spots (QB, RB, WR) before the rest
+    if (fp && out.length < 3 && REAL) take(cands(76, 80, buildPool()), true);   // a small school roster: a national Epic star fills the rest
+    return out.sort(function (a, b) { return STAR_POS.indexOf(a.pos) - STAR_POS.indexOf(b.pos); }); }
   // owned players come up more often in new packs too, but only ones whose rating fits the card's rarity
   function favorRated(c, prefer) { if (!c || c.lg || c.my) return c; var r = rng(c.id + "~own"); if (r() >= P_OWN) return c;
     var p = ratedPick(prefer.filter(function (q) { return q.pos === c.pos; }), c.r, r); return p ? setRated(c, p) : c; }
@@ -1779,7 +1797,7 @@
     MYTHIC_V: MYTHIC_V, MY_PACK: MY_PACK, MY_DROP: MY_DROP, MY_ALLSTAR: MY_ALLSTAR, CONVERT_LEGENDS: CONVERT_LEGENDS, convertLegend: convertLegend, CRAFT_TOP: CRAFT_TOP, REPEAT_WIN: REPEAT_WIN, REPEAT_PER_DAY: REPEAT_PER_DAY, TRAIN_MAX: TRAIN_MAX, trained: trained, boosted: boosted,
     chemistry: chemistry, chemRatings: chemRatings, chemKey: chemKey, confOf: confOf, CONF: CONF, CHEM_V: CHEM_V, CHEM_TEAM: CHEM_TEAM, CHEM_CONF: CHEM_CONF, CHEM_DECADE: CHEM_DECADE, CHEM_MAX: CHEM_MAX, CHEM_BOOST: CHEM_BOOST, CHEM_INDY: CHEM_INDY,
     PLAYSTYLES: PLAYSTYLES, PS_V: PS_V, PS_PLUS: PS_PLUS, PS_SIM: PS_SIM, PS_LIVE: PS_LIVE, PS_RAR: PS_RAR, PS_ARCH: PS_ARCH, PS_CPU: PS_CPU, playStyles: playStyles, psLive: psLive, psSim: psSim,
-    krApply: krApply, PLAY_NAMES: PLAY_NAMES, pat: pat, patSetup2: patSetup2, patApply: patApply, settle: settle, fgNeed: fgNeed, kickNeed: kickNeed, RATE_V: RATE_V, RATE_W: RATE_W, RATE: RATE, rateOf: rateOf, ratedPick: ratedPick, PSTAT: PSTAT, ownStats: ownStats, PLAYSTYLES: PLAYSTYLES, PS_BY_POS: PS_BY_POS, bandOf: bandOf, rateFit: rateFit, buildPool: buildPool, kickers: kickers, WALKON: WALKON, KICK_V: KICK_V, ST_PACK: ST_PACK, specPool: specPool, SPEC: SPEC, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl, AI_V: AI_V, LINK_V: LINK_V, LINKS: LINKS, chemLinks: chemLinks, AI_LOOKS: AI_LOOKS, PASS_V: PASS_V, PASS_K: PASS_K, PURSUIT_V: PURSUIT_V, FIRE_V: FIRE_V };
+    krApply: krApply, PLAY_NAMES: PLAY_NAMES, pat: pat, patSetup2: patSetup2, patApply: patApply, settle: settle, fgNeed: fgNeed, kickNeed: kickNeed, RATE_V: RATE_V, RATE_W: RATE_W, RATE: RATE, rateOf: rateOf, ratedPick: ratedPick, PSTAT: PSTAT, ownStats: ownStats, PLAYSTYLES: PLAYSTYLES, PS_BY_POS: PS_BY_POS, bandOf: bandOf, rateFit: rateFit, starterStars: starterStars, STAR_POS: STAR_POS, buildPool: buildPool, kickers: kickers, WALKON: WALKON, KICK_V: KICK_V, ST_PACK: ST_PACK, specPool: specPool, SPEC: SPEC, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl, AI_V: AI_V, LINK_V: LINK_V, LINKS: LINKS, chemLinks: chemLinks, AI_LOOKS: AI_LOOKS, PASS_V: PASS_V, PASS_K: PASS_K, PURSUIT_V: PURSUIT_V, FIRE_V: FIRE_V };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   root.BOWL8 = API;
 })(typeof window !== "undefined" ? window : globalThis);
