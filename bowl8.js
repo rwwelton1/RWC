@@ -500,12 +500,12 @@
     if (a[2] != null) c.ps = a[2]; return c; }
   function rateFit(c, seed, keep) { if (!REAL || !c || c.lg || c.my) return c; var pool = POS[c.pos].side === "st" ? (specPool().all[c.pos] || []) : buildPool()[c.pos] || [];
     var p = ratedPick(pool, c.r, rng(String(seed) + "~rate"), keep) || (keep ? ratedPick(pool, c.r, rng(String(seed) + "~rate")) : null); return p ? setRated(c, p) : realize(c, seed); }
-  // Starter star: the new player picks the squad's star from three national Epic players (rated 76 to 80, any school):
+  // Starter star: the new player picks the squad's star from three national high-rated Rares (71 to 73, any school):
   // one QB, one RB and one WR or TE. The rest of the squad fills in around him, three of them from the favorite school.
   var STAR_POS = ["QB", "RB", "WR", "TE"];
   function starterStars(seed, school) { if (!REAL) return []; var r = rng(String(seed) + "~star"), pool = buildPool(), out = [];
-    var keep = function (p) { var v = rateOf(p); return v >= 76 && v <= 80; };
-    [["QB"], ["RB"], ["WR", "TE"]].forEach(function (g) { var list = [].concat.apply([], g.map(function (q) { return pool[q] || []; })), p = ratedPick(list, "e", r, keep);   // receivers and tight ends in one list
+    var keep = function (p) { var v = rateOf(p); return v >= 71 && v <= 73; };   // high-rated Rares
+    [["QB"], ["RB"], ["WR", "TE"]].forEach(function (g) { var list = [].concat.apply([], g.map(function (q) { return pool[q] || []; })), p = ratedPick(list, "r", r, keep);   // receivers and tight ends in one list
       var pos = p && g.length > 1 && (pool[g[0]] || []).indexOf(p) < 0 ? g[1] : g[0];
       if (p) out.push({ pos: pos, p: p, ovr: rateOf(p), home: !!school && schoolOf(teamOf(p.team)) === school }); });
     return out; }
