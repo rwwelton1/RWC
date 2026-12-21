@@ -12,8 +12,8 @@
 import admin from "firebase-admin";
 import { createRequire } from "module";
 const BOWL8 = createRequire(import.meta.url)("./bowl8.js");
-// which 8-Bit Bowl rules this run replays games with (v23 = link chemistry, v22 = passing, pursuit and fire; older games still replay as they were)
-console.log(`8-Bit Bowl rules: up to v${BOWL8.LINK_V || BOWL8.FIRE_V || BOWL8.PURSUIT_V || BOWL8.PASS_V || "19 or older"}`);
+// which 8-Bit Bowl rules this run replays games with (v24 = kickers and punters, v23 = link chemistry, v22 = passing, pursuit and fire; older games still replay as they were)
+console.log(`8-Bit Bowl rules: up to v${BOWL8.KICK_V || BOWL8.LINK_V || BOWL8.FIRE_V || BOWL8.PURSUIT_V || BOWL8.PASS_V || "19 or older"}`);
 
 const DB_URL = "https://rwc-picks-default-rtdb.firebaseio.com";
 const DRY = !!process.env.DRY_RUN, NOW = Date.now(), D = 864e5;
@@ -484,7 +484,7 @@ async function ladder(uid, stock) {
     }
     const AS = BOWL8.CPU[idx].as;
     if (AS ? !L[safe(`beat~${BOWL8.CPU[AS.gate].id}`)] && !L[safe(`beat~${gm.cpu}`)] : idx > 0 && !L[safe(`beat~${BOWL8.CPU[idx - 1].id}`)] && !L[safe(`beat~${gm.cpu}`)]) continue;
-    const me = { n: "me", kit: gm.kit || 0, off: pick(gm.off, "off"), def: pick(gm.def, "def") };
+    const me = { n: "me", kit: gm.kit || 0, off: pick(gm.off, "off"), def: pick(gm.def, "def"), st: gm.st && BOWL8.SLOTS.st ? pick(gm.st, "st") : null };
     const g = gm.v >= 2 ? BOWL8.replayArcade(gm.seed, me, BOWL8.cpuTeam(idx), gm.log || "", gm.v)
                          : BOWL8.replay(gm.seed, me, BOWL8.cpuTeam(idx), String(gm.calls).split(","));
 

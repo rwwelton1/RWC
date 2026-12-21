@@ -16,7 +16,8 @@
   // ── the 14-man team: 7 on offense, 7 on defense ──
   var SLOTS = {
     off: ["QB", "RB", "WR", "WR", "TE", "OL", "OL"],
-    def: ["DL", "DL", "LB", "LB", "CB", "CB", "S"]
+    def: ["DL", "DL", "LB", "LB", "CB", "CB", "S"],
+    st: ["K", "P"]   // special teams: a kicker and a punter (empty = a walk-on); used by games from KICK_V on
   };
   var POS = {
     QB: { n: "Quarterback",   side: "off", at: ["arm", "acc", "iq", "spd"],    arch: ["Gunslinger", "Field General", "Scrambler", "Game Manager"] },
@@ -27,12 +28,14 @@
     DL: { n: "D-Lineman",     side: "def", at: ["rush", "pow", "spd"],          arch: ["Edge Rusher", "Run Stopper", "Power Rusher"] },
     LB: { n: "Linebacker",    side: "def", at: ["tackle", "cov", "rush", "spd"], arch: ["Thumper", "Coverage LB", "Blitzer"] },
     CB: { n: "Cornerback",    side: "def", at: ["spd", "cov", "hands"],         arch: ["Lockdown", "Ballhawk", "Press Corner"] },
-    S:  { n: "Safety",        side: "def", at: ["cov", "tackle", "spd", "iq"],  arch: ["Center Fielder", "Enforcer", "Hybrid S"] }
+    S:  { n: "Safety",        side: "def", at: ["cov", "tackle", "spd", "iq"],  arch: ["Center Fielder", "Enforcer", "Hybrid S"] },
+    K:  { n: "Kicker",        side: "st",  at: ["leg", "acc"],                  arch: ["Big Leg", "Sharpshooter", "Clutch"] },
+    P:  { n: "Punter",        side: "st",  at: ["leg", "hang"],                 arch: ["Boomer", "Coffin Corner", "Rugby Style"] }
   };
   var AT = { arm: "Arm", acc: "Accuracy", iq: "Smarts", spd: "Speed", pow: "Power", elu: "Elusive", hands: "Hands", route: "Routes",
-             jump: "Jump", block: "Blocking", rush: "Pass Rush", tackle: "Tackling", cov: "Coverage" };
+             jump: "Jump", block: "Blocking", rush: "Pass Rush", tackle: "Tackling", cov: "Coverage", leg: "Leg", hang: "Hang time" };
   var POS_WEIGHT = { QB: 1, RB: 1.2, WR: 2, TE: 1, OL: 2, DL: 2, LB: 2, CB: 2, S: 1.2 };
-  var NUMS = { QB: [1, 19], RB: [20, 39], WR: [1, 19], TE: [80, 89], OL: [50, 79], DL: [90, 99], LB: [40, 59], CB: [20, 39], S: [20, 49] };
+  var NUMS = { QB: [1, 19], RB: [20, 39], WR: [1, 19], TE: [80, 89], OL: [50, 79], DL: [90, 99], LB: [40, 59], CB: [20, 39], S: [20, 49], K: [1, 49], P: [1, 49] };
 
   // ── rarity (abutting ranges, no overlap) ──
   var RAR = {
@@ -155,8 +158,11 @@
       if (ORDER.indexOf(out[best].r) < floor) { out[best] = lift(makeCard(seed + "c" + best + "g", out[best].pos, T.min), seed + "c" + best + "g"); if (!out[best].lg && !out[best].my) realize(out[best], out[best].id); }
     }
     if (prefer && prefer.length) out.forEach(function (c) { favor(c, prefer); });
+    if (!old && ST_PACK[tier]) { var rs = rng(seed + "~st"); if (rs() < ST_PACK[tier]) { var sc = makeCard(seed + "k", rs() < .5 ? "K" : "P", rollRarity(rs, T.odds)); out.push(realize(sc, sc.id)); } }
     return out;
   }
+  // chance that a bought pack also holds a kicker or punter (an extra card on top of the usual ones)
+  var ST_PACK = { bronze: .25, silver: .35, gold: .5, elite: .6 };
   // ── Named Legends (retired). They used to be pulled from packs, dropped by ladder teams and started by ladder
   //    teams. MYTHICS replaced them as a pool. The list stays so that cards people already own keep working, and so
   //    older packs, drops and games (before MYTHIC_V) still roll and replay exactly as they did. ──
@@ -407,6 +413,19 @@
     Object.keys(RETIRED).forEach(function (old) { if (!TEAMPOOL[old]) TEAMPOOL[old] = TEAMPOOL[RETIRED[old]] || {}; });   // owned cards with an older team id
     return POOL;
   }
+  // ── special teams: each ladder season's real kicker and punter, "K:Name#num;P:Name#num" (kept apart from ROSTERS
+  //    so packs, drops and starter squads roll exactly as before) ──
+  var SPEC = {};
+  var SPECP = null;
+  function specPool() {
+    if (SPECP) return SPECP; SPECP = { team: {}, all: { K: [], P: [] } };
+    Object.keys(SPEC).forEach(function (tid) { var tp = SPECP.team[tid] = {}, onList = !RETIRED[tid] && !!teamOf(tid);
+      SPEC[tid].split(";").forEach(function (grp) { var a = grp.split(":"), pos = a[0]; if (!POS[pos] || POS[pos].side !== "st" || !a[1]) return;
+        a[1].split(",").forEach(function (s) { var m = /^([^#\/]+)(?:#(\d+))?(?:\/(.+))?$/.exec(s.trim()); if (!m) return;
+          var p = { n: m[1].trim(), num: m[2] ? +m[2] : null, arch: m[3] || null, pos: pos, team: tid };
+          (tp[pos] = tp[pos] || []).push(p); if (onList) SPECP.all[pos].push(p); }); }); });
+    return SPECP;
+  }
   // ── favorite school: a school's ladder seasons together (Wake Forest '06 and '21, etc.) ──
   var FAV_SHARE = 0.2;   // share of the starter squad from the favorite school (14 x 0.2 = 3)
   function schoolOf(T) { return T ? T.n.replace(/^\d{4} /, "") : ""; }
@@ -449,7 +468,7 @@
     }
     if (!REAL) return c;
     if (c.lg) return CONVERT_LEGENDS ? convertLegend(c) : legendRealize(c);   // named Legends: real name, number and team colors
-    var pool = buildPool()[c.pos] || [];
+    var pool = POS[c.pos].side === "st" ? (specPool().all[c.pos] || []) : buildPool()[c.pos] || [];
     if (!pool.length) return c;
     var p = pool[Math.floor(rng(String(seed) + "~real")() * pool.length)], T = teamOf(p.team);
     c.n = p.n; c.num = p.num; c.home = T ? T.n : ""; c.tm = p.team; if (p.arch && POS[c.pos].arch.indexOf(p.arch) >= 0) c.arch = p.arch;
@@ -651,10 +670,13 @@
         var side = pr[1] === SLOTS.off ? ["QB", "RB", "WR", "TE", "OL"] : ["DL", "LB", "CB", "S"];
         list = list.concat.apply(list, side.map(function (sp) { return TP[sp] || []; }));
         for (var q = 0; q < list.length; q++) { if (used[list[q].n]) continue; used[list[q].n] = 1; c.n = list[q].n; c.num = list[q].num; c.home = T.n; c.tm = T.id; if (list[q].arch && POS[pos].arch.indexOf(list[q].arch) >= 0) c.arch = list[q].arch; break; } }); }); }
-    off.concat(def).forEach(function (c) { if (c) c.look = { skin: c.look ? c.look.skin : 0, kit: T.kit, hair: c.look ? c.look.hair : 0 }; });   // everyone wears the team's uniform
+    off.concat(def).forEach(function (c) { if (c) c.look = { skin: c.look ? c.look.skin : 0, kit: T.kit, hair: c.look ? c.look.hair : 0 }; if (c && !c.tm && !c.lg && !c.my) c.home = T.n; });   // everyone wears the team's uniform; depth players with no real name carry the team line, not a hometown
     var R = teamRatings(off, def), L = STYLE_LEAN[T.style] || {};
     for (var k in L) R[k] = Math.max(30, Math.min(99, R[k] + L[k]));
-    var out = { id: T.id, n: T.n, short: T.short, style: T.style, kit: T.kit, blurb: T.blurb, off: off, def: def, R: R };
+    var st = SLOTS.st.map(function (p, j) { var c = cardAt("cpu~" + T.id + "~k" + j, p, T.ovr), sp = REAL ? (specPool().team[T.id] || {})[p] : null;
+      if (sp && sp.length) putPlayer(c, sp[0]); else c.home = T.n;
+      c.look = { skin: c.look.skin, kit: T.kit, hair: c.look.hair }; return c; });
+    var out = { id: T.id, n: T.n, short: T.short, style: T.style, kit: T.kit, blurb: T.blurb, off: off, def: def, st: st, R: R };
     if (my) out.mv = true;
     return out;
   }
@@ -693,19 +715,36 @@
     var g = { seed: String(seed), plays: 0, log: [], calls: [], score: { me: 0, cpu: 0 }, drive: 0, drives: 8, ot: 0,
       teams: { me: me, cpu: cpu }, R: { me: me.R || teamRatings(me.off, me.def), cpu: cpu.R || teamRatings(cpu.off, cpu.def) },
       pos: "me", yd: 25, down: 1, togo: 10, over: false, need4th: false, st: {} };
-    if (v >= 3) { g.v = v >= LINK_V ? LINK_V : v >= FIRE_V ? FIRE_V : v >= PURSUIT_V ? PURSUIT_V : v >= PASS_V ? PASS_V : v >= AI_V ? AI_V : v >= 18 ? 18 : v >= 17 ? 17 : v >= 16 ? 16 : v >= 15 ? 15 : v >= 14 ? 14 : v >= 13 ? 13 : v >= 12 ? 12 : v >= 11 ? 11 : v >= 10 ? 10 : v >= 9 ? 9 : v >= 8 ? 8 : v >= 7 ? 7 : v >= 6 ? 6 : v >= 5 ? 5 : v >= 4 ? 4 : 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
+    if (v >= 3) { g.v = v >= KICK_V ? KICK_V : v >= LINK_V ? LINK_V : v >= FIRE_V ? FIRE_V : v >= PURSUIT_V ? PURSUIT_V : v >= PASS_V ? PASS_V : v >= AI_V ? AI_V : v >= 18 ? 18 : v >= 17 ? 17 : v >= 16 ? 16 : v >= 15 ? 15 : v >= 14 ? 14 : v >= 13 ? 13 : v >= 12 ? 12 : v >= 11 ? 11 : v >= 10 ? 10 : v >= 9 ? 9 : v >= 8 ? 8 : v >= 7 ? 7 : v >= 6 ? 6 : v >= 5 ? 5 : v >= 4 ? 4 : 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
     if (g.v >= MYTHIC_V && cpu && !cpu.mv && cpu.id) { for (var ci = 0; ci < CPU.length; ci++) if (CPU[ci].id === cpu.id) break;   // v18: their Mythic, not a named Legend
       if (ci < CPU.length) { var T2 = cpuTeam(ci, g.v); cpu = Object.assign({}, cpu, { off: T2.off, def: T2.def, R: T2.R, mv: true }); g.teams.cpu = cpu; g.R.cpu = cpu.R; } }
     if (g.v >= CHEM_V) { g.chem = g.v >= LINK_V ? chemLinks(me.off, me.def) : chemistry(me.off, me.def); g.R.me = chemRatings(g.R.me, g.chem); }   // v16: your squad's chemistry (v23: link chemistry)
     if (g.v >= PS_V) g.ps = { me: psSim((me.off || []).concat(me.def || [])), cpu: PS_CPU ? psSim((cpu.off || []).concat(cpu.def || [])) : {} };   // v17: play styles
+    if (g.v >= KICK_V) g.kk = { me: kickers(me.st, WALKON), cpu: kickers(cpu.st, 70) };   // v24: kickers and punters
     return g;
+  }
+  // v24: the kicker and punter for one side. An empty spot is a walk-on rated `base`.
+  var WALKON = 58;
+  function kickers(st, base) {
+    var K = st && st[0] && st[0].pos === "K" ? st[0] : null, P = st && st[1] && st[1].pos === "P" ? st[1] : null;
+    return { K: K ? { leg: A(K, "leg"), acc: A(K, "acc"), n: K.n } : { leg: base, acc: base, n: "" },
+             P: P ? { leg: A(P, "leg"), hang: A(P, "hang"), n: P.n } : { leg: base, hang: base, n: "" } };
+  }
+  function lastName(n) { return n ? String(n).split(" ").slice(-1)[0] : ""; }
+  // how close to the middle the kick meter must stop (0..100) for a kick of `dist` yards. From v24 the kicker's leg sets
+  // his comfortable range (longer kicks get harder fast) and his accuracy widens or narrows the target.
+  function kickNeed(g, side, dist) {
+    if (!g || !(g.v >= KICK_V) || !g.kk) return fgNeed(dist);
+    var K = g.kk[side].K, range = 45 + (K.leg - 50) * .35;
+    return clamp(Math.round(fgNeed(dist) - (K.acc - 60) * .3 + Math.max(0, dist - range) * 2), 25, 99);
   }
   function other(s) { return s === "me" ? "cpu" : "me"; }
   function yl(y) { return y < 50 ? "own " + y : y === 50 ? "50" : "opp " + (100 - y); }
   function kickoff(g) {   // the team now on offense receives a kickoff
     g.needKR = false;
     if (g.pos === "me") { g.needKR = true; g.yd = 0; }
-    else { var r = rng(g.seed + "~ko" + g.plays + "~" + g.drive); g.yd = 18 + Math.floor(r() * 15); }
+    else { var r = rng(g.seed + "~ko" + g.plays + "~" + g.drive); g.yd = 18 + Math.floor(r() * 15);
+      if (g.v >= KICK_V && g.kk) g.yd = clamp(g.yd - Math.round((g.kk.me.K.leg - WALKON) * .2), 8, 35); }   // v24: a big leg pins them deeper
   }
   function spend(g, s) { if (!(g.v >= 3) || g.ot || g.over) return; g.clk -= s; if (g.clk <= 0) { g.clk = 0; g.qEnd = true; } }
   // end of a quarter / half / game, once the play that ran the clock out is over
@@ -731,14 +770,14 @@
     if (!(g.v >= 8)) { g.score[side] += 7; endDrive(g, "ko"); return fin(g, play); }
     g.score[side] += 6;
     if (side === "me") { g.needPAT = true; g.runoff = 0; return play; }
-    var r = rng(g.seed + "~cpat" + g.plays + "~" + g.drive), ok = r() < .94, cd = g.score.cpu - g.score.me;
+    var r = rng(g.seed + "~cpat" + g.plays + "~" + g.drive), ok = r() < (g.v >= KICK_V && g.kk ? clamp(.86 + (g.kk.cpu.K.acc - 55) * .0035, .8, .99) : .94), cd = g.score.cpu - g.score.me;
     if (g.v >= AI_V && g.q === 4 && !g.ot && [-10, -5, -2, 1, 5].indexOf(cd) >= 0) {   // v19: the 2-point chart, late
       ok = r() < clamp(.45 + ((g.R.cpu.ovrO || 70) - (g.R.me.ovrD || 70)) / 100, .3, .6); if (ok) g.score.cpu += 2; play.pat = ok ? "2good" : "2miss";
     } else { if (ok) g.score.cpu += 1; play.pat = ok ? "good" : "miss"; }
     endDrive(g, "ko"); return fin(g, play);
   }
   function pat(g, choice) {   // "1<acc>" = extra point kick
-    if (!g.needPAT) return null; var acc = +String(choice).slice(1) || 50, ok = acc >= fgNeed(20);
+    if (!g.needPAT) return null; var acc = +String(choice).slice(1) || 50, ok = acc >= kickNeed(g, "me", 20);
     g.needPAT = false; g.pat2 = false; g.plays++; g.calls.push("x1"); if (ok) g.score.me += 1;
     var out = { res: ok ? "xp" : "xpmiss", side: "me", acc: acc, text: ok ? "Extra point is GOOD" : "Extra point is NO GOOD" };
     g.log.push(out); endDrive(g, "ko"); return fin(g, out);
@@ -1059,6 +1098,7 @@
   var KR_GAP = 32, KR_PAIRS = [[4, 0], [6, 3], [2, 4], [5, 6]];
   function krStart(g) {   // live kickoff return: your returner (RB slot) catches at your 4, coverage team comes down
     var me = g.teams.me, cp = g.teams.cpu, y0 = 4, off = me.off.slice();
+    if (g.v >= KICK_V && g.kk) y0 = clamp(4 + Math.round((70 - g.kk.cpu.K.leg) * .15), 0, 12);   // v24: their kicker's leg sets where you catch it
     if (g.v >= 7) {   // v7: your fastest RB or WR returns kicks
       var bi = 1; [2, 3].forEach(function (i) { if (off[i] && (!off[bi] || A(off[i], "spd") > A(off[bi], "spd"))) bi = i; });
       if (bi !== 1) { var tmp = off[1]; off[1] = off[bi]; off[bi] = tmp; }
@@ -1417,13 +1457,21 @@
     var r = rng(g.seed + "~k" + g.plays); g.plays++; g.calls.push(choice);
     if (choice === "fg") {
       var dist = fgDist(g), ok;
-      if (g.v >= 3) { if (acc == null) acc = side === "cpu" ? Math.round(55 + r() * 45) : 50; ok = acc >= fgNeed(dist); spend(g, 5); }
+      if (g.v >= KICK_V && g.kk) { if (acc == null) acc = side === "cpu" ? Math.round(clamp(50 + r() * 45 + (g.kk.cpu.K.acc - 60) * .3, 0, 100)) : 50; ok = acc >= kickNeed(g, side, dist); spend(g, 5); }
+      else if (g.v >= 3) { if (acc == null) acc = side === "cpu" ? Math.round(55 + r() * 45) : 50; ok = acc >= fgNeed(dist); spend(g, 5); }
       else ok = r() < Math.max(.05, Math.min(.97, 1.02 - (dist - 18) * .018));
       if (ok) g.score[side] += 3;
-      var out = { res: ok ? "fg" : "miss", side: side, dist: dist, acc: acc, text: ok ? dist + "-yard field goal is GOOD" : dist + "-yard field goal is NO GOOD" };
+      var kn = g.v >= KICK_V && g.kk ? lastName(g.kk[side].K.n) : "", out = { res: ok ? "fg" : "miss", side: side, dist: dist, acc: acc, text: (kn ? kn + "'s " : "") + dist + "-yard field goal is " + (ok ? "GOOD" : "NO GOOD") };
       g.log.push(out); endDrive(g, ok ? "ko" : Math.max(20, 107 - g.yd)); return fin(g, out);
     }
     var o = { res: "punt", side: side, text: "Punt" };
+    if (g.v >= KICK_V && g.kk) {   // v24: the punter's leg sets the distance, his hang time cuts the return
+      spend(g, 6); var Pn = g.kk[side].P, gross = Math.round(33 + (Pn.leg - 50) * .3 + r() * 10), at = g.yd + gross, ret = 0;
+      if (at < 100 && at < 95) ret = Math.max(0, Math.round(9 - (Pn.hang - 50) * .2 + (r() - .5) * 6));
+      var land = at >= 100 ? 100 : at - ret, pn = lastName(Pn.n);
+      o.gross = gross; o.ret = ret; o.text = (pn ? pn + " punts " : "Punt ") + gross + " yds" + (at >= 100 ? " · touchback" : ret ? ", returned " + ret + " · ball at the " + yl(100 - land) + " (theirs)" : " · downed at the " + yl(100 - land) + " (theirs)");
+      g.log.push(o); endDrive(g, land >= 100 ? 20 : 100 - land); return fin(g, o);
+    }
     if (g.v >= 3) { spend(g, 6); var land = g.yd + 36 + Math.floor(r() * 10); o.text = land >= 100 ? "Punt · touchback" : "Punt downed at the " + yl(100 - land) + " (theirs)"; g.log.push(o); endDrive(g, land >= 100 ? 20 : 100 - land); return fin(g, o); }
     g.log.push(o); endDrive(g); return o;
   }
@@ -1572,6 +1620,8 @@
   // (out of 21) give its boost exactly as before. Games before LINK_V keep the old squad-wide chemistry.
   // ════════════════════════════════════════════════════════════════════
   var LINK_V = 23;
+  // v24: kickers and punters (special-teams cards; field goals, extra points, punts and kickoffs use them)
+  var KICK_V = 24;
   var LINKS = {   // pairs of slot indexes (SLOTS order)
     off: [[2, 5], [5, 6], [6, 4], [4, 3], [5, 0], [6, 0], [0, 1]],    // WR-OL, OL-OL, OL-TE, TE-WR, both OL-QB, QB-RB
     def: [[4, 0], [0, 1], [1, 5], [0, 2], [1, 3], [2, 6], [3, 6]] };  // CB-DL, DL-DL, DL-CB, each DL-LB behind him, both LB-S
@@ -1680,7 +1730,7 @@
     MYTHIC_V: MYTHIC_V, MY_PACK: MY_PACK, MY_DROP: MY_DROP, MY_ALLSTAR: MY_ALLSTAR, CONVERT_LEGENDS: CONVERT_LEGENDS, convertLegend: convertLegend, CRAFT_TOP: CRAFT_TOP, REPEAT_WIN: REPEAT_WIN, REPEAT_PER_DAY: REPEAT_PER_DAY, TRAIN_MAX: TRAIN_MAX, trained: trained, boosted: boosted,
     chemistry: chemistry, chemRatings: chemRatings, chemKey: chemKey, confOf: confOf, CONF: CONF, CHEM_V: CHEM_V, CHEM_TEAM: CHEM_TEAM, CHEM_CONF: CHEM_CONF, CHEM_DECADE: CHEM_DECADE, CHEM_MAX: CHEM_MAX, CHEM_BOOST: CHEM_BOOST, CHEM_INDY: CHEM_INDY,
     PLAYSTYLES: PLAYSTYLES, PS_V: PS_V, PS_PLUS: PS_PLUS, PS_SIM: PS_SIM, PS_LIVE: PS_LIVE, PS_RAR: PS_RAR, PS_ARCH: PS_ARCH, PS_CPU: PS_CPU, playStyles: playStyles, psLive: psLive, psSim: psSim,
-    krApply: krApply, PLAY_NAMES: PLAY_NAMES, pat: pat, patSetup2: patSetup2, patApply: patApply, settle: settle, fgNeed: fgNeed, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl, AI_V: AI_V, LINK_V: LINK_V, LINKS: LINKS, chemLinks: chemLinks, AI_LOOKS: AI_LOOKS, PASS_V: PASS_V, PASS_K: PASS_K, PURSUIT_V: PURSUIT_V, FIRE_V: FIRE_V };
+    krApply: krApply, PLAY_NAMES: PLAY_NAMES, pat: pat, patSetup2: patSetup2, patApply: patApply, settle: settle, fgNeed: fgNeed, kickNeed: kickNeed, kickers: kickers, WALKON: WALKON, KICK_V: KICK_V, ST_PACK: ST_PACK, specPool: specPool, SPEC: SPEC, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl, AI_V: AI_V, LINK_V: LINK_V, LINKS: LINKS, chemLinks: chemLinks, AI_LOOKS: AI_LOOKS, PASS_V: PASS_V, PASS_K: PASS_K, PURSUIT_V: PURSUIT_V, FIRE_V: FIRE_V };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   root.BOWL8 = API;
 })(typeof window !== "undefined" ? window : globalThis);
