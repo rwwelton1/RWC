@@ -805,7 +805,7 @@
     var g = { seed: String(seed), plays: 0, log: [], calls: [], score: { me: 0, cpu: 0 }, drive: 0, drives: 8, ot: 0,
       teams: { me: me, cpu: cpu }, R: { me: me.R || teamRatings(me.off, me.def), cpu: cpu.R || teamRatings(cpu.off, cpu.def) },
       pos: "me", yd: 25, down: 1, togo: 10, over: false, need4th: false, st: {} };
-    if (v >= 3) { g.v = v >= CHEMFIX_V ? CHEMFIX_V : v >= LINKPT_V ? LINKPT_V : v >= FOLD_V ? FOLD_V : v >= FIFA_V ? FIFA_V : v >= BAL_V ? BAL_V : v >= CLOCK_V ? CLOCK_V : v >= DEF_V ? DEF_V : v >= CPUR_V ? CPUR_V : v >= RATE_V ? RATE_V : v >= KICK_V ? KICK_V : v >= LINK_V ? LINK_V : v >= FIRE_V ? FIRE_V : v >= PURSUIT_V ? PURSUIT_V : v >= PASS_V ? PASS_V : v >= AI_V ? AI_V : v >= 18 ? 18 : v >= 17 ? 17 : v >= 16 ? 16 : v >= 15 ? 15 : v >= 14 ? 14 : v >= 13 ? 13 : v >= 12 ? 12 : v >= 11 ? 11 : v >= 10 ? 10 : v >= 9 ? 9 : v >= 8 ? 8 : v >= 7 ? 7 : v >= 6 ? 6 : v >= 5 ? 5 : v >= 4 ? 4 : 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
+    if (v >= 3) { g.v = v >= PBAL_V ? PBAL_V : v >= CHEMFIX_V ? CHEMFIX_V : v >= LINKPT_V ? LINKPT_V : v >= FOLD_V ? FOLD_V : v >= FIFA_V ? FIFA_V : v >= BAL_V ? BAL_V : v >= CLOCK_V ? CLOCK_V : v >= DEF_V ? DEF_V : v >= CPUR_V ? CPUR_V : v >= RATE_V ? RATE_V : v >= KICK_V ? KICK_V : v >= LINK_V ? LINK_V : v >= FIRE_V ? FIRE_V : v >= PURSUIT_V ? PURSUIT_V : v >= PASS_V ? PASS_V : v >= AI_V ? AI_V : v >= 18 ? 18 : v >= 17 ? 17 : v >= 16 ? 16 : v >= 15 ? 15 : v >= 14 ? 14 : v >= 13 ? 13 : v >= 12 ? 12 : v >= 11 ? 11 : v >= 10 ? 10 : v >= 9 ? 9 : v >= 8 ? 8 : v >= 7 ? 7 : v >= 6 ? 6 : v >= 5 ? 5 : v >= 4 ? 4 : 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
     if (g.v >= MYTHIC_V && cpu && (!cpu.mv || (g.v >= CPUR_V) !== !!cpu.rv) && cpu.id) { for (var ci = 0; ci < CPU.length; ci++) if (CPU[ci].id === cpu.id) break;   // v18: their Mythic, not a named Legend
       if (ci < CPU.length) { var T2 = cpuTeam(ci, g.v); cpu = Object.assign({}, cpu, { off: T2.off, def: T2.def, R: T2.R, mv: true }); if (g.v >= CPUR_V) { cpu.rv = true; if (T2.st) cpu.st = T2.st; } g.teams.cpu = cpu; g.R.cpu = cpu.R; } }
     if (g.v >= FIFA_V) { g.chem = chemFifa(me.off, me.def, g.v); var cdl = g.v === LINKPT_V ? { off: [], def: [] } : g.chem.delta; me = g.teams.me = Object.assign({}, me, { off: chemCards(me.off, cdl.off), def: chemCards(me.def, cdl.def) }); g.R.me = teamRatings(me.off, me.def); }   // v30: each player's own chem moves his ratings
@@ -1236,7 +1236,7 @@
     // man-coverage assignments and how far behind each defender reacts (route running vs coverage)
     st.man = { 4: 2, 5: 3, 2: 4, 3: 1, 6: -1 };
     st.lag = {}; [2, 3, 4, 5, 6].forEach(function (di) { var oi = st.man[di]; st.lag[di] = oi >= 0 ? clamp(Math.round(4 + (A(o[oi].c, "route") - A(d[di].c, "cov")) / 8) + Math.round(pfx(o[oi], "sep") - pfx(d[di], "lagDn")), 1, 10) : 4; });
-    st.v4 = g.v >= 4; st.v5 = g.v >= 5; st.v6 = g.v >= 6; st.v9 = g.v >= 9; st.v12 = g.v >= 12; st.v13 = g.v >= 13; st.v20 = g.v >= PASS_V; st.v21 = g.v >= PURSUIT_V; st.v22 = g.v >= FIRE_V; st.v27 = g.v >= DEF_V; st.v29 = g.v >= BAL_V; st.rush = { 0: 1, 1: 1 };
+    st.v4 = g.v >= 4; st.v5 = g.v >= 5; st.v6 = g.v >= 6; st.v9 = g.v >= 9; st.v12 = g.v >= 12; st.v13 = g.v >= 13; st.v20 = g.v >= PASS_V; st.v21 = g.v >= PURSUIT_V; st.v22 = g.v >= FIRE_V; st.v27 = g.v >= DEF_V; st.v29 = g.v >= BAL_V; st.v33 = g.v >= PBAL_V; st.rush = { 0: 1, 1: 1 };
     if (st.v27) for (var lk in st.lag) st.lag[lk] = Math.max(1, st.lag[lk] - V27_LAG);   // v27: man coverage reacts a beat sooner
     var LK = g.v >= AI_V ? AI_LOOKS : DEF_LOOKS, LL = LK[defCall] && g.v >= AI_V && g.lastLook ? LK[defCall].filter(function (q) { return q.n !== g.lastLook; }) : LK[defCall];   // v19: more looks, never the same one twice running
     var look = g.v >= 10 && LL && LL.length ? LL[Math.floor(rd() * LL.length)] : null;
@@ -1291,14 +1291,14 @@
     var pickc = function (base) { return nd < 1.3 && r() < base + (cov - 70) / 300 + pfx(near, "pick") - (rc ? (A(rc.c, "hands") - 70) / 500 : 0) + (B2.k === 2 ? -.02 : 0); };
     if (st.v22 && (B2.y > 110 || B2.x < 0 || B2.x > FW)) { st.ball = B2; st.miss = 1; return endPlay(st, "inc", "OUT OF BOUNDS"); }   // v22: nobody can catch it out there
     st.by = near ? d.indexOf(near) : -1;
-    var rad = 2.6 + pfx(rc, "reach") + K.rad + (B2.k === 3 && rc ? (A(rc.c, "jump") - 70) / 60 : 0);
+    var rad = (st.v33 ? PB33.rad : 2.6) + pfx(rc, "reach") + (st.v33 && B2.k === 3 ? PB33.lobRad : K.rad) + (B2.k === 3 && rc ? (A(rc.c, "jump") - 70) / 60 : 0);
     if (!rc || dr > rad) { st.ball = B2; st.miss = 1; if (pickc(.1)) return endPlay(st, "int", "INTERCEPTED!");
       return endPlay(st, "inc", !rc ? "THROWN AWAY" : (B2.y - B2.fy) > (rc.y - B2.fy) + 1 ? "OVERTHROWN!" : "UNDERTHROWN!"); }
     var skill = B2.k === 3 ? (A(rc.c, "hands") + A(rc.c, "jump")) / 2 : (A(rc.c, "hands") + A(rc.c, "route")) / 2;
     var contest = nd < PASS_CONTEST ? (PASS_CONTEST - nd) * Math.max(.08, .24 + (cov - skill) / 350 + pfx(near, "pick")) : 0;
     var pc = clamp(.9 + (A(rc.c, "hands") - 70) / 250 + pfx(rc, "hands") + (A(qb.c, "acc") - 70) / 300 + pfx(qb, "acc") * .1 - B2.len / K.lenK
       - dr * .05 - contest - (B2.k === 2 && B2.len < 9 ? .02 : 0) - (B2.k === 3 && B2.len < 12 ? .06 : 0) + (B2.k === 1 ? .03 : 0), .05, .97);
-    if (r() < pc) { st.car = B2.to; st.caught = B2.to; st.cont = nd < PASS_CONTEST ? 1 : 0; rc.x = B2.x; rc.y = B2.y; rc.route = null;
+    if (r() < pc) { st.car = B2.to; st.caught = B2.to; st.cont = nd < PASS_CONTEST ? 1 : 0; rc.x = B2.x; rc.y = B2.y; rc.route = null; if (st.v33) st.catchT = st.t;
       if (rc.y >= 100) return endPlay(st, "td", "TOUCHDOWN!"); return; }
     st.ball = B2; if (pickc(.11)) return endPlay(st, "int", "INTERCEPTED!");
     st.pbu = nd < PASS_CONTEST ? d.indexOf(near) : -1;
@@ -1370,7 +1370,7 @@
     o.forEach(function (p, i) {
       if (blk[i]) return;
       if (p === car) {
-        var sp = spd(p.c, 4.8) * (1 + pfx(p, "carSpd"));
+        var sp = spd(p.c, 4.8) * (1 + pfx(p, "carSpd")) * (st.v33 && st.catchT != null && t - st.catchT < PB33.gatherT ? PB33.gather : 1);
         if (dir) { var v = DIRS[dir]; if (dir !== st.lastDir) { if (!st.v29) p.juke = 8; else if (t - (p.jukeAt == null ? -999 : p.jukeAt) >= BAL29.jukeCD) { p.juke = BAL29.jukeT; p.jukeAt = t; } }
           if (st.v4 && i === 0 && dir === 5 && !st.scr) moveTo(p, p.x, Math.max(y0 - 10, p.y - 9), sp * .55);   // dropping back while aiming
           else moveTo(p, p.x + v[0] * 9, p.y + v[1] * 9, sp);
@@ -1401,12 +1401,12 @@
     d.forEach(function (p, i) {
       if (p.stun > 0) { p.stun--; p.vx = 0; p.vy = 0; return; }
       if (p.tcd > 0) p.tcd--;
-      var sp = spd(p.c, st.v9 && live && !st.kr ? (st.v12 && st.run && car && car.y < y0 + 3 ? (st.v29 ? BAL29.runRead : st.v22 ? V22_RUNREAD : 5.1) : st.v29 ? BAL29.pursuit : st.v22 ? V22_PURSUIT : st.v21 ? V21_PURSUIT : V9_PURSUIT) : st.v29 && st.kr ? BAL29.krCover / 1.1 : 4.6) * p.slow * (st.kr ? 1.1 : 1), tx = p.x, ty = p.y;
+      var sp = spd(p.c, st.v9 && live && !st.kr ? (st.v12 && st.run && car && car.y < y0 + 3 ? (st.v29 ? BAL29.runRead : st.v22 ? V22_RUNREAD : 5.1) : st.v29 ? BAL29.pursuit + (st.v33 && !st.run ? PB33.pursuit : 0) : st.v22 ? V22_PURSUIT : st.v21 ? V21_PURSUIT : V9_PURSUIT) : st.v29 && st.kr ? BAL29.krCover / 1.1 : st.v33 && !st.run && !st.kr && !live ? PB33.cover : 4.6) * p.slow * (st.kr ? 1.1 : 1), tx = p.x, ty = p.y;
       if (st.v12 && st.run && live && !st.rush[i] && t < (st.hand || 0) + 5) sp *= .66;   // linebackers and DBs read the run first
-      if (inAir && (st.v20 ? st.ball.t >= clamp(PASS_K[st.ball.k].react - Math.round((A(p.c, "cov") - 70) / 12) - (st.v27 ? 1 : 0), 3, 11) && dst(p, st.ball) < clamp(10 + (A(p.c, "cov") - 70) / 8 + pfx(p, "pick") * 20, 8, 15) + (st.ball.k === 3 ? 1 : 0)
+      if (inAir && (st.v20 ? st.ball.t >= clamp(PASS_K[st.ball.k].react - Math.round((A(p.c, "cov") - 70) / 12) - (st.v27 ? 1 : 0) - (st.v33 ? PB33.react : 0), st.v33 ? 2 : 3, 11) && dst(p, st.ball) < clamp(10 + (A(p.c, "cov") - 70) / 8 + pfx(p, "pick") * 20, 8, 15) + (st.ball.k === 3 ? 1 : 0)
           : st.ball.t >= (st.v6 ? 7 : st.v5 ? 9 : 5) && dst(p, st.ball) < (st.v6 ? 13 : st.v5 ? 11 : 14))) { tx = st.ball.x; ty = st.ball.y; sp *= 1.05; }
       else if (live) { var dd = dst(p, car), k = st.v21 ? intercept(p, car, sp) : Math.min(dd / (sp * 2.2 || 1), 14); tx = car.x + car.vx * k; ty = car.y + car.vy * k; }
-      else if (st.v21 && inAir) { tx = st.ball.x; ty = st.ball.y; sp *= V21_HUSTLE; }   // v21: not on top of it, but everyone hustles toward the throw
+      else if (st.v21 && inAir) { tx = st.ball.x; ty = st.ball.y; sp *= st.v33 ? PB33.hustle : V21_HUSTLE; }   // v21: not on top of it, but everyone hustles toward the throw
       else if (st.spy === i) { tx = qb.x; ty = Math.max(y0 + 4, qb.y + 5); }   // v19 spy: mirror the QB
       else if (st.rush[i]) { tx = qb.x; ty = qb.y; if (st.fake && t < 12 && i >= 2) { tx = p.x; ty = y0 + 1; } }
       else if (st.def === "stuff" && (i === 2 || i === 3 || (st.box8 && i === 6)) && t < 20) { tx = p.sx; ty = y0 + 1.5; }
@@ -1760,7 +1760,10 @@
   // = 10, all orange = 5, all red = 0), each unit's chem is the sum (out of 70), and every player's chem moves his own
   // ratings: +3 at 9-10... see CHEM_D30 (-2 at 0, 0 at 3-5, +3 at 10), in place of the old unit-wide boost.
   // ════════════════════════════════════════════════════════════════════
-  var FIFA_V = 30, FOLD_V = 31, LINKPT_V = 32, CHEMFIX_V = 33;   // v32 games were played on a build that dropped the chem rating change, so they replay without it; v33 has it
+  var FIFA_V = 30, FOLD_V = 31, LINKPT_V = 32, CHEMFIX_V = 33;
+  // v34: passing balance (Dec 21, 2026). Coverage keeps pace with routes, defenders break on the throw sooner and hustle to it,
+  // pursuit closes faster after a catch, and a lob has to be closer to the man to be caught.
+  var PBAL_V = 34, PB33 = { cover: 4.9, react: 2, hustle: .85, gather: 1, gatherT: 0, lobRad: .6, rad: 2.6, pursuit: 1.2 };   // v32 games were played on a build that dropped the chem rating change, so they replay without it; v33 has it
   var LINKS30 = {
     off: [[2, 5], [2, 0], [5, 6], [5, 0], [6, 0], [6, 4], [4, 3], [3, 1], [0, 1]],   // WR-OL, WR-QB, OL-OL, OL-QB x2, OL-TE, TE-WR, WR-RB, QB-RB
     def: [[4, 0], [0, 1], [1, 5], [0, 2], [1, 3], [2, 6], [3, 6], [4, 6], [5, 6]] }; // CB-DL, DL-DL, DL-CB, DL-LB x2, LB-S x2, CB-S x2
@@ -1880,7 +1883,7 @@
     MYTHIC_V: MYTHIC_V, MY_PACK: MY_PACK, MY_DROP: MY_DROP, MY_ALLSTAR: MY_ALLSTAR, CONVERT_LEGENDS: CONVERT_LEGENDS, convertLegend: convertLegend, CRAFT_TOP: CRAFT_TOP, REPEAT_WIN: REPEAT_WIN, REPEAT_PER_DAY: REPEAT_PER_DAY, TRAIN_MAX: TRAIN_MAX, trained: trained, boosted: boosted,
     chemistry: chemistry, chemRatings: chemRatings, chemKey: chemKey, confOf: confOf, CONF: CONF, CHEM_V: CHEM_V, CHEM_TEAM: CHEM_TEAM, CHEM_CONF: CHEM_CONF, CHEM_DECADE: CHEM_DECADE, CHEM_MAX: CHEM_MAX, CHEM_BOOST: CHEM_BOOST, CHEM_INDY: CHEM_INDY,
     PLAYSTYLES: PLAYSTYLES, PS_V: PS_V, PS_PLUS: PS_PLUS, PS_SIM: PS_SIM, PS_LIVE: PS_LIVE, PS_RAR: PS_RAR, PS_ARCH: PS_ARCH, PS_CPU: PS_CPU, playStyles: playStyles, psLive: psLive, psSim: psSim,
-    krApply: krApply, PLAY_NAMES: PLAY_NAMES, pat: pat, patSetup2: patSetup2, patApply: patApply, settle: settle, fgNeed: fgNeed, kickNeed: kickNeed, RATE_V: RATE_V, CPUR_V: CPUR_V, DEF_V: DEF_V, CLOCK_V: CLOCK_V, PLAYCLK: PLAYCLK, BAL_V: BAL_V, BAL29: BAL29, FIFA_V: FIFA_V, FOLD_V: FOLD_V, LINKPT_V: LINKPT_V, CHEMFIX_V: CHEMFIX_V, LINKS30: LINKS30, chemFifa: chemFifa, chemKey30: chemKey30, chemDelta: chemDelta, chemCards: chemCards, RATE_W: RATE_W, RATE: RATE, rateOf: rateOf, ratedPick: ratedPick, PSTAT: PSTAT, ownStats: ownStats, PLAYSTYLES: PLAYSTYLES, PS_BY_POS: PS_BY_POS, bandOf: bandOf, rateFit: rateFit, starterStars: starterStars, starterKP: starterKP, STAR_POS: STAR_POS, buildPool: buildPool, kickers: kickers, WALKON: WALKON, KICK_V: KICK_V, ST_PACK: ST_PACK, specPool: specPool, SPEC: SPEC, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl, AI_V: AI_V, LINK_V: LINK_V, LINKS: LINKS, chemLinks: chemLinks, AI_LOOKS: AI_LOOKS, PASS_V: PASS_V, PASS_K: PASS_K, PURSUIT_V: PURSUIT_V, FIRE_V: FIRE_V };
+    krApply: krApply, PLAY_NAMES: PLAY_NAMES, pat: pat, patSetup2: patSetup2, patApply: patApply, settle: settle, fgNeed: fgNeed, kickNeed: kickNeed, RATE_V: RATE_V, CPUR_V: CPUR_V, DEF_V: DEF_V, CLOCK_V: CLOCK_V, PLAYCLK: PLAYCLK, BAL_V: BAL_V, BAL29: BAL29, FIFA_V: FIFA_V, FOLD_V: FOLD_V, LINKPT_V: LINKPT_V, CHEMFIX_V: CHEMFIX_V, PBAL_V: PBAL_V, PB33: PB33, LINKS30: LINKS30, chemFifa: chemFifa, chemKey30: chemKey30, chemDelta: chemDelta, chemCards: chemCards, RATE_W: RATE_W, RATE: RATE, rateOf: rateOf, ratedPick: ratedPick, PSTAT: PSTAT, ownStats: ownStats, PLAYSTYLES: PLAYSTYLES, PS_BY_POS: PS_BY_POS, bandOf: bandOf, rateFit: rateFit, starterStars: starterStars, starterKP: starterKP, STAR_POS: STAR_POS, buildPool: buildPool, kickers: kickers, WALKON: WALKON, KICK_V: KICK_V, ST_PACK: ST_PACK, specPool: specPool, SPEC: SPEC, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl, AI_V: AI_V, LINK_V: LINK_V, LINKS: LINKS, chemLinks: chemLinks, AI_LOOKS: AI_LOOKS, PASS_V: PASS_V, PASS_K: PASS_K, PURSUIT_V: PURSUIT_V, FIRE_V: FIRE_V };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   root.BOWL8 = API;
 })(typeof window !== "undefined" ? window : globalThis);
