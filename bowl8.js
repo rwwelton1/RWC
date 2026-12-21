@@ -504,8 +504,11 @@
   // one QB, one RB and one WR or TE. The rest of the squad fills in around him, three of them from the favorite school.
   var STAR_POS = ["QB", "RB", "WR", "TE"];
   function starterStars(seed, school) { if (!REAL) return []; var r = rng(String(seed) + "~star"), pool = buildPool(), out = [];
-    var keep = function (p) { var v = rateOf(p); return v >= 71 && v <= 73; };   // high-rated Rares
-    [["QB"], ["RB"], ["WR", "TE"]].forEach(function (g) { var list = [].concat.apply([], g.map(function (q) { return pool[q] || []; })), p = ratedPick(list, "r", r, keep);   // receivers and tight ends in one list
+    var used = {}, fresh = function (p) { return !used[schoolOf(teamOf(p.team))]; };   // three different schools, any season counts as the same school
+    var keep = function (p) { var v = rateOf(p); return v >= 71 && v <= 73 && fresh(p); };   // high-rated Rares
+    var wide = function (p) { return fresh(p); };   // fallback: any Rare from a new school
+    [["QB"], ["RB"], ["WR", "TE"]].forEach(function (g) { var list = [].concat.apply([], g.map(function (q) { return pool[q] || []; })), p = ratedPick(list, "r", r, keep) || ratedPick(list, "r", r, wide);   // receivers and tight ends in one list
+      if (p) used[schoolOf(teamOf(p.team))] = 1;
       var pos = p && g.length > 1 && (pool[g[0]] || []).indexOf(p) < 0 ? g[1] : g[0];
       if (p) out.push({ pos: pos, p: p, ovr: rateOf(p), home: !!school && schoolOf(teamOf(p.team)) === school }); });
     return out; }
