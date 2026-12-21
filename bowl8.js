@@ -857,7 +857,7 @@
   function touchdown(g, side, play) {
     if (!(g.v >= 8)) { g.score[side] += 7; endDrive(g, "ko"); return fin(g, play); }
     g.score[side] += 6;
-    if (side === "me") { g.needPAT = true; g.runoff = 0; return play; }
+    if (side === "me") { g.needPAT = true; g.runoff = 0; g.yd = 97; g.down = 1; g.togo = 3; return play; }   // the try is spotted at the 3, whatever the score came from (a return TD left the ball at your own goal line)
     var r = rng(g.seed + "~cpat" + g.plays + "~" + g.drive), ok = r() < (g.v >= KICK_V && g.kk ? clamp(.86 + (g.kk.cpu.K.acc - 55) * .0035, .8, .99) : .94), cd = g.score.cpu - g.score.me;
     if (g.v >= AI_V && g.q === 4 && !g.ot && [-10, -5, -2, 1, 5].indexOf(cd) >= 0) {   // v19: the 2-point chart, late
       ok = r() < clamp(.45 + ((g.R.cpu.ovrO || 70) - (g.R.me.ovrD || 70)) / 100, .3, .6); if (ok) g.score.cpu += 2; play.pat = ok ? "2good" : "2miss";
