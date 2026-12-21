@@ -13,7 +13,7 @@ import admin from "firebase-admin";
 import { createRequire } from "module";
 const BOWL8 = createRequire(import.meta.url)("./bowl8.js");
 // which 8-Bit Bowl rules this run replays games with (v24 = kickers and punters, v23 = link chemistry, v22 = passing, pursuit and fire; older games still replay as they were)
-console.log(`8-Bit Bowl rules: up to v${BOWL8.KICK_V || BOWL8.LINK_V || BOWL8.FIRE_V || BOWL8.PURSUIT_V || BOWL8.PASS_V || "19 or older"}`);
+console.log(`8-Bit Bowl rules: up to v${BOWL8.RATE_V || BOWL8.KICK_V || BOWL8.LINK_V || BOWL8.FIRE_V || BOWL8.PURSUIT_V || BOWL8.PASS_V || "19 or older"}`);
 
 const DB_URL = "https://rwc-picks-default-rtdb.firebaseio.com";
 const DRY = !!process.env.DRY_RUN, NOW = Date.now(), D = 864e5;
