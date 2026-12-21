@@ -723,7 +723,7 @@
     var def = SLOTS.def.map(function (p, j) { return cardAt("cpu~" + T.id + "~d" + j, p, T.ovr); });
     if (my) MYTHICS.forEach(function (M) { if (M.team !== T.id) return; var side = POS[M.pos].side === "off" ? off : def, slots = SLOTS[POS[M.pos].side], j = -1;
       for (var q = 0; q < slots.length; q++) if (slots[q] === M.pos && !(side[q] && side[q].my)) { j = q; break; } if (j < 0) return;
-      var c = mythicCard(M, "cpu~" + T.id + "~" + M.k), d = Math.min(97, T.ovr + 6) - c.ovr;   // scaled to the team, like the Legends were
+      var c = mythicCard(M, "cpu~" + T.id + "~" + M.k), d = Math.max(Math.min(97, T.ovr + 6), v >= CPUR_V ? RATE[M.team + ":" + M.name] || 0 : 0) - c.ovr;   // scaled to the team, like the Legends were (v26: never below his own rating)
       c.ovr += d; for (var k in c.at) c.at[k] = Math.max(35, Math.min(99, c.at[k] + d)); side[j] = c; });
     else LEGENDS.forEach(function (L) { if (L.team !== T.id) return; var side = POS[L.pos].side === "off" ? off : def, slots = SLOTS[POS[L.pos].side];
       var j = slots.indexOf(L.pos); if (j < 0) return; var c = legendCard(L, "cpu~" + T.id + "~" + L.k), d = Math.min(97, T.ovr + 6) - c.ovr;
@@ -746,9 +746,11 @@
     if (v >= CPUR_V) out.rv = true;
     return out;
   }
-  // v26: a ladder team's real player at his own rating; in his own position he also gets his own stats, type and play styles
-  function realRate(c, p, pos) { if (p.pos === pos) { setRated(c, p); c.tm = p.team; return c; }
-    var val = rateOf(p), d = val - c.ovr; c.ovr = val; c.r = bandOf(val); for (var k in c.at) c.at[k] = Math.max(35, Math.min(99, c.at[k] + d)); return c; }
+  // v26: a ladder team's real player never plays below his own rating; above it the ladder scaling still lifts him (late
+  //      teams stay in the 90s). In his own position he also gets his own stats (shifted by the lift), type and play styles.
+  function realRate(c, p, pos) { var val = rateOf(p);
+    if (p.pos === pos) { if (val >= c.ovr) setRated(c, p); else setRated(c, p, true); c.tm = p.team; return c; }
+    if (val > c.ovr) { var d = val - c.ovr; c.ovr = val; c.r = bandOf(val); for (var k in c.at) c.at[k] = Math.max(35, Math.min(99, c.at[k] + d)); } return c; }
 
   // ── plays ──
   var OFF_PLAYS = {
