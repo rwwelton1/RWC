@@ -1,15 +1,57 @@
 name: Scorecery notifications
+# One run stays open for about 5 hours 45 minutes and does a pass every 5 minutes:
+# pool scores and standings (poolrefresh.mjs), then alerts (notify.mjs); Prophescore data
+# (psdata.mjs) and coins (coins.mjs) every third pass. Just before it ends, it starts the
+# next run itself, so there is always one run going. The schedule below is only a backup:
+# a scheduled run that finds a loop already going exits in a few seconds.
+#
+# To turn it all off: Actions tab → Scorecery notifications → "..." → Disable workflow.
+# The running loop notices within 5 minutes, stops, and doesn't start another.
 on:
   schedule:
-    - cron: "2-59/5 * * * *"    # every 5 minutes, off the busy top of the hour (GitHub may run it a few minutes late)
-  workflow_dispatch: {}          # lets you run it by hand from the Actions tab
-concurrency: { group: notify, cancel-in-progress: false }
+    - cron: "2-59/5 * * * *"    # backup restarter (GitHub often runs this hours late)
+  workflow_dispatch:
+    inputs:
+      parent:
+        description: "Run that started this one (leave empty when starting by hand)"
+        required: false
+        default: ""
+permissions:
+  contents: read
+  actions: write                 # lets a run start the next one
 jobs:
   send:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 358         # GitHub's limit is 360
     steps:
+      - name: Is a loop already running?
+        id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ME: ${{ github.run_id }}
+          PARENT: ${{ inputs.parent }}
+        run: |
+          # Another unfinished run of this workflow with a lower id is the loop (or will be).
+          # A run started by the loop ignores the loop that started it, which is finishing.
+          others() {
+            gh api "repos/$REPO/actions/workflows/notify.yml/runs?per_page=50" --jq \
+              ".workflow_runs[] | select(.status != \"completed\" and .id < $ME and (.id|tostring) != \"$PARENT\") | .id"
+          }
+          tries=1; [ -n "$PARENT" ] && tries=10      # a chained run waits up to ~90 s for stray runs to exit
+          for i in $(seq 1 $tries); do
+            if ! o=$(others); then
+              # Can't tell: a run started by the loop carries on; a scheduled one leaves it to the next.
+              if [ -n "$PARENT" ]; then o=""; else echo "Couldn't check other runs; leaving it to the next run."; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+            fi
+            if [ -z "$o" ]; then echo "go=true" >> "$GITHUB_OUTPUT"; echo "Starting the loop."; exit 0; fi
+            [ "$i" -lt "$tries" ] && sleep 10
+          done
+          echo "A loop is already running (run $(echo $o | tr ' ' ',')). Nothing to do."
+          echo "go=false" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@v4
+        if: steps.guard.outputs.go == 'true'
         with:
           sparse-checkout: |
             notify.mjs
@@ -19,26 +61,48 @@ jobs:
             bowl8.js
             logos
       - uses: actions/setup-node@v4
+        if: steps.guard.outputs.go == 'true'
         with: { node-version: 22 }
       - run: npm install --no-save --no-audit --no-fund firebase-admin@12 web-push@3 jsdom@24
-      - run: node poolrefresh.mjs     # post finals and standings for pools with games on, app open or not
-        timeout-minutes: 4
-        continue-on-error: true
-        env:
-          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-      - run: node notify.mjs
-        if: always()
+        if: steps.guard.outputs.go == 'true'
+
+      - name: Loop every 5 minutes, then start the next run
+        if: steps.guard.outputs.go == 'true'
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
-      - run: node psdata.mjs          # Prophescore: closing lines, injuries, weather
-        if: always()
-        continue-on-error: true
-        env:
-          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-      - run: node coins.mjs           # coins for picks, wins and Prophescore plays
-        if: always()
-        continue-on-error: true
-        env:
-          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+          ME: ${{ github.run_id }}
+        run: |
+          START=$(date +%s); STOP=$((START + 345*60)); PASS=0
+          enabled() { [ "$(gh api "repos/$REPO/actions/workflows/notify.yml" --jq .state 2>/dev/null)" != "disabled_manually" ]; }
+          step() {   # name, minutes, command... A failure is logged and the loop goes on.
+            local name=$1 mins=$2; shift 2
+            echo "::group::$name"
+            timeout "${mins}m" "$@" || echo "::warning title=$name::exited with $? (pass $PASS); the loop carries on"
+            echo "::endgroup::"
+          }
+          while :; do
+            T=$(date +%s); PASS=$((PASS + 1))
+            echo "── pass $PASS, $(TZ=America/New_York date '+%a %-I:%M %p ET') ──"
+            git pull -q --ff-only 2>/dev/null || true      # code pushed to the repo applies on the next pass
+            step "Pool scores and standings" 3 node poolrefresh.mjs
+            step "Alerts" 3 node notify.mjs
+            if [ $((PASS % 3)) -eq 1 ]; then
+              step "Prophescore data" 3 node psdata.mjs
+              step "Coins" 4 node coins.mjs
+            fi
+            if ! enabled; then echo "The workflow was disabled; stopping without starting another run."; exit 0; fi
+            NEXT=$((T + 300))
+            [ $((NEXT + 300)) -gt "$STOP" ] && break       # no room for another full pass
+            W=$((NEXT - $(date +%s))); [ "$W" -gt 0 ] && sleep "$W"
+          done
+          echo "Starting the next run."
+          for i in 1 2 3; do
+            gh api -X POST "repos/$REPO/actions/workflows/notify.yml/dispatches" -f ref="$BRANCH" -f "inputs[parent]=$ME" && exit 0
+            sleep 15
+          done
+          echo "::warning title=Loop::couldn't start the next run; the schedule will restart it"
