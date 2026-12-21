@@ -805,10 +805,10 @@
     var g = { seed: String(seed), plays: 0, log: [], calls: [], score: { me: 0, cpu: 0 }, drive: 0, drives: 8, ot: 0,
       teams: { me: me, cpu: cpu }, R: { me: me.R || teamRatings(me.off, me.def), cpu: cpu.R || teamRatings(cpu.off, cpu.def) },
       pos: "me", yd: 25, down: 1, togo: 10, over: false, need4th: false, st: {} };
-    if (v >= 3) { g.v = v >= FIFA_V ? FIFA_V : v >= BAL_V ? BAL_V : v >= CLOCK_V ? CLOCK_V : v >= DEF_V ? DEF_V : v >= CPUR_V ? CPUR_V : v >= RATE_V ? RATE_V : v >= KICK_V ? KICK_V : v >= LINK_V ? LINK_V : v >= FIRE_V ? FIRE_V : v >= PURSUIT_V ? PURSUIT_V : v >= PASS_V ? PASS_V : v >= AI_V ? AI_V : v >= 18 ? 18 : v >= 17 ? 17 : v >= 16 ? 16 : v >= 15 ? 15 : v >= 14 ? 14 : v >= 13 ? 13 : v >= 12 ? 12 : v >= 11 ? 11 : v >= 10 ? 10 : v >= 9 ? 9 : v >= 8 ? 8 : v >= 7 ? 7 : v >= 6 ? 6 : v >= 5 ? 5 : v >= 4 ? 4 : 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
+    if (v >= 3) { g.v = v >= FOLD_V ? FOLD_V : v >= FIFA_V ? FIFA_V : v >= BAL_V ? BAL_V : v >= CLOCK_V ? CLOCK_V : v >= DEF_V ? DEF_V : v >= CPUR_V ? CPUR_V : v >= RATE_V ? RATE_V : v >= KICK_V ? KICK_V : v >= LINK_V ? LINK_V : v >= FIRE_V ? FIRE_V : v >= PURSUIT_V ? PURSUIT_V : v >= PASS_V ? PASS_V : v >= AI_V ? AI_V : v >= 18 ? 18 : v >= 17 ? 17 : v >= 16 ? 16 : v >= 15 ? 15 : v >= 14 ? 14 : v >= 13 ? 13 : v >= 12 ? 12 : v >= 11 ? 11 : v >= 10 ? 10 : v >= 9 ? 9 : v >= 8 ? 8 : v >= 7 ? 7 : v >= 6 ? 6 : v >= 5 ? 5 : v >= 4 ? 4 : 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
     if (g.v >= MYTHIC_V && cpu && (!cpu.mv || (g.v >= CPUR_V) !== !!cpu.rv) && cpu.id) { for (var ci = 0; ci < CPU.length; ci++) if (CPU[ci].id === cpu.id) break;   // v18: their Mythic, not a named Legend
       if (ci < CPU.length) { var T2 = cpuTeam(ci, g.v); cpu = Object.assign({}, cpu, { off: T2.off, def: T2.def, R: T2.R, mv: true }); if (g.v >= CPUR_V) { cpu.rv = true; if (T2.st) cpu.st = T2.st; } g.teams.cpu = cpu; g.R.cpu = cpu.R; } }
-    if (g.v >= FIFA_V) { g.chem = chemFifa(me.off, me.def); me = g.teams.me = Object.assign({}, me, { off: chemCards(me.off, g.chem.delta.off), def: chemCards(me.def, g.chem.delta.def) }); g.R.me = teamRatings(me.off, me.def); }   // v30: each player's own chem moves his ratings
+    if (g.v >= FIFA_V) { g.chem = chemFifa(me.off, me.def, g.v); me = g.teams.me = Object.assign({}, me, { off: chemCards(me.off, g.chem.delta.off), def: chemCards(me.def, g.chem.delta.def) }); g.R.me = teamRatings(me.off, me.def); }   // v30: each player's own chem moves his ratings
     else if (g.v >= CHEM_V) { g.chem = g.v >= LINK_V ? chemLinks(me.off, me.def) : chemistry(me.off, me.def); g.R.me = chemRatings(g.R.me, g.chem); }   // v16: your squad's chemistry (v23: link chemistry)
     if (g.v >= PS_V) g.ps = { me: psSim((me.off || []).concat(me.def || [])), cpu: PS_CPU ? psSim((cpu.off || []).concat(cpu.def || [])) : {} };   // v17: play styles
     if (g.v >= KICK_V) g.kk = { me: kickers(me.st, WALKON), cpu: kickers(cpu.st, 70) };   // v24: kickers and punters
@@ -1699,7 +1699,10 @@
   var CONF_LINK = { "Pac-10": "Pac-12" };   // one conference under its older name
   // v30 (Ryan, Dec 21 2026): for chemistry the Group of Five conferences all link as one, "G6"
   var CONF_G6 = { "American": 1, "C-USA": 1, "MAC": 1, "Mountain West": 1, "WAC": 1, "Sun Belt": 1, "Big West": 1 };
-  function chemKey30(c) { var k = chemKey(c); if (k && CONF_G6[k.conf]) { k.cl = "G6"; k.conf = "G6"; } return k; }
+  // v31: old conferences fold into their modern successor for chemistry (Big Eight and Southwest into the Big 12)
+  var CONF_FOLD31 = { "Big Eight": "Big 12", "Southwest": "Big 12", "SWC": "Big 12" };
+  function chemKey30(c, v) { var k = chemKey(c); if (!k) return k; if (CONF_G6[k.conf]) { k.cl = "G6"; k.conf = "G6"; }
+    else if (!(v < 31) && CONF_FOLD31[k.conf]) { k.cl = CONF_FOLD31[k.conf]; k.conf = CONF_FOLD31[k.conf]; } return k; }
   function confOf(T) { return T && CONF[T.id] || ""; }
   // what a card links on, or null for a card with no real team
   function chemKey(c) {
@@ -1757,15 +1760,15 @@
   // = 10, all orange = 5, all red = 0), each unit's chem is the sum (out of 70), and every player's chem moves his own
   // ratings: +3 at 9-10... see CHEM_D30 (-2 at 0, 0 at 3-5, +3 at 10), in place of the old unit-wide boost.
   // ════════════════════════════════════════════════════════════════════
-  var FIFA_V = 30;
+  var FIFA_V = 30, FOLD_V = 31;
   var LINKS30 = {
     off: [[2, 5], [2, 0], [5, 6], [5, 0], [6, 0], [6, 4], [4, 3], [3, 1], [0, 1]],   // WR-OL, WR-QB, OL-OL, OL-QB x2, OL-TE, TE-WR, WR-RB, QB-RB
     def: [[4, 0], [0, 1], [1, 5], [0, 2], [1, 3], [2, 6], [3, 6], [4, 6], [5, 6]] }; // CB-DL, DL-DL, DL-CB, DL-LB x2, LB-S x2, CB-S x2
   var CHEM_D30 = [-2, -1, -1, 0, 0, 0, 1, 1, 2, 2, 3];   // ratings change by a player's chem, 0 to 10
   function chemDelta(ch) { return CHEM_D30[clamp(Math.round(ch) || 0, 0, 10)]; }
-  function chemFifa(off, def) {
+  function chemFifa(off, def, v) {
     off = off || []; def = def || []; var out = { off: [], def: [], who: [], links: { off: [], def: [] }, delta: { off: [], def: [] }, fifa: true };
-    ["off", "def"].forEach(function (side) { var cs = side === "off" ? off : def, ks = SLOTS[side].map(function (p, i) { return chemKey30(cs[i]); }), sum = [], deg = [], lines = [];
+    ["off", "def"].forEach(function (side) { var cs = side === "off" ? off : def, ks = SLOTS[side].map(function (p, i) { return chemKey30(cs[i], v); }), sum = [], deg = [], lines = [];
       for (var i = 0; i < 7; i++) { sum[i] = 0; deg[i] = 0; lines[i] = []; }
       LINKS30[side].forEach(function (L) { var a = L[0], b = L[1]; if (!cs[a] || !cs[b]) { out.links[side].push({ a: a, b: b, v: -1 }); return; }
         var v = linkVal(ks[a], ks[b]); out.links[side].push({ a: a, b: b, v: v });
@@ -1876,7 +1879,7 @@
     MYTHIC_V: MYTHIC_V, MY_PACK: MY_PACK, MY_DROP: MY_DROP, MY_ALLSTAR: MY_ALLSTAR, CONVERT_LEGENDS: CONVERT_LEGENDS, convertLegend: convertLegend, CRAFT_TOP: CRAFT_TOP, REPEAT_WIN: REPEAT_WIN, REPEAT_PER_DAY: REPEAT_PER_DAY, TRAIN_MAX: TRAIN_MAX, trained: trained, boosted: boosted,
     chemistry: chemistry, chemRatings: chemRatings, chemKey: chemKey, confOf: confOf, CONF: CONF, CHEM_V: CHEM_V, CHEM_TEAM: CHEM_TEAM, CHEM_CONF: CHEM_CONF, CHEM_DECADE: CHEM_DECADE, CHEM_MAX: CHEM_MAX, CHEM_BOOST: CHEM_BOOST, CHEM_INDY: CHEM_INDY,
     PLAYSTYLES: PLAYSTYLES, PS_V: PS_V, PS_PLUS: PS_PLUS, PS_SIM: PS_SIM, PS_LIVE: PS_LIVE, PS_RAR: PS_RAR, PS_ARCH: PS_ARCH, PS_CPU: PS_CPU, playStyles: playStyles, psLive: psLive, psSim: psSim,
-    krApply: krApply, PLAY_NAMES: PLAY_NAMES, pat: pat, patSetup2: patSetup2, patApply: patApply, settle: settle, fgNeed: fgNeed, kickNeed: kickNeed, RATE_V: RATE_V, CPUR_V: CPUR_V, DEF_V: DEF_V, CLOCK_V: CLOCK_V, PLAYCLK: PLAYCLK, BAL_V: BAL_V, BAL29: BAL29, FIFA_V: FIFA_V, LINKS30: LINKS30, chemFifa: chemFifa, chemKey30: chemKey30, chemDelta: chemDelta, chemCards: chemCards, RATE_W: RATE_W, RATE: RATE, rateOf: rateOf, ratedPick: ratedPick, PSTAT: PSTAT, ownStats: ownStats, PLAYSTYLES: PLAYSTYLES, PS_BY_POS: PS_BY_POS, bandOf: bandOf, rateFit: rateFit, starterStars: starterStars, starterKP: starterKP, STAR_POS: STAR_POS, buildPool: buildPool, kickers: kickers, WALKON: WALKON, KICK_V: KICK_V, ST_PACK: ST_PACK, specPool: specPool, SPEC: SPEC, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl, AI_V: AI_V, LINK_V: LINK_V, LINKS: LINKS, chemLinks: chemLinks, AI_LOOKS: AI_LOOKS, PASS_V: PASS_V, PASS_K: PASS_K, PURSUIT_V: PURSUIT_V, FIRE_V: FIRE_V };
+    krApply: krApply, PLAY_NAMES: PLAY_NAMES, pat: pat, patSetup2: patSetup2, patApply: patApply, settle: settle, fgNeed: fgNeed, kickNeed: kickNeed, RATE_V: RATE_V, CPUR_V: CPUR_V, DEF_V: DEF_V, CLOCK_V: CLOCK_V, PLAYCLK: PLAYCLK, BAL_V: BAL_V, BAL29: BAL29, FIFA_V: FIFA_V, FOLD_V: FOLD_V, LINKS30: LINKS30, chemFifa: chemFifa, chemKey30: chemKey30, chemDelta: chemDelta, chemCards: chemCards, RATE_W: RATE_W, RATE: RATE, rateOf: rateOf, ratedPick: ratedPick, PSTAT: PSTAT, ownStats: ownStats, PLAYSTYLES: PLAYSTYLES, PS_BY_POS: PS_BY_POS, bandOf: bandOf, rateFit: rateFit, starterStars: starterStars, starterKP: starterKP, STAR_POS: STAR_POS, buildPool: buildPool, kickers: kickers, WALKON: WALKON, KICK_V: KICK_V, ST_PACK: ST_PACK, specPool: specPool, SPEC: SPEC, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl, AI_V: AI_V, LINK_V: LINK_V, LINKS: LINKS, chemLinks: chemLinks, AI_LOOKS: AI_LOOKS, PASS_V: PASS_V, PASS_K: PASS_K, PURSUIT_V: PURSUIT_V, FIRE_V: FIRE_V };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   root.BOWL8 = API;
 })(typeof window !== "undefined" ? window : globalThis);
