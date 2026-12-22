@@ -9,8 +9,9 @@
       adm-game / adm-card, adm-btn, adm-input, adm-note, adm-row). Their style lives here,
       so a change below shows on every page. Taps are sized for a phone, and text boxes
       use 16px type so iPhone doesn't zoom in when you tap one.
-   3. A header on each admin screen (pool name, what admin can change) and an
-      "Admin mode · Exit" bar while admin is on, so nobody edits by accident.
+   3. One quiet line at the top of each admin screen: changes save as you make them.
+      (The page's own Admin tab or button already shows that admin is on.)
+      The page never scrolls sideways; wide pieces stay inside the screen.
    4. scAdmin helpers for writing admin screens the same way next time:
         scAdmin.section("Results", "Tap the winner of each game.", html)
         scAdmin.card("Game 1", html)
@@ -37,18 +38,19 @@
 
   // ── 2. One admin look ────────────────────────────────────────────────────────
   var CSS=
-    ".adm-wrap{padding:10px 10px calc(80px + env(safe-area-inset-bottom,0px));min-height:60vh;max-width:720px;margin:0 auto}"+
-    ".adm-wrap .sca-head{display:flex;align-items:flex-start;gap:10px;background:#fff8d6;border:2px solid var(--border,#111);border-radius:12px;padding:10px 12px;margin:2px 0 12px;box-shadow:3px 3px 0 var(--border,#111);color:#111}"+
-    ".adm-wrap .sca-head b{display:block;font:900 15px/1.2 Nunito,system-ui,sans-serif}"+
-    ".adm-wrap .sca-head span{display:block;font:700 12px/1.35 Nunito,system-ui,sans-serif;color:#57534e;margin-top:2px}"+
-    ".adm-wrap .adm-sec-label{font-size:11px;font-weight:900;color:var(--muted,#64748b);letter-spacing:.1em;text-transform:uppercase;margin:18px 0 8px;padding-bottom:5px;border-bottom:2px solid var(--border2,#e5e7eb)}"+
-    ".adm-wrap .adm-game,.adm-wrap .adm-card{background:var(--card,#fff);border:2px solid var(--border,#111);border-radius:10px;padding:10px 12px;margin-bottom:8px;box-shadow:3px 3px 0 var(--border,#111)}"+
-    ".adm-wrap .adm-game-title,.adm-wrap .adm-title{font-size:11.5px;font-weight:900;color:var(--muted,#64748b);margin-bottom:8px;text-transform:uppercase;letter-spacing:.05em}"+
+    // The page never scrolls sideways: anything too wide is kept inside the screen.
+    "html{overflow-x:hidden;overflow-x:clip}body{max-width:100vw}"+
+    // Spacing stays each page's own; colours, borders, type and tap sizes are shared.
+    ".adm-wrap{max-width:100%;box-sizing:border-box;padding-bottom:calc(16px + env(safe-area-inset-bottom,0px))}"+
+    ".adm-wrap .sca-head{display:flex;align-items:center;gap:8px;margin:8px 10px 4px;font:800 12px/1.35 Nunito,system-ui,sans-serif;color:var(--muted,#64748b)}"+
+    ".adm-wrap .adm-sec-label{font-size:11px;font-weight:900;color:var(--muted,#64748b);letter-spacing:.1em;text-transform:uppercase}"+
+    ".adm-wrap .adm-game,.adm-wrap .adm-card{background:var(--card,#fff);border:2px solid var(--border,#111);border-radius:10px;box-shadow:3px 3px 0 var(--border,#111);box-sizing:border-box;max-width:100%}"+
+    ".adm-wrap .adm-game-title,.adm-wrap .adm-title{font-size:11.5px;font-weight:900;color:var(--muted,#64748b);text-transform:uppercase;letter-spacing:.05em}"+
     ".adm-wrap .adm-btns{display:flex;gap:6px;flex-wrap:wrap}"+
-    ".adm-wrap .adm-btn{min-height:36px;padding:6px 12px;border-radius:8px;font:800 12px Nunito,system-ui,sans-serif;border:2px solid var(--border,#111);background:var(--card,#fff);color:var(--text,#111);cursor:pointer;box-shadow:2px 2px 0 var(--border,#111)}"+
+    ".adm-wrap .adm-btn{min-height:36px;padding:6px 12px;border-radius:8px;font:800 12px Nunito,system-ui,sans-serif;border:2px solid var(--border,#111);background:var(--card,#fff);color:var(--text,#111);cursor:pointer;box-shadow:2px 2px 0 var(--border,#111);max-width:100%}"+
     ".adm-wrap .adm-btn.sel{background:var(--green-bg,#ecfdf3);border-color:var(--border,#111);color:var(--green,#16a34a)}"+
     ".adm-wrap .adm-btn:active{transform:translate(1px,1px);box-shadow:1px 1px 0 var(--border,#111)}"+
-    ".adm-wrap .adm-input,.adm-wrap input[type=text],.adm-wrap input[type=number],.adm-wrap input:not([type]),.adm-wrap select,.adm-wrap textarea{font-size:16px;min-height:38px;border-radius:8px}"+
+    ".adm-wrap .adm-input,.adm-wrap input[type=text],.adm-wrap input[type=number],.adm-wrap input[type=datetime-local],.adm-wrap input:not([type]),.adm-wrap select,.adm-wrap textarea{font-size:16px;min-height:38px;border-radius:8px;max-width:100%;box-sizing:border-box;min-width:0}"+
     ".adm-wrap .adm-note{font-size:12px;font-weight:700;color:var(--muted,#64748b);background:var(--cream,#fdf8ee);border:1.5px solid var(--border2,#e5e7eb);border-radius:8px;padding:8px 10px;margin:6px 0 10px;line-height:1.4}"+
     // One line per item that opens to edit (<details class="sca-item"><summary class="sca-sum">)
     "details.sca-item>summary.sca-sum{list-style:none;display:flex;align-items:center;gap:8px;cursor:pointer;min-height:30px;font:800 13px/1.3 Nunito,system-ui,sans-serif;color:var(--text,#111)}"+
@@ -67,39 +69,14 @@
   }
 
   // ── 3. Header and the admin mode bar ─────────────────────────────────────────
-  function poolName(){
-    var t=String(document.title||"").replace(/\s*[·|–-]\s*Scorecery.*$/i,"").replace(/^Scorecery\s*[·|–-]\s*/i,"").trim();
-    return t||"this pool";
-  }
   function x(s){ return String(s).replace(/[&<>"]/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
   function header(){
     var w=document.querySelector(".adm-wrap"); if(!w||w.querySelector(".sca-head")) return;
     var d=document.createElement("div"); d.className="sca-head";
-    d.innerHTML='<div style="font-size:20px">&#9889;</div><div><b>Admin &middot; '+x(poolName())+'</b>'+
-      '<span>Changes save for this group as you make them. You can also change anyone&rsquo;s picks while admin mode is on.</span></div>';
+    d.textContent="Changes save for this group as you make them, and you can change anyone\u2019s picks here.";
     w.insertBefore(d,w.firstChild);
   }
-  var last=null, bar=null;
-  function exitAdmin(){
-    var S=window.ST; if(!S) return;
-    S.admin=false;
-    if(last&&S.page!==last) S.page=last;
-    if(typeof window.draw==="function") window.draw();
-  }
-  function tick(){
-    var S=window.ST;
-    if(!S||typeof S!=="object"||window.SC_PAST_YEAR) return;
-    if(!S.admin){ if(S.page) last=S.page; if(bar) bar.style.display="none"; return; }
-    header();
-    if(!bar){
-      bar=document.createElement("div"); bar.id="sc-admin-bar"; bar.setAttribute("role","status");
-      bar.style.cssText="position:fixed;left:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:9999;display:flex;align-items:center;gap:8px;background:#f5c518;color:#111;border:2px solid #111;border-radius:999px;padding:6px 6px 6px 12px;font:900 12px/1.2 Nunito,system-ui,sans-serif;box-shadow:2px 2px 0 #111";
-      bar.innerHTML='<span>&#9889; Admin mode</span><button type="button" style="font:900 12px Nunito,system-ui,sans-serif;border:0;border-radius:999px;background:#111;color:#fff;padding:7px 12px;cursor:pointer">Exit</button>';
-      bar.querySelector("button").addEventListener("click",exitAdmin);
-      (document.body||document.documentElement).appendChild(bar);
-    }
-    bar.style.display="flex";
-  }
+  function tick(){ var S=window.ST; if(S&&typeof S==="object"&&S.admin&&!window.SC_PAST_YEAR) header(); }
   // Items stay open or closed when the page redraws (pages redraw on every live update).
   var openKeys={};
   document.addEventListener("toggle",function(e){
