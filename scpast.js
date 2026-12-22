@@ -1,4 +1,4 @@
-/* scpast.js — shared by the pool pages: past seasons, your own picks, admin by account.
+/* scpast.js — shared by the pool pages: past seasons and your own picks (admin: admin.js).
    Loaded in <head>, after Firebase. Edit here, not in the pages. */
 // ── Past seasons ───────────────────────────────────────────────────────────────
 // Every Final season is saved by the background job to <pool data>/past/<year>
@@ -100,7 +100,7 @@
 })();
 
 
-// ── Your own picks, and admin by account ────────────────────────────────────────
+// ── Your own picks ────────────────────────────────────────
 // Event pages keep each player's picks under their account id (as is, or lowercased). Here:
 //   • scOwnPicks(cfg) — once the player's sign-in is known: if they're in this group,
 //     the page opens as them (cfg.select(uid)); saves to anyone else's picks or lock are
@@ -111,21 +111,13 @@
 //       cfg.keyOf(rel)    the player key a save under BASE touches, or null
 //       cfg.select(uid)   open the page as this player (default: ST.user, then draw())
 //       cfg.isAdmin()     is the page in admin mode
-//   • scIsAdmin() — true for the owner, a granted master, or this group's owner or
-//     admins. The page's "Admin password" step is skipped for them.
+//   • scMe — who's signed in: uid, member of this group, admin (the owner, a granted
+//     master, or this group's owner or admins). admin.js uses it for admin by account.
 (function(){
   var UIDRE=/^[A-Za-z0-9]{28}$/, ROOT_MASTER="SJr0tv9puDcNZLAcNy1ErOUGijg1";
   var gm=location.search.match(/[?&]group=([^&]+)/), GID=gm?decodeURIComponent(gm[1]):null;
   var me={uid:null, admin:false, member:false, ready:false}, waiters=[];
-  window.scMe=me;
-  window.scIsAdmin=function(){ return !!me.admin; };
-  // A one-time key the page's password check accepts only for an admin by account.
-  window.scAdminToken="acct-"+Math.random().toString(36).slice(2)+Date.now().toString(36);
-  var _prompt=window.prompt;
-  window.prompt=function(msg){
-    if(me.admin&&/admin password/i.test(String(msg||""))) return window.scAdminToken;
-    return _prompt.apply(window,arguments);
-  };
+  window.scMe=me;   // admin.js reads me.admin for admin by account
   function done(){ me.ready=true; var w=waiters; waiters=[]; w.forEach(function(f){ try{ f(me); }catch(e){} }); }
   function start(){
     if(typeof firebase==="undefined"||!firebase.apps||!firebase.apps.length||!firebase.auth||!firebase.database){ setTimeout(start,100); return; }
@@ -206,3 +198,4 @@
     });
   };
 })();
+
