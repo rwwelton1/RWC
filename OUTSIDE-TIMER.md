@@ -12,7 +12,9 @@ You need two things, both in your own accounts.
    Generate new token.
 2. Name it "Scorecery timer". Repository access: Only select repositories → RWC.
 3. Permissions → Repository → Actions: Read and write. Nothing else.
-4. Generate, and copy the token (you only see it once).
+4. Expiration: pick the longest it offers, and put a reminder on your calendar to make a
+   new one before then (when it expires, the passes stop and the Me tab health check turns red).
+5. Generate, and copy the token (you only see it once).
 
 ## 2. A free timer at cron-job.org
 
@@ -36,3 +38,11 @@ You need two things, both in your own accounts.
    owner's Me tab (Settings → Background jobs) shows the jobs running.
 
 To go back: turn the timer off at cron-job.org and enable "Scorecery notifications" again.
+
+## Cost
+- cron-job.org: free (it has no paid plan; jobs can run as often as every minute).
+- GitHub Actions: free while the RWC repository is public. If it were made private, a pass
+  every 5 minutes would use far more than the free allowance (about 2,000 minutes a month)
+  and would cost very roughly $50 to $100 a month.
+
+The timer only works once pass.yml is on GitHub (it goes up with the next push).
