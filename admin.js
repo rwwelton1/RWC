@@ -103,7 +103,7 @@
     if(q.length) return "&#9203; Sending on the next pass, within about 5 minutes.";
     var l=Object.keys(remState.log).map(function(k){ return remState.log[k]; }).filter(function(r){ return r&&r.pid===PID; })
       .sort(function(a,b){ return (b.sentAt||0)-(a.sentAt||0); })[0];
-    if(!l) return "Alerts go to players who turned them on in Me.";
+    if(!l) return "Alerts go to players who turned them on in Profile.";
     if(l.error) return "&#9888;&#65039; Last one wasn&rsquo;t sent: "+x(l.error)+".";
     var who=l.to==="missing"?(l.n?l.n+" player"+(l.n!==1?"s":"")+" still missing picks":"nobody: everyone had picked"):"everyone ("+(l.n||0)+")";
     return "&#10003; Last sent "+ago(l.sentAt||l.at)+" to "+who+(l.n&&l.reach!=null&&l.reach<l.n?" &middot; "+l.reach+" have alerts on":"")+".";

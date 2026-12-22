@@ -24,7 +24,7 @@
 
 
 // iPhone home-screen layer: room for the notch and Dynamic Island under the top bar, and an
-// optional larger text size (Me → Settings → Text size), applied to every shared page.
+// optional larger text size (Profile → Settings → Text size), applied to every shared page.
 (function(){
   var de=document.documentElement;
   if(!/8bitbowl/i.test(location.pathname)) de.classList.add("sc-inset");   // 8-Bit Bowl handles its own screen edges

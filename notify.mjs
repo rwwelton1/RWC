@@ -2,7 +2,7 @@
 // (.github/workflows/notify.yml). Reads Firebase, works out who needs a nudge,
 // and sends web push notifications to the phones players turned them on for.
 //
-// Players choose categories in the Me tab (users/<uid>/notify/<category> = false to mute):
+// Players choose categories in the Profile tab (users/<uid>/notify/<category> = false to mute):
 //   (each push also carries the badge: how many of your groups still need picks)
 //   lock      ⏰ picks closing soon, game-day digests, brackets about to lock
 //   slate     🏈 a new week / round / matchweek was loaded
@@ -497,7 +497,7 @@ async function worker() {
 await Promise.all(Array.from({ length: 8 }, worker));
 if (late) console.log(`::warning title=Scorecery alerts::ran out of time and dropped ${late} alerts`);
 for (const [p, v] of LOGS) { try { await db.ref(p).set(v); } catch (e) { console.warn("log save failed", p, e.message); } }
-// Health check for the owner's Me tab: when alerts last finished a pass, and how it went.
+// Health check for the owner's Admin tab: when alerts last finished a pass, and how it went.
 if (!DRY) await db.ref("ops/health/notify").set({ t: Date.now(), sent, skipped, groups: gids.length, late: late || null }).catch(() => {});
 console.log(`done: ${sent} sent, ${skipped} skipped (no phone or muted), ${gids.length} groups`);
 process.exit(0);

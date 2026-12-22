@@ -438,7 +438,7 @@ async function main() {
   console.log(`Pool pages here: ${Object.keys(pages).join(", ")}${DRY ? " (dry run)" : ""}`);
 
   const r = await refreshAll({ db, keys, pages, extraJs, now: NOW, dry: DRY, force: FORCE, only: ONLY, verbose: VERBOSE });
-  // Health check for the owner's Me tab: when this last finished a pass, and how it went.
+  // Health check for the owner's Admin tab: when this last finished a pass, and how it went.
   if (!DRY) await db.ref("ops/health/poolrefresh").set({ t: Date.now(), pools: r.jobs.length, fails: r.fails }).catch(() => {});
   await admin.app().delete().catch(() => {});
   process.exit(0);   // a failed page never stops notify.mjs from running
