@@ -12,7 +12,9 @@
    3. One quiet line at the top of each admin screen: changes save as you make them.
       (The page's own Admin tab or button already shows that admin is on.)
       The page never scrolls sideways; wide pieces stay inside the screen.
-   4. scAdmin helpers for writing admin screens the same way next time:
+   4. A Reminders card on each admin screen: "Remind who hasn't picked" and "Message
+      everyone", sent as push alerts by the background job on its next pass.
+   5. scAdmin helpers for writing admin screens the same way next time:
         scAdmin.section("Results", "Tap the winner of each game.", html)
         scAdmin.card("Game 1", html)
         scAdmin.buttons([["Duke","data-w=duke",true],["UNC","data-w=unc"]])
@@ -76,7 +78,65 @@
     d.textContent="Changes save for this group as you make them, and you can change anyone\u2019s picks here.";
     w.insertBefore(d,w.firstChild);
   }
-  function tick(){ var S=window.ST; if(S&&typeof S==="object"&&S.admin&&!window.SC_PAST_YEAR) header(); }
+  function tick(){ var S=window.ST; if(S&&typeof S==="object"&&S.admin&&!window.SC_PAST_YEAR){ header(); remCard(); } }
+  // ── Reminders: a push alert to players missing picks, or a note to everyone ────
+  // Writes groups/<gid>/data/pushQueue/<id>; the background job (notify.mjs) sends it on
+  // its next pass and records the result in groups/<gid>/data/pushLog for this card.
+  var POOL_BY_PAGE={"cws.html":"cws","masters.html":"masters","wimbledon.html":"wimbledon","usopen.html":"usopen","hrderby.html":"hrderby",
+    "nbasummer.html":"nbasummer","worldcup.html":"wc","rwc-bracket-challenge.html":"rwc","nbadraft.html":"nbadraft","nhldraft.html":"nhldraft",
+    "cfbpool.html":"cfb","nflpool.html":"nfl","eplpool.html":"epl","Bowl Season.html":"bowl","cfbpicks.html":"cfbpicks"};
+  var CAN_TELL_MISSING={cws:1,masters:1,wimbledon:1,usopen:1,hrderby:1,nbasummer:1,wc:1,rwc:1,cfb:1,nfl:1,epl:1,bowl:1};
+  var page=decodeURIComponent((location.pathname.split("/").pop()||""));
+  var PID=POOL_BY_PAGE[page]||null;
+  var gm2=location.search.match(/[?&]group=([^&]+)/), GROUP=gm2?decodeURIComponent(gm2[1]):null;
+  var remState={queue:{}, log:{}, listening:false};
+  function remListen(){
+    if(remState.listening||!GROUP||typeof firebase==="undefined"||!firebase.apps||!firebase.apps.length) return;
+    remState.listening=true;
+    var db=firebase.database();
+    db.ref("groups/"+GROUP+"/data/pushQueue").on("value",function(sn){ remState.queue=sn.val()||{}; remPaint(); });
+    db.ref("groups/"+GROUP+"/data/pushLog").on("value",function(sn){ remState.log=sn.val()||{}; remPaint(); });
+  }
+  function ago(t){ var m=Math.round((Date.now()-t)/60e3); return m<1?"just now":m<60?m+" min ago":m<1440?Math.round(m/60)+" hr ago":Math.round(m/1440)+" days ago"; }
+  function remStatus(){
+    var q=Object.keys(remState.queue).map(function(k){ return remState.queue[k]; }).filter(function(r){ return r&&r.pid===PID; });
+    if(q.length) return "&#9203; Sending on the next pass, within about 5 minutes.";
+    var l=Object.keys(remState.log).map(function(k){ return remState.log[k]; }).filter(function(r){ return r&&r.pid===PID; })
+      .sort(function(a,b){ return (b.sentAt||0)-(a.sentAt||0); })[0];
+    if(!l) return "Alerts go to players who turned them on in Me.";
+    if(l.error) return "&#9888;&#65039; Last one wasn&rsquo;t sent: "+x(l.error)+".";
+    var who=l.to==="missing"?(l.n?l.n+" player"+(l.n!==1?"s":"")+" still missing picks":"nobody: everyone had picked"):"everyone ("+(l.n||0)+")";
+    return "&#10003; Last sent "+ago(l.sentAt||l.at)+" to "+who+(l.n&&l.reach!=null&&l.reach<l.n?" &middot; "+l.reach+" have alerts on":"")+".";
+  }
+  function remPaint(){ var s=document.getElementById("sca-rem-status"); if(s) s.innerHTML=remStatus(); }
+  function remSend(kind){
+    if(!GROUP||!PID||typeof firebase==="undefined") return;
+    var text="";
+    if(kind==="all"){
+      text=window.prompt("Message to everyone in the group (140 characters):","");
+      if(text==null) return; text=String(text).trim().slice(0,140);
+      if(!text) return;
+    } else {
+      if(!window.confirm("Send a push reminder to everyone who still needs to make picks?")) return;
+    }
+    firebase.database().ref("groups/"+GROUP+"/data/pushQueue").push({pid:PID, to:kind, text:text, by:(me().uid||""), at:Date.now()})
+      .then(function(){ remPaint(); }).catch(function(){ var s=document.getElementById("sca-rem-status"); if(s) s.textContent="Couldn't queue it. Only the group's admins can send reminders."; });
+  }
+  function remCard(){
+    var w=document.querySelector(".adm-wrap"); if(!w||!PID||!GROUP||window.SC_PAST_YEAR) return;
+    if(w.querySelector(".sca-rem")) return;
+    remListen();
+    var d=document.createElement("div"); d.className="adm-game sca-rem";
+    d.style.cssText="margin:8px 10px 10px";
+    d.innerHTML='<div class="adm-game-title">Reminders</div><div class="adm-btns">'+
+      (CAN_TELL_MISSING[PID]?'<button type="button" class="adm-btn" data-sca-rem="missing">&#9200; Remind who hasn&rsquo;t picked</button>':'')+
+      '<button type="button" class="adm-btn" data-sca-rem="all">&#128227; Message everyone</button></div>'+
+      '<div id="sca-rem-status" style="font:700 12px/1.4 Nunito,system-ui,sans-serif;color:var(--muted,#64748b);margin-top:8px">'+remStatus()+'</div>';
+    var h=w.querySelector(".sca-head");
+    if(h&&h.nextSibling) w.insertBefore(d,h.nextSibling); else w.insertBefore(d,w.firstChild);
+  }
+  document.addEventListener("click",function(e){ var b=e.target&&e.target.closest?e.target.closest("[data-sca-rem]"):null; if(b) remSend(b.getAttribute("data-sca-rem")); },false);
+
   // Items stay open or closed when the page redraws (pages redraw on every live update).
   var openKeys={};
   document.addEventListener("toggle",function(e){
@@ -112,7 +172,7 @@
   function start(){
     addCss();
     setInterval(tick,500);
-    try{ new MutationObserver(function(){ restore(); if(window.ST&&window.ST.admin) header(); }).observe(document.body,{childList:true,subtree:true}); }catch(e){}
+    try{ new MutationObserver(function(){ restore(); if(window.ST&&window.ST.admin&&!window.SC_PAST_YEAR){ header(); remCard(); } }).observe(document.body,{childList:true,subtree:true}); }catch(e){}
   }
   if(document.readyState==="loading") document.addEventListener("DOMContentLoaded",start); else start();
 

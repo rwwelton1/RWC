@@ -11,6 +11,8 @@
 //   pools     🆕 an event pool opens or locks today
 //   games     🎯 how your picks did as each set of games goes final, and moving into the top 3
 //   psedge    Prophescore: a Large model edge within 6 hours of kickoff (opt-in: notify/psedge = true)
+// Admins can also send a reminder from a pool's admin screen (see adminReminders):
+// to players missing picks (category lock) or a note to everyone (category pools).
 //
 // Everything sent is logged under notifyLog/<group>/<pool>/ so nothing repeats.
 // The first time a group (or a pool in it) is seen, events are logged silently.
@@ -342,6 +344,92 @@ async function anyPool(ctx, pid, dates, status) {
   });
 }
 
+// ── reminders an admin sends from a pool's admin screen ─────────────────────
+// The admin's tap writes groups/<gid>/data/pushQueue/<id> = {pid, to: "missing" | "all",
+// text, by, at} (the database rules let only the group's admins write there). Each pass
+// sends them as push alerts, records the result in groups/<gid>/data/pushLog/<id> for the
+// admin screen, and removes the request. At most 4 per pool per day, so nobody is spammed.
+const EVENT_PICKS = { cws: "cws2026", masters: "masters2026", wimbledon: "wimbledon", usopen: "usopen",
+  hrderby: "hrderby", wc: "wc2026", rwc: "rwc" };
+const ADMIN_PER_DAY = 4;
+function hasPicks(picks, uid) {             // event pools key picks by account id, as is or lowercased
+  const v = picks && (picks[uid] || picks[uid.toLowerCase()]);
+  return !!(v && (typeof v !== "object" || Object.keys(v).length));
+}
+async function missingFor(gid, pid, players) {
+  if (WEEKLY[pid]) {
+    const cfg = WEEKLY[pid], base = `groups/${gid}/data/${cfg.node}`;
+    const [games, locked] = await Promise.all([val(`${base}/games`), val(`${base}/locked`)]);
+    // The next week with games still to kick off, and anyone missing a pick in it.
+    let best = null;
+    for (const [w, gs] of Object.entries(games || {})) {
+      if (locked && locked[w]) continue;
+      const up = Object.entries(gs || {}).filter(([, x]) => x && x.away && x.home && Number(x.kickoffTs) > NOW).map(([id]) => id);
+      if (!up.length) continue;
+      const first = Math.min(...Object.values(gs).map((x) => Number(x && x.kickoffTs) || Infinity));
+      if (!best || first < best.first) best = { w, up, first };
+    }
+    if (!best) return { list: [], what: null };
+    const pk = (await val(`${base}/picks/${best.w}`)) || {};
+    return { list: players.filter((uid) => best.up.some((id) => !done((pk[uid] || {})[id], cfg))), what: best.w };
+  }
+  if (pid === "nbasummer") {
+    const base = `groups/${gid}/data/nbasummer`, ids = (await val(`${base}/meta/dayIds`)) || [];
+    const day = (Array.isArray(ids) ? ids : Object.values(ids)).slice(-1)[0];
+    if (!day) return { list: [], what: null };
+    const pk = (await val(`${base}/picks/${day}`)) || {};
+    return { list: players.filter((uid) => !hasPicks(pk, uid)), what: day };
+  }
+  if (EVENT_PICKS[pid]) {
+    const pk = (await val(`groups/${gid}/data/${EVENT_PICKS[pid]}/picks`)) || {};
+    return { list: players.filter((uid) => !hasPicks(pk, uid)), what: pid };
+  }
+  return null;                              // this pool can't tell who's missing: everyone only
+}
+async function adminReminders(ctxBase, queue, L) {
+  const { gid, gname, players } = ctxBase;
+  const log = L["~admin"] || (L["~admin"] = {});
+  for (const [id, r] of Object.entries(queue || {})) {
+    const done1 = async (res) => {
+      if (DRY) { console.log("[dry] reminder", gid, id, JSON.stringify(res)); return; }
+      await db.ref(`groups/${gid}/data/pushLog/${id}`).set({ ...res, pid: r.pid || "", to: r.to || "", text: String(r.text || "").slice(0, 140), by: r.by || "", at: Number(r.at) || NOW, sentAt: NOW });
+      await db.ref(`groups/${gid}/data/pushQueue/${id}`).remove();
+    };
+    const pid = String(r && r.pid || ""), lib = LIBRARY[pid] || WEEKLY[pid];
+    if (!lib || (r.to !== "missing" && r.to !== "all")) { await done1({ n: 0, error: "Unknown pool or kind" }); continue; }
+    const today = Object.keys(log).filter((k) => k.startsWith(pid + "~") && NOW - log[k] < D).length;
+    if (today >= ADMIN_PER_DAY) { await done1({ n: 0, error: `Limit reached: ${ADMIN_PER_DAY} reminders a day for each pool` }); continue; }
+    const text = String(r.text || "").replace(/\s+/g, " ").trim().slice(0, 140);
+    const name = lib.name || pid;
+    const url = (LIBRARY[pid] || {}).url || `${pid}.html`;
+    const link = (uid) => `${SITE}/${encodeURI(url)}?group=${encodeURIComponent(gid)}&user=${encodeURIComponent(uid)}`;
+    let to = players, title, body, cat;
+    if (r.to === "missing") {
+      const m = await missingFor(gid, pid, players);
+      if (!m) { await done1({ n: 0, error: "This pool can't tell who still needs picks" }); continue; }
+      to = m.list;
+      title = `⏰ ${name}: your picks aren't in yet`;
+      body = text || `${gname}: make your picks before they lock.`;
+      cat = "lock";
+    } else {
+      if (!text) { await done1({ n: 0, error: "Message was empty" }); continue; }
+      title = `📣 ${gname} · ${name}`; body = text; cat = "pools";
+    }
+    let reach = 0;
+    for (const uid of to) {
+      const u = await userOf(uid);
+      if (u.prefs[cat] !== false && Object.keys(u.push).length) reach++;
+      await send(uid, cat, { title, body, url: link(uid), tag: `adm-${gid}-${id}` });
+    }
+    log[`${pid}~${safe(id)}`] = NOW;
+    await done1({ n: to.length, reach });
+    console.log(`admin reminder ${gid}/${pid} (${r.to}): ${to.length} players, ${reach} with alerts on`);
+  }
+  // Keep the last 20 results for the admin screen.
+  const pl = (await val(`groups/${gid}/data/pushLog`)) || {}, old = Object.keys(pl).sort((a, b) => (pl[b].sentAt || 0) - (pl[a].sentAt || 0)).slice(20);
+  if (old.length && !DRY) { const up = {}; old.forEach((k) => up[k] = null); await db.ref(`groups/${gid}/data/pushLog`).update(up); }
+}
+
 // ── main ───────────────────────────────────────────────────────────────────
 const [poolDates, globalStatuses] = await Promise.all([val("globalSettings/poolDates"), val("globalSettings/statuses")]);
 const gids = await keys("groups");
@@ -365,6 +453,8 @@ for (const gid of gids) {
     } catch (e) { console.warn("pool", gid, pid, e.message); }
     if (quiet && !Object.keys(log).length) log["~seen"] = NOW;     // remember we've looked
   }
+  try { const pq = await val(`groups/${gid}/data/pushQueue`); if (pq) await adminReminders(ctxBase, pq, L); }
+  catch (e) { console.warn("admin reminders", gid, e.message); }
   for (const pid of Object.keys(L)) for (const k of Object.keys(L[pid] || {})) if (k !== "~ranks" && typeof L[pid][k] === "number" && NOW - L[pid][k] > 30 * D) delete L[pid][k];
   if (!DRY && Object.keys(L).length) LOGS.push([`notifyLog/${gid}`, L]);
 }
