@@ -2545,10 +2545,10 @@ function _firstJoinablePool(g){
   });
   return found;
 }
-// Short state label for that pool: season pools read "In Season", not Open/Live.
+// Short state label for that pool: season pools read Open before the season, Live during it.
 function _joinPoolLabel(pid){
   var pool=poolById(pid);
-  if(pool && pool.kind==="season") return "In Season";
+  if(pool && pool.kind==="season"){ var _ss=(SC._poolDates&&SC._poolDates[pid]&&SC._poolDates[pid].seasonStatus)||""; return _ss==="in-season"?"Live":"Open"; }
   return ((SC.globalStatuses||{})[pid]==="locked") ? "Live" : "Open";
 }
 
@@ -2561,7 +2561,10 @@ function poolState(pool, g){
     var seasonStatus = (meta && meta.seasonStatus) || (SC.globalStatuses||{})[pool.id] || "coming-soon";
     // Season primary: preseason→Soon, in-season→"In Season" (live tone), done→Final.
     var sPrimaryState = seasonStatus==="in-season" ? "live" : seasonStatus==="done" ? "final" : "soon";
-    var sPrimaryLabel = seasonStatus==="in-season" ? "In Season" : seasonStatus==="done" ? "Season Over" : "Preseason";
+    // Same five stages as every pool (Soon, Open, Live, Final, Past). Preseason is Open:
+    // week 1 picks can be made. The week line under it says where the season is.
+    var sPrimaryState2 = seasonStatus==="in-season" ? "live" : seasonStatus==="done" ? "final" : seasonStatus==="preseason" ? "open" : "soon";
+    var sPrimaryLabel = _labelFor(sPrimaryState2);
     var secondary = null;
     if(meta && meta.currentWeek != null && sPrimaryState==="live"){
       var wState = meta.weekState || "open";
@@ -2570,7 +2573,7 @@ function poolState(pool, g){
       if(wState==="open" && meta.lockTs){ sub = " · locks in " + formatCountdown(meta.lockTs); }
       secondary = { label: wLbl + " · " + _labelFor(wState) + sub, tone: _toneFor(wState) };
     }
-    return { kind:kind, primary:{ state:sPrimaryState, label:sPrimaryLabel, tone:sPrimaryState, subtext:"" }, secondary:secondary };
+    return { kind:kind, primary:{ state:sPrimaryState2, label:sPrimaryLabel, tone:sPrimaryState2, subtext:"" }, secondary:secondary };
   }
   if(kind==="series"){
     // PGA: each tournament is its own contest. Primary = the current event's state + name.
@@ -3657,7 +3660,7 @@ function meExtras(sportMap, wins, podiums, entered){
     (sm.groups||[]).forEach(function(e){
       if(e.active){ active++; return; }
       if(e.finish==null&&!e.year) return;
-      past.push({icon:pool.icon||"&#127942;", pool:pool.shortName||pool.name||sid, t:e.tournament||pool.name, g:e.name||"", f:e.finish, n:Number(e.field)||0, y:e.year||""});
+      past.push({icon:pool.icon||"&#127942;", pool:pool.shortName||pool.name||sid, t:e.tournament||pool.name, g:e.name||"", f:e.finish, n:Number(e.field)||0, y:e.year||"", pid:e.pid||pool.id||sid, gid:e.gid||""});
       if(e.finish&&e.finish<99){ fins.push(Number(e.finish));
         if(e.field){ fielded++; if(Number(e.finish)<=Math.ceil(e.field/2)) tophalf++; if(Number(e.finish)>=e.field&&e.field>1) last++; } }
     });
@@ -3688,7 +3691,8 @@ function meExtras(sportMap, wins, podiums, entered){
   if(!past.length){ var em='<div class="me-load">No finished pools yet. They&rsquo;ll collect here once a season wraps.</div>'; if(el) el.innerHTML=em; if(rc) rc.innerHTML=em; return; }
   var row=function(r){
     var f=Number(r.f)||0, md=(f===1?'&#129351;':f===2?'&#129352;':f===3?'&#129353;':(f&&f<99?'<i>#'+f+'</i>':'<i>&ndash;</i>'))+(f&&f<99&&r.n?'<small class="me-of">of '+r.n+'</small>':'');
-    return '<div class="me-row"><span class="me-ic">'+r.icon+'</span><div class="me-rm"><b>'+x(r.t)+'</b><span>'+x(r.g)+(r.y?' &middot; '+x(String(r.y)):'')+'</span></div><span class="me-md">'+md+'</span></div>';
+    var _pa=_pastLink(r.pid, r.gid, r.y);
+    return '<div class="me-row"'+_pa+(_pa?' style="cursor:pointer"':'')+'><span class="me-ic">'+r.icon+'</span><div class="me-rm"><b>'+x(r.t)+'</b><span>'+x(r.g)+(r.y?' &middot; '+x(String(r.y)):'')+'</span></div><span class="me-md">'+md+'</span></div>';
   };
   if(rc) rc.innerHTML=past.slice(0,3).map(row).join('');
   if(el){
@@ -6246,7 +6250,7 @@ function renderTrophyCase() {
         Object.keys(archivedTrophies).forEach(function(k){
           if(_archivedForThisGroup) return;
           var t = archivedTrophies[k];
-          if(t.poolId !== pool.id) return;
+          if(t.poolId !== pool.id || _prevSeasonTrophy(t, pool.id)) return;
           var tgid = _archiveGroupId(k, t);
           if(tgid === g.id) _archivedForThisGroup = t;
         });
@@ -6276,14 +6280,14 @@ function renderTrophyCase() {
           if(_t.finish===1)      { totalWins++; totalPodiums++; sportMap[sid].wins++; }
           else if(_t.finish===2) { totalPodiums++; sportMap[sid].seconds++; }
           else if(_t.finish===3) { totalPodiums++; sportMap[sid].thirds++; }
-          sportMap[sid].groups.push({ name:_t.groupName||g.name, tournament:_t.poolName||pool.name, finish:_t.finish, pts:_t.pts||0, year:_t.year||new Date().getFullYear(), archived:true });
+          sportMap[sid].groups.push({ name:_t.groupName||g.name, tournament:_t.poolName||pool.name, finish:_t.finish, pts:_t.pts||0, year:_t.year||new Date().getFullYear(), archived:true, pid:pool.id, gid:g.id });
           return;
         }
 
         // Count as entered if: finished, active, OR has an archived trophy (cycled back to coming-soon)
         var hasArchivedTrophy = Object.keys(archivedTrophies).some(function(k){
           var tk = archivedTrophies[k];
-          if(tk.poolId !== pool.id) return false;
+          if(tk.poolId !== pool.id || _prevSeasonTrophy(tk, pool.id)) return false;
           var tgid = _archiveGroupId(k, tk);
           return !tgid || tgid === g.id; // legacy records with no parseable group id are matched loosely
         });
@@ -6297,7 +6301,7 @@ function renderTrophyCase() {
           // Get finish from archived trophy — only the record for THIS group
           Object.keys(archivedTrophies).forEach(function(k){
             var t = archivedTrophies[k];
-            if(t.poolId!==pool.id) return;
+            if(t.poolId!==pool.id || _prevSeasonTrophy(t, pool.id)) return;
             var tgid = _archiveGroupId(k, t);
             if(tgid && tgid !== g.id) return;
             if(t.finish===1){ finish=1; pts=4; totalWins++; totalPodiums++; sportMap[sid].wins++; }
@@ -6377,7 +6381,7 @@ function renderTrophyCase() {
           // Pool cycled back to coming-soon — use archived trophy for history display
           Object.keys(archivedTrophies).forEach(function(k){
             var t = archivedTrophies[k];
-            if(t.poolId!==pool.id) return;
+            if(t.poolId!==pool.id || _prevSeasonTrophy(t, pool.id)) return;
             var tgid = _archiveGroupId(k, t);
             if(tgid && tgid !== g.id) return;
             sportMap[sid].groups.push({
@@ -6387,12 +6391,12 @@ function renderTrophyCase() {
               field: t.field||null,
               pts: t.pts||0,
               year: t.year||new Date().getFullYear(),
-              archived: true
+              archived: true, pid: pool.id, gid: tgid||g.id
             });
           });
         } else if(isFinished){
           var _gTour = (g.data && g.data[pool.id] && g.data[pool.id].tournamentName) || null;
-          sportMap[sid].groups.push({ name:g.name, tournament:((r&&r.tournamentName)||_gTour||pool.name), finish:finish, field:(g.players||[]).length, pts:pts, year:new Date().getFullYear() });
+          sportMap[sid].groups.push({ name:g.name, tournament:((r&&r.tournamentName)||_gTour||pool.name), finish:finish, field:(g.players||[]).length, pts:pts, year:new Date().getFullYear(), pid:pool.id, gid:g.id });
           // Permanently write to trophies
           var archiveKey = pool.id + "_" + new Date().getFullYear() + "_" + g.id;
           var _displayName = (r && r.tournamentName) || _gTour || pool.name;
@@ -6424,6 +6428,11 @@ function renderTrophyCase() {
     // Resolve which specific group a trophy record belongs to (new records store
     // groupId directly; legacy records parse it back out of the archive key,
     // which is always formatted poolId_year_groupId).
+    // A trophy written before the pool's last "New season" is an earlier season's.
+    function _prevSeasonTrophy(t, pid){
+      var ra = Number(((SC._poolDates||{})[pid]||{}).rolledAt)||0;
+      return !!ra && (Number(t && t.ts)||0) < ra;
+    }
     function _archiveGroupId(archiveKey, t){
       if(t.groupId) return t.groupId;
       var m = archiveKey.match(/^.*_\d{4}_(.+)$/);
@@ -6441,7 +6450,7 @@ function renderTrophyCase() {
     Object.keys(archivedTrophies).forEach(function(archiveKey){
       var t = archivedTrophies[archiveKey];
       var poolId = t.poolId;
-      if(!poolId) return;
+      if(!poolId || _prevSeasonTrophy(t, poolId)) return;   // an earlier season's trophy is never purged
       var gid = _archiveGroupId(archiveKey, t);
       // Must use the per-group status. Using the global one meant a recurring pool
       // (pgatour) left globally "open" would purge every trophy the moment a group
@@ -6463,7 +6472,7 @@ function renderTrophyCase() {
       var gid = _archiveGroupId(archiveKey, t);
       // Skip only if THIS exact group+pool pair was already rendered by the live loop —
       // a different live group of the same pool type must not hide this trophy.
-      if(gid && liveGroupKeys[poolId+"|"+gid]) return;
+      if(gid && liveGroupKeys[poolId+"|"+gid] && !_prevSeasonTrophy(t, poolId)) return;
       var pool = poolById(poolId);
       if(!pool) {
         pool = { id:poolId, name:t.poolName||poolId, icon:t.poolIcon||"🏆", bg:"linear-gradient(135deg,#334155,#475569)", desc:"", dates:"" };
@@ -6475,7 +6484,7 @@ function renderTrophyCase() {
       else if(t.finish===2) { totalPodiums++; sportMap[poolId].seconds++; }
       else if(t.finish===3) { totalPodiums++; sportMap[poolId].thirds++; }
       var gName = t.groupName || "";
-      sportMap[poolId].groups.push({ name:gName, tournament:t.poolName||pool.name, finish:t.finish, pts:t.pts||0, year:t.year });
+      sportMap[poolId].groups.push({ name:gName, tournament:t.poolName||pool.name, finish:t.finish, pts:t.pts||0, year:t.year, pid:poolId, gid:gid });
       historyEntries.push({ pool:pool, group:gName, finish:t.finish, pts:t.pts||0, year:t.year, ts:t.ts });
     });
 
@@ -6657,9 +6666,11 @@ function renderTrophyCase() {
                 // library name ("PGA Tour") — recurring pools reuse one pool id.
                 var _tour = ge.tournament || pool.name;
                 var _meta=[x(ge.name||'—'),x(_tour),yearStr].filter(Boolean).join(' · ');
-                deckHtml+='<div style="display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--border2)">';
+                var _pastAttr=_pastLink(ge.pid||pool.id, ge.gid, ge.year);
+                deckHtml+='<div'+_pastAttr+' style="display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--border2)'+(_pastAttr?';cursor:pointer':'')+'">';
                 deckHtml+='<div style="font-size:11px;font-weight:900;color:'+finColor+';flex-shrink:0;width:48px">'+finTxt+'</div>';
                 deckHtml+='<div style="flex:1;font-size:11px;font-weight:700;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+_meta+'</div>';
+                if(_pastAttr) deckHtml+='<div style="font-size:14px;color:var(--muted);flex-shrink:0">&rsaquo;</div>';
                 deckHtml+='</div>';
               });
               deckHtml+='</div>';
@@ -9710,37 +9721,53 @@ function _archGraceNote(pool){
   var fin=poolFinishedAt(pool.id); if(fin==null||poolGloballyArchived(pool.id)) return '';
   var left=fin+ARCHIVE_GRACE_MS-Date.now(), d=Math.ceil(left/86400000);
   return '<div style="display:flex;align-items:center;gap:8px;margin:0 0 8px;padding:6px 8px;border-radius:7px;background:var(--blue-bg);font-size:11px;font-weight:800;color:var(--blue)">'+
-    '<span style="flex:1">&#128230; Season finished &middot; archives in '+d+' day'+(d!==1?'s':'')+'</span>'+
-    '<button class="btn btn-ghost btn-sm" data-arch-now="'+pool.id+'" style="padding:3px 9px;font-size:11px">Archive now</button></div>';
+    '<span style="flex:1">&#127937; Final &middot; moves to Past in '+d+' day'+(d!==1?'s':'')+'</span>'+
+    '<button class="btn btn-ghost btn-sm" data-arch-now="'+pool.id+'" style="padding:3px 9px;font-size:11px">Move to Past now</button></div>';
 }
 function _archivedFold(list){
   if(!list.length) return '';
   var open=!!SC._archOpen, h='<div style="border-top:2px solid var(--border)">';
   h+='<button data-arch-toggle="1" style="display:flex;align-items:center;gap:8px;width:100%;padding:10px 12px;border:none;background:var(--cream);font-family:\'Nunito\',sans-serif;font-size:12px;font-weight:900;cursor:pointer;text-align:left">'+
-     '<span>&#128230;</span><span style="flex:1">Archived <span style="color:var(--muted);font-weight:800">('+list.length+')</span></span><span>'+(open?'&#9650;':'&#9660;')+'</span></button>';
+     '<span>&#128230;</span><span style="flex:1">Past <span style="color:var(--muted);font-weight:800">('+list.length+')</span></span><span>'+(open?'&#9650;':'&#9660;')+'</span></button>';
   if(open){
     list.forEach(function(pool){
       var pd=(SC._poolDates&&SC._poolDates[pool.id])||{}, fin=poolFinishedAt(pool.id);
       var when=pd.archivedAt?Number(pd.archivedAt):(fin?fin+ARCHIVE_GRACE_MS:0);
       h+='<div style="display:flex;align-items:center;gap:8px;padding:8px 12px;border-top:1px solid var(--border2)">'+
          '<span style="font-size:14px">'+pool.icon+'</span><div style="flex:1;min-width:0"><div style="font-size:12px;font-weight:900">'+x(pool.shortName||pool.name)+'</div>'+
-         '<div style="font-size:11px;font-weight:700;color:var(--muted)">'+(pool.kind==="season"?'Season done':'Final')+(when?' &middot; archived '+new Date(when).toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"}):'')+'</div></div>'+
-         '<button class="btn btn-ghost btn-sm" data-arch-restore="'+pool.id+'" style="padding:4px 10px;font-size:11px">'+(pool.kind==="season"?'&#8635; New season':'&#8635; Restore')+'</button></div>';
+         '<div style="font-size:11px;font-weight:700;color:var(--muted)">Final'+(when?' &middot; moved to Past '+new Date(when).toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"}):'')+'</div>'+
+         (pd.rollover?'<div style="font-size:11px;font-weight:800;color:var(--green)">New season starting: each group&rsquo;s season is being saved to its history, then cleared. Takes up to 5 minutes.</div>':'')+
+         (pd.rolloverError?'<div style="font-size:11px;font-weight:800;color:var(--red2)">Not started yet: '+x(pd.rolloverError)+' It tries again on the next pass.</div>':'')+
+         '</div>'+
+         (PAST_NODES[pool.id]
+           ? (pd.rollover?'':'<button class="btn btn-ghost btn-sm" data-arch-new="'+pool.id+'" style="padding:4px 10px;font-size:11px">&#8635; New season</button>')
+           : '<button class="btn btn-ghost btn-sm" data-arch-restore="'+pool.id+'" style="padding:4px 10px;font-size:11px">'+(pool.kind==="season"?'&#8635; New season':'&#8635; Restore')+'</button>')+
+         '</div>';
     });
   }
   return h+'</div>';
 }
 document.addEventListener("click",function(e){
-  var t=e.target&&e.target.closest?e.target.closest("[data-arch-now],[data-arch-restore],[data-arch-toggle]"):null;
+  var t=e.target&&e.target.closest?e.target.closest("[data-arch-now],[data-arch-restore],[data-arch-new],[data-arch-toggle]"):null;
   if(!t) return;
   if(t.hasAttribute("data-arch-toggle")){ SC._archOpen=!SC._archOpen; draw(); return; }
   if(!DB||!SC.isMaster) return;
-  var pid=t.getAttribute("data-arch-now")||t.getAttribute("data-arch-restore"), pool=poolById(pid); if(!pool) return;
+  var pid=t.getAttribute("data-arch-now")||t.getAttribute("data-arch-restore")||t.getAttribute("data-arch-new"), pool=poolById(pid); if(!pool) return;
   if(!SC._poolDates) SC._poolDates={}; if(!SC._poolDates[pid]) SC._poolDates[pid]={};
   var pd=SC._poolDates[pid], up={};
   if(t.hasAttribute("data-arch-now")){
     up["globalSettings/poolDates/"+pid+"/archivedAt"]=Date.now(); pd.archivedAt=Date.now();
-    DB.ref().update(up,function(err){ _savePoolDates(); toast(err?"Could not archive":"&#128230; "+x(pool.shortName||pool.name)+" archived",err?"":"ok"); draw(); });
+    DB.ref().update(up,function(err){ _savePoolDates(); toast(err?"Could not move it":"&#128230; "+x(pool.shortName||pool.name)+" moved to Past",err?"":"ok"); draw(); });
+    return;
+  }
+  // New season: the background job saves every group's season to its history, checks the
+  // copy, clears picks, games and results, then sets the pool back to Soon / Open.
+  if(t.hasAttribute("data-arch-new")){
+    if(!confirm("Start a new "+(pool.shortName||pool.name)+" season?\n\nEvery group's current season is saved to its history first, then its picks, games and results are cleared. Settings and chat stay. It runs on the next background pass, within about 5 minutes.")) return;
+    var _ro={at:Date.now(), by:(AUTH&&AUTH.currentUser&&AUTH.currentUser.uid)||""};
+    up["globalSettings/poolDates/"+pid+"/rollover"]=_ro; up["globalSettings/poolDates/"+pid+"/rolloverError"]=null;
+    pd.rollover=_ro; delete pd.rolloverError;
+    DB.ref().update(up,function(err){ if(err){ delete pd.rollover; } _savePoolDates(); toast(err?"Could not start the new season":"&#8635; New "+x(pool.shortName||pool.name)+" season starting",err?"":"ok"); draw(); });
     return;
   }
   if(!confirm("Bring "+(pool.shortName||pool.name)+" back out of the archive?"+(pool.kind==="season"?" Its season status goes back to Preseason.":" Its status goes back to Soon."))) return;
@@ -9753,6 +9780,46 @@ document.addEventListener("click",function(e){
     up["globalSettings/statuses/"+pid]="coming-soon"; if(!SC.globalStatuses) SC.globalStatuses={}; SC.globalStatuses[pid]="coming-soon";
   }
   DB.ref().update(up,function(err){ _savePoolDates(); toast(err?"Could not restore":"&#8635; "+x(pool.shortName||pool.name)+" restored",err?"":"ok"); draw(); });
+},false);
+
+// ── Past seasons ─────────────────────────────────────────────────────────────
+// Where each pool keeps a group's data (groups/<gid>/data/<node>). The background job
+// (seasons.mjs) saves every Final season to <node>/past/<year>, listed in
+// <node>/pastIndex, and the pool page opens it view-only with ?past=<year>.
+// The drafts already keep one pool per year, so their year goes straight in the link.
+var PAST_NODES={cfb:"cfbpool", nfl:"nflpool", epl:"eplpool", bowl:"bowlpool", cfbpicks:"cfbpicks", cws:"cws2026", masters:"masters2026",
+  wimbledon:"wimbledon", nbasummer:"nbasummer", hrderby:"hrderby", usopen:"usopen", rwc:"rwc", wc:"wc2026"};
+var PAST_BY_YEAR={nbadraft:true, nhldraft:true};
+function _pastLink(pid, gid, year){
+  var pool=poolById(pid);
+  if(!pool||!pool.url||!gid||!poolFileReady(pid)) return '';
+  return ' data-past="'+x(pid)+'|'+x(gid)+'|'+x(String(year||""))+'" role="link"';
+}
+function _pastGo(u){ window.location.href=u; }
+function _openPast(pid, gid, year){
+  var pool=poolById(pid); if(!pool) return;
+  var url=pool.url+"?group="+encodeURIComponent(gid)+"&user="+encodeURIComponent(ME()||"");
+  if(PAST_BY_YEAR[pid]){ _pastGo(url+(year?"&past="+encodeURIComponent(year):"")); return; }
+  var node=PAST_NODES[pid];
+  if(!node||!DB){ _pastGo(url); return; }
+  DB.ref("groups/"+gid+"/data/"+node+"/pastIndex").once("value").then(function(sn){
+    var idx=sn.val()||{}, ys=Object.keys(idx), pick=null, y=String(year||"");
+    // The season's own year, else one either side (a season that ended just after New Year).
+    if(y&&idx[y]) pick=y;
+    if(!pick&&y) ys.forEach(function(k){ if(!pick&&Math.abs(Number(k)-Number(y))===1) pick=k; });
+    if(pick&&idx[pick]&&idx[pick].current===false){ _pastGo(url+"&past="+pick); return; }
+    if(pick){ _pastGo(url); return; }      // still the pool's own data (Final, no new season yet)
+    return DB.ref("groups/"+gid+"/name").once("value").then(function(nn){
+      if(nn.val()==null){ toast("That group no longer exists, so its pool can't be opened","info"); return; }
+      _pastGo(url);                         // saved before seasons were kept: the pool as it is now
+    });
+  }).catch(function(){ _pastGo(url); });
+}
+document.addEventListener("click",function(e){
+  var t=e.target&&e.target.closest?e.target.closest("[data-past]"):null;
+  if(!t) return;
+  var a=String(t.getAttribute("data-past")||"").split("|");
+  if(a[0]&&a[1]){ e.preventDefault(); _openPast(a[0],a[1],a[2]); }
 },false);
 
 // Has this pool been archived — stood down after its result was recorded?
