@@ -324,3 +324,16 @@
   }
   if(document.readyState==="loading") document.addEventListener("DOMContentLoaded",start); else start();
 })();
+
+/* Opened from Profile (?from=profile): the page's Hub and Home links go back to
+   Profile > History instead, so an old pool returns where you opened it. */
+(function(){
+  if(window.__scFromProfile||!/[?&]from=profile(&|$)/.test(location.search)) return; window.__scFromProfile=1;
+  var BACK="index.html?go=profile&tab=hist";
+  function home(a){ try{ var u=new URL(a.getAttribute("href"),location.href); return u.origin===location.origin&&/\/(index\.html)?$/.test(u.pathname)&&!/[?&]go=/.test(u.search); }catch(e){ return false; } }
+  document.addEventListener("click",function(e){
+    var a=e.target&&e.target.closest?e.target.closest("a[href]"):null;
+    if(!a||a.id==="sc-signin-note"||!home(a)) return;
+    a.setAttribute("href",BACK);
+  },true);
+})();

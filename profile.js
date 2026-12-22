@@ -50,14 +50,18 @@ function meExtras(sportMap, wins, podiums, entered){
   if(!past.length){ var em='<div class="me-load">No finished pools yet. They&rsquo;ll collect here once a season wraps.</div>'; if(el) el.innerHTML=em; if(rc) rc.innerHTML=em; return; }
   var row=function(r){
     var f=Number(r.f)||0, md=(f===1?'&#129351;':f===2?'&#129352;':f===3?'&#129353;':(f&&f<99?'<i>#'+f+'</i>':'<i>&ndash;</i>'))+(f&&f<99&&r.n?'<small class="me-of">of '+r.n+'</small>':'');
-    var _pa=_pastLink(r.pid, r.gid, r.y);
+    var _pa=_pastLink(r.pid, r.gid, r.y); if(_pa) _pa+=' data-past-from="profile"';
     return '<div class="me-row"'+_pa+(_pa?' style="cursor:pointer"':'')+'><span class="me-ic">'+r.icon+'</span><div class="me-rm"><b>'+x(r.t)+'</b><span>'+x(r.g)+(r.y?' &middot; '+x(String(r.y)):'')+'</span></div><span class="me-md">'+md+'</span></div>';
   };
   if(rc) rc.innerHTML=past.slice(0,3).map(row).join('');
   if(el){
     // History groups by year
     var yrs={}, order=[]; past.forEach(function(r){ var k=r.y||"Earlier"; if(!yrs[k]){ yrs[k]=[]; order.push(k); } yrs[k].push(r); });
-    el.innerHTML=order.map(function(k){ return '<div class="me-yr">'+x(String(k))+'<small>'+yrs[k].length+' pool'+(yrs[k].length!==1?'s':'')+'</small></div>'+yrs[k].map(row).join(''); }).join('');
+    // Each year is a dropdown. The newest starts open; what you open or close stays that way.
+    if(!SC._meYrOpen){ SC._meYrOpen={}; SC._meYrOpen[String(order[0])]=true; }
+    el.innerHTML=order.map(function(k){ var ks=x(String(k));
+      return '<details class="me-yrd" data-yr="'+ks+'"'+(SC._meYrOpen[String(k)]?' open':'')+'><summary class="me-yr">'+ks+'<small>'+yrs[k].length+' pool'+(yrs[k].length!==1?'s':'')+'</small></summary>'+yrs[k].map(row).join('')+'</details>'; }).join('');
+    el.querySelectorAll("details.me-yrd").forEach(function(d){ d.addEventListener("toggle",function(){ SC._meYrOpen[d.getAttribute("data-yr")]=d.open; }); });
   }
 }
 
