@@ -104,6 +104,7 @@ async function userOf(uid) {
 }
 let sent = 0, skipped = 0;
 const QUEUE = [], OWED = {};          // OWED[uid] = {groupId: 1} for groups still needing picks → app badge
+const LOGS = [];                      // notifyLog writes, saved only after the pushes go out
 async function send(uid, cat, payload) { QUEUE.push([uid, cat, payload]); }
 async function deliver(uid, cat, payload) {
   payload = { ...payload, badge: Object.keys(OWED[uid] || {}).length };
@@ -125,7 +126,9 @@ async function weekly(ctx, pid) {
   let base = `groups/${gid}/data/${cfg.node}`;
   const top = await keys(base).catch(() => []);
   if (!top.length) return;
-  if (top.includes("seasons")) { const ys = (await keys(`${base}/seasons`)).sort(); if (ys.length) base += `/seasons/${ys.at(-1)}`; }
+  // Read the same place the pool page does: the current season sits at the root, and
+  // seasons/<year> is used only when the root has no games (same rule as poolrefresh.mjs).
+  if (!top.includes("games") && top.includes("seasons")) { const ys = (await keys(`${base}/seasons`)).sort(); if (ys.length) base += `/seasons/${ys.at(-1)}`; }
   const [games, results, locked, labels, bracket, scores] = await Promise.all(
     ["games", "results", "locked", "meta/weekLabels", "bracket/cfg"].map((k) => val(`${base}/${k}`)).concat(val(`groups/${gid}/data/${cfg.hub}/playerscores`)));
   const picksCache = {};
@@ -330,7 +333,7 @@ for (const gid of gids) {
     if (quiet && !Object.keys(log).length) log["~seen"] = NOW;     // remember we've looked
   }
   for (const pid of Object.keys(L)) for (const k of Object.keys(L[pid] || {})) if (k !== "~ranks" && typeof L[pid][k] === "number" && NOW - L[pid][k] > 30 * D) delete L[pid][k];
-  if (!DRY && Object.keys(L).length) await db.ref(`notifyLog/${gid}`).set(L);
+  if (!DRY && Object.keys(L).length) LOGS.push([`notifyLog/${gid}`, L]);
 }
 // ── Prophescore: Large edges, once per game, to players who opted in ─────────
 try {
@@ -353,9 +356,23 @@ try {
     console.log(`prophescore: ${fresh.length} large edges → ${opted.length} players`);
   }
   for (const k of Object.keys(plog)) if (NOW - plog[k] > 10 * D) delete plog[k];
-  if (!DRY) await db.ref("notifyLog/_ps").set(Object.keys(plog).length ? plog : null);
+  if (!DRY) LOGS.push(["notifyLog/_ps", Object.keys(plog).length ? plog : null]);
 } catch (e) { console.warn("prophescore alerts:", e.message); }
 
-for (const [uid, cat, payload] of QUEUE) await deliver(uid, cat, payload);
+// Send everything queued, several at a time so a busy pass finishes well inside the loop's
+// 3-minute limit. One bad send or read is logged and skipped; it never stops the rest.
+// The log is saved only after this, so a run cut off mid-send repeats those alerts on the
+// next pass (each carries a tag, so the phone replaces the copy) instead of losing them.
+let qi = 0, late = 0;   // stop sending 150 s into the run, leaving time to save the log
+async function worker() {
+  while (qi < QUEUE.length) {
+    const [uid, cat, payload] = QUEUE[qi++];
+    if (process.uptime() > 150) { late++; continue; }
+    try { await deliver(uid, cat, payload); } catch (e) { console.warn("deliver failed", uid, e && e.message || e); }
+  }
+}
+await Promise.all(Array.from({ length: 8 }, worker));
+if (late) console.log(`::warning title=Scorecery alerts::ran out of time and dropped ${late} alerts`);
+for (const [p, v] of LOGS) { try { await db.ref(p).set(v); } catch (e) { console.warn("log save failed", p, e.message); } }
 console.log(`done: ${sent} sent, ${skipped} skipped (no phone or muted), ${gids.length} groups`);
 process.exit(0);

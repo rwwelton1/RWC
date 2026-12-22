@@ -255,6 +255,10 @@ html.sc-embed body,html.sc-embed.sc-shell body.sc-has-bar{padding-bottom:24px!im
      ml     — NHL (2-way), EPL (3-way with draw): pick the winner at the moneyline.
               Model = goals model (attack/defence) → win/draw chances vs the odds.        */
 function x(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+// Server-corrected clock: a pick closes at kickoff by Firebase time, not the phone's own clock.
+var _scOff=0,_scOffOn=0;
+function scNow(){ if(!_scOffOn&&typeof DB!=="undefined"&&DB){ _scOffOn=1; try{ DB.ref(".info/serverTimeOffset").on("value",function(s){ _scOff=Number(s.val())||0; }); }catch(e){} } return Date.now()+_scOff; }
+setTimeout(scNow,0);   // start listening as soon as the page has set up Firebase
 var PS_SPORTS={
   nfl:{id:"nfl", name:"PS NFL", icon:"&#127944;", path:"football/nfl", slate:"week", market:"spread", cap:24, lam:1.5, hfa:1.5, half:8, unit:"week", w:0.35, tiers:[0.5,1,1.5], rest:"football"},
   cfb:{id:"cfb", name:"PS CFB", icon:"&#127891;", path:"football/college-football", q:"&groups=80", slate:"week", market:"spread", cap:35, lam:1.0, hfa:2.5, half:6, unit:"week", w:0.45, tiers:[0.5,1.25,2.5], rest:"football"},
@@ -646,8 +650,11 @@ function accuracy(){
 function pick(id,gid,side){
   if(!UID){ toast("Sign in on Scorecery first"); return; }
   var n=fresh(id), g=n&&(n.games||[]).filter(function(q){ return q.id===gid; })[0]; if(!g) return;
-  if(st(id,g)!=="pre"||g.ko<=Date.now()){ toast("That game has started"); return; }
+  if(st(id,g)!=="pre"||g.ko<=scNow()){ toast("That game has started"); return; }
   var cfg=PS_SPORTS[id], cur=((PICKS[id]||{})[UID]||{})[gid], clear=cur&&cur.side===side, val=null;
+  // The hub's lines come from the last time anyone opened that sport's page. Don't lock in a
+  // line that could be hours out of date: send them to the sport page, which refreshes it.
+  if(!clear&&Date.now()-(n.t||0)>2*3600e3){ toast("That line is over 2 hours old. Open "+x(cfg.name.replace(/&[^;]+;/g,""))+" to refresh it."); return; }
   if(!clear){ if(cfg.market==="spread"){ if(g.v==null){ toast("No line posted"); return; } val={side:side, line:g.v, at:Date.now()}; } else { if(!g.o||g.o[side]==null){ toast("No odds posted"); return; } val={side:side, odds:g.o[side], at:Date.now()}; } }
   PICKS[id]=PICKS[id]||{}; PICKS[id][UID]=PICKS[id][UID]||{}; if(val) PICKS[id][UID][gid]=val; else delete PICKS[id][UID][gid]; feed(); if(PROF) prof();
   if(val) toast("&#10003; Played "+x(names(g)[side])+" "+x(pickLine(id,val)));

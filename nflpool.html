@@ -654,7 +654,11 @@ function isGroupAdminByUid(){
   return false;
 }
 
-function x(s){var t=String(s||"");t=t.replace(/&/g,"&amp;");t=t.replace(/</g,"&lt;");t=t.replace(/>/g,"&gt;");t=t.replace(/'/g,"&#39;");return t;}
+function x(s){return String(s===0?"0":(s||"")).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");}
+// Server-corrected clock: locks follow Firebase time, not the phone's own clock.
+var _scOff=0,_scOffOn=0;
+function scNow(){ if(!_scOffOn&&typeof DB!=="undefined"&&DB){ _scOffOn=1; try{ DB.ref(".info/serverTimeOffset").on("value",function(s){ _scOff=Number(s.val())||0; }); }catch(e){} } return Date.now()+_scOff; }
+setTimeout(scNow,0);   // start listening as soon as the page has set up Firebase
 var _tt;
 function toast(m){var el=document.getElementById("toast");el.innerHTML=m;el.classList.add("show");clearTimeout(_tt);_tt=setTimeout(function(){el.classList.remove("show");},2500);}
 
@@ -2838,10 +2842,11 @@ function parseKickoffTs(game){
   // Replace "at" with space: "Aug 29 12:00 PM"
   s=s.replace(/\s+at\s+/," ");
   // Append current year if missing
-  var yr=new Date().getFullYear();
-  var d=new Date(s+" "+yr);
-  if(isNaN(d.getTime())) return null;
-  return d.getTime();
+  // No year in the label: use the year that puts the kickoff closest to today, so a
+  // January bowl or playoff game seen in December isn't read as last January (and locked).
+  var yr=new Date().getFullYear(), best=null, now=Date.now();
+  [yr-1,yr,yr+1].forEach(function(y){ var t=new Date(s+" "+y).getTime(); if(!isNaN(t)&&(best===null||Math.abs(t-now)<Math.abs(best-now))) best=t; });
+  return best;
 }
 // Convert a game's kickoff to the value a <input type="datetime-local"> expects
 // (YYYY-MM-DDTHH:MM in LOCAL time). Returns "" if unknown.
@@ -3075,10 +3080,11 @@ function renderChat(){
 
 function isGameLocked(weekId, gid){
   if(ST.locked[weekId]) return true;
+  if(((ST.results||{})[weekId]||{})[gid]) return true;   // a game with a result is over
   var g=(ST.games[weekId]||{})[gid];
   if(!g) return false;
   var ts=parseKickoffTs(g);
-  return ts?Date.now()>=ts:false;
+  return ts?scNow()>=ts:false;
 }
 
 function getFirstKickoff(weekId){

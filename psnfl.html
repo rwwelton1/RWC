@@ -161,6 +161,10 @@ html.sc-embed body,html.sc-embed.sc-shell body.sc-has-bar{padding-bottom:24px!im
      ml     — NHL (2-way), EPL (3-way with draw): pick the winner at the moneyline.
               Model = goals model (attack/defence) → win/draw chances vs the odds.        */
 function x(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+// Server-corrected clock: a pick closes at kickoff by Firebase time, not the phone's own clock.
+var _scOff=0,_scOffOn=0;
+function scNow(){ if(!_scOffOn&&typeof DB!=="undefined"&&DB){ _scOffOn=1; try{ DB.ref(".info/serverTimeOffset").on("value",function(s){ _scOff=Number(s.val())||0; }); }catch(e){} } return Date.now()+_scOff; }
+setTimeout(scNow,0);   // start listening as soon as the page has set up Firebase
 var PS_SPORTS={
   nfl:{id:"nfl", name:"PS NFL", icon:"&#127944;", path:"football/nfl", slate:"week", market:"spread", cap:24, lam:1.5, hfa:1.5, half:8, unit:"week", w:0.35, tiers:[0.5,1,1.5], rest:"football"},
   cfb:{id:"cfb", name:"PS CFB", icon:"&#127891;", path:"football/college-football", q:"&groups=80", slate:"week", market:"spread", cap:35, lam:1.0, hfa:2.5, half:6, unit:"week", w:0.45, tiers:[0.5,1.25,2.5], rest:"football"},
@@ -599,9 +603,17 @@ function show(k){ S.slate=k; draw(); return loadSlate(k).then(function(P){ draw(
 // ── picking ──
 function pick(k,g,side,quiet){
   if(!UID){ toast("Sign in on Scorecery first"); return; }
-  if(g.state!=="pre"||g.ko<=Date.now()){ toast("That game has started"); return; }
+  if(g.state!=="pre"||g.ko<=scNow()){ toast("That game has started"); return; }
   var has=CFG.market==="spread"?g.vegas!=null:!!(g.odds&&g.odds[side]!=null); if(!has){ toast("No line posted yet"); return; }
   var mine=((S.allPicks[k]||{})[UID]||{})[g.id], clear=mine&&mine.side===side;
+  // A page left open for a while holds an old line. Reload the slate first so the pick
+  // records the line on the board now, not the one from when the page was opened.
+  var PS0=S.slates[k];
+  if(!clear&&PS0&&Date.now()-PS0._t>5*60e3){
+    toast("Updating the line&hellip;");
+    loadSlate(k,true).then(function(P2){ draw(); var g2=P2.games.filter(function(q){ return q.id===g.id; })[0]; if(g2) pick(k,g2,side,quiet); }).catch(function(){ toast("Couldn&rsquo;t refresh the line. Try again."); });
+    return;
+  }
   var val=clear?null:(CFG.market==="spread"?{side:side, line:g.vegas, at:Date.now()}:{side:side, odds:g.odds[side], at:Date.now()});
   S.allPicks[k]=S.allPicks[k]||{}; S.allPicks[k][UID]=S.allPicks[k][UID]||{}; if(val) S.allPicks[k][UID][g.id]=val; else delete S.allPicks[k][UID][g.id];
   draw(); try{ if(navigator.vibrate) navigator.vibrate(8); }catch(e){}

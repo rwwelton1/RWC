@@ -213,8 +213,12 @@ var GROUP_ADMIN_PW=null;
 var BASE=GROUP_ID?"groups/"+GROUP_ID+"/data/hrderby":"hrderby";
 var MASTER_PW="Sloop";
 
-// Derby locks at first pitch: July 13, 2026, 8:00 PM ET
-var DERBY_LOCK=new Date("2026-07-13T20:00:00-04:00");
+// Derby locks at first pitch. The admin sets it each year (saved at <base>/lockAt);
+// until then the 2026 Derby time (July 13, 2026, 8:00 PM ET) is the fallback.
+var DERBY_LOCK_DEFAULT=new Date("2026-07-13T20:00:00-04:00");
+var DERBY_LOCK=DERBY_LOCK_DEFAULT;
+function lockLabel(){ try{ return DERBY_LOCK.toLocaleString("en-US",{timeZone:"America/New_York",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+" ET"; }catch(e){ return DERBY_LOCK.toString(); } }
+function lockToInput(d){ function p(n){return String(n).padStart(2,"0");} return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+"T"+p(d.getHours())+":"+p(d.getMinutes()); }
 
 // Scoring
 var PTS_ADVANCE=2;   // each correct R1 advancer (of 4)
@@ -253,14 +257,18 @@ try{
   DB=firebase.database();
 }catch(e){}
 
-function x(s){var t=String(s||"");t=t.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/'/g,"&#39;");return t;}
+function x(s){return String(s===0?"0":(s||"")).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");}
+// Server-corrected clock: locks follow Firebase time, not the phone's own clock.
+var _scOff=0,_scOffOn=0;
+function scNow(){ if(!_scOffOn&&typeof DB!=="undefined"&&DB){ _scOffOn=1; try{ DB.ref(".info/serverTimeOffset").on("value",function(s){ _scOff=Number(s.val())||0; }); }catch(e){} } return Date.now()+_scOff; }
+setTimeout(scNow,0);   // start listening as soon as the page has set up Firebase
 var _tt;
 function toast(m){var el=document.getElementById("toast");el.innerHTML=m;el.classList.add("show");clearTimeout(_tt);_tt=setTimeout(function(){el.classList.remove("show");},2500);}
 function ukey(n){return String(n||"").toLowerCase().replace(/\s+/g,"_").replace(/[&']/g,"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\./g,"");}
 function pem(n){return _EM[n]?"<span style='margin-right:3px'>"+_EM[n]+"</span>":"";}
 
 // ── Lock / field helpers ─────────────────────────────────
-function isLocked(){ return ST.locked || (new Date() >= DERBY_LOCK); }
+function isLocked(){ return ST.locked || (scNow() >= DERBY_LOCK.getTime()); }
 function fieldNames(){ return ST.field.map(function(s){return s.n;}).filter(Boolean); }
 function teamFor(name){ for(var i=0;i<ST.field.length;i++){ if(ST.field[i].n===name) return ST.field[i].t||""; } return ""; }
 function isTBD(name){ return !name || /^tbd/i.test(name); }
@@ -353,6 +361,7 @@ function loadData(){
     DB.ref(BASE+"/results").on("value",function(sn){ST.results=sn.val()||{};draw();});
     DB.ref(BASE+"/picks").on("value",function(sn){ST.picks=sn.val()||{};draw();});
     DB.ref(BASE+"/locked").on("value",function(sn){ST.locked=!!sn.val();draw();});
+    DB.ref(BASE+"/lockAt").on("value",function(sn){var v=Number(sn.val());DERBY_LOCK=v>0?new Date(v):DERBY_LOCK_DEFAULT;draw();});
   }
   s1();
 }
@@ -394,6 +403,11 @@ function setR1(name,val){
   var r=ST.results||{}; r.r1=r.r1||{};
   if(val==="")delete r.r1[name]; else r.r1[name]=Number(val)||0;
   ST.results=r; if(DB)DB.ref(BASE+"/results").set(r);
+}
+function setLockAt(v){
+  var t=v?new Date(v).getTime():0;
+  if(v&&isNaN(t)){toast("That date didn't work");return;}
+  if(DB)DB.ref(BASE+"/lockAt").set(t||null,function(err){toast(err?"Save failed":(t?"Lock time saved":"Lock time reset"));});
 }
 function toggleLock(){ ST.locked=!ST.locked; if(DB)DB.ref(BASE+"/locked").set(ST.locked); draw(); }
 function setPublic(val){
@@ -470,7 +484,7 @@ function bindUserScreen(){document.querySelectorAll(".user-btn").forEach(functio
 
 // countdown to lock
 function lockCountdown(){
-  var now=new Date(), diff=DERBY_LOCK-now;
+  var diff=DERBY_LOCK.getTime()-scNow();
   if(diff<=0)return null;
   var d=Math.floor(diff/86400000), h=Math.floor(diff%86400000/3600000), m=Math.floor(diff%3600000/60000);
   if(d>0)return d+"d "+h+"h";
@@ -581,9 +595,12 @@ function standingsScreen(){
   if(!anyResults){
     h+='<div class="lb-note">Standings light up once results are entered.<br>Everyone\'s at 0 for now — make your picks on the <b>My Bracket</b> tab.</div>';
   }
+  var place=0;
   rows.forEach(function(r,i){
-    var medal=i===0?"🥇":i===1?"🥈":i===2?"🥉":(i+1)+"";
-    var rowCls="lb-row"+(i===0?" first":i===1?" second":i===2?" third":"");
+    if(i===0||r.pts!==rows[i-1].pts)place=i+1;   // ties share a place
+    var pl=anyResults?place:0;
+    var medal=pl===1?"🥇":pl===2?"🥈":pl===3?"🥉":(anyResults?place+"":"–");
+    var rowCls="lb-row"+(pl===1?" first":pl===2?" second":pl===3?" third":"");
     var barW=Math.round(r.pts/maxP*100),isMe=!PUBLIC_VIEW&&ukey(r.name)===ukey(ST.user);
     h+='<div class="'+rowCls+'"'+(isMe?' style="outline:2px solid var(--gold-dark);outline-offset:1px"':'')+'>';
     h+='<div class="lb-medal">'+medal+'</div><div class="lb-body">';
@@ -636,7 +653,9 @@ function adminScreen(){
      '<button class="adm-btn" data-reset="1">Clear Results</button>';
   if(GROUP_ID)h+='<button class="adm-btn '+(ST.groupPublic?"sel-p":"")+'" data-pub="'+(ST.groupPublic?"0":"1")+'">'+(ST.groupPublic?"Public: ON":"Enable public")+'</button>';
   h+='</div>';
-  h+='<div class="adm-note">Picks auto-lock at first pitch (Jul 13, 8:00 PM ET) regardless of the manual lock.</div>';
+  h+='<div class="adm-sec-label">First pitch (picks lock)</div>';
+  h+='<div class="adm-slug-row"><input class="adm-input" type="datetime-local" data-lockat="1" value="'+lockToInput(DERBY_LOCK)+'"></div>';
+  h+='<div class="adm-note">Picks auto-lock at first pitch ('+x(lockLabel())+', entered in your own time zone) regardless of the manual lock. Set this each year when MLB announces the Derby time.</div>';
 
   return h+'</div>';
 }
@@ -651,6 +670,7 @@ function bindAdmin(){
   document.querySelectorAll("[data-rfin]").forEach(function(b){ b.onclick=function(){setResultFinalist(b.getAttribute("data-rfin"));}; });
   document.querySelectorAll("[data-rchamp]").forEach(function(b){ b.onclick=function(){setResultChampion(b.getAttribute("data-rchamp"));}; });
   var lk=document.querySelector("[data-lock]"); if(lk)lk.onclick=toggleLock;
+  var la=document.querySelector("[data-lockat]"); if(la)la.onchange=function(){setLockAt(la.value);};
   var rs=document.querySelector("[data-reset]"); if(rs)rs.onclick=resetResults;
   var pb=document.querySelector("[data-pub]"); if(pb)pb.onclick=function(){setPublic(pb.getAttribute("data-pub")==="1");};
 }
