@@ -178,9 +178,9 @@ function scoEquip(id){
   var uid=ME(); if(!uid) return;
   if(id==="nofont"){ var m5=USER_DIR[uid]; if(m5) m5.font=null; if(DB) DB.ref("users/"+uid+"/font").set(null).catch(function(){}); scoHeroName(); scoTopName(); _udSave(); scoPaint(); return; }
   if(id==="nocard"){ var m3=USER_DIR[uid]; if(m3) m3.card=null; if(DB) DB.ref("users/"+uid+"/card").set(null).catch(function(){}); scoHeroName(); scoTopName(); _udSave(); scoPaint(); return; }
-  if(id==="classic"){ SCO.skin=""; if(window.scSkin) scSkin(""); if(DB) DB.ref("coins/"+uid+"/skin").set(null).catch(function(){}); scoPaint(); return; }
+  if(id==="classic"){ try{ localStorage.removeItem("sc_look"); }catch(_){} SCO.skin=""; if(window.scSkin) scSkin(""); if(DB) DB.ref("coins/"+uid+"/skin").set(null).catch(function(){}); scoPaint(); return; }
   var it=SCO.items&&SCO.items[id]; if(!it) return;
-  if(it.k==="theme"){ SCO.skin=it.v; if(window.scSkin) scSkin(it.v); if(DB) DB.ref("coins/"+uid+"/skin").set(it.v).catch(function(){}); }
+  if(it.k==="theme"){ try{ localStorage.removeItem("sc_look"); }catch(_){} SCO.skin=it.v; if(window.scSkin) scSkin(it.v); if(DB) DB.ref("coins/"+uid+"/skin").set(it.v).catch(function(){}); }
   else if(it.k==="emoji"||it.k==="logo"){
     var me=USER_DIR[uid]=USER_DIR[uid]||{username:(SC.currentUser||{}).username||"",emoji:(SC.currentUser||{}).emoji||"🎯"};
     if(it.k==="emoji"){ saveUserEmoji(it.v); me.logo=null; if(SC.currentUser) SC.currentUser.logo=null; if(DB) DB.ref("users/"+uid+"/logo").set(null).catch(function(){}); }

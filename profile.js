@@ -240,6 +240,8 @@ function renderTrophyCase() {
     h += '<div class="me-row"><b>Text size</b><div class="me-theme" role="radiogroup" aria-label="Text size">'+[["","Normal"],["large","Large"],["xl","Larger"]].map(function(o){
       return '<button class="'+(cur===o[0]?'on':'')+'" data-text-set="'+o[0]+'">'+o[1]+'</button>'; }).join('')+'</div></div>'; })();
   h += '<div class="me-row"><b>Themes, logos &amp; fonts</b><button class="sco-buy" data-sco-open="1">Open Store &rsaquo;</button></div>';
+  h += '<div id="me-prefs">'+mePrefsHtml()+'</div>';
+  setTimeout(mePrefsLoad,0);
   if(isMasterUid()){
     // Owner tools (background jobs, master password, Home screen games) live in Admin > Site.
     h += '<div class="me-row"><b>Owner tools <span style="font-size:10.5px;font-weight:800;color:var(--muted)">&middot; jobs, master password, games</span></b><button class="sco-buy" data-adm-open="site">Open Admin &rsaquo;</button></div>';
@@ -911,4 +913,75 @@ function renderTrophyCase() {
   });
   window.scPushPaint=paint;
   setInterval(function(){ paint(false); },1000);
+})();
+
+
+// ── Look, logos and team colors: one setting for the whole site ──
+// Saved on the player's account (users/<uid>/logoEra, fanTeam, fanTeamNfl), which the
+// college pools, Bowl Season, CFB Picks, Top 25 and the NFL pool all read. The pools'
+// own profile sheets point here instead of keeping their own copies.
+var ME_CFB_TEAMS={"Air Force":"#00308f","Akron":"#002147","Alabama":"#9e1b32","App State":"#ffcc00","Arizona":"#ab0520","Arizona State":"#990033","Arkansas":"#9d2235","Arkansas State":"#cc092f","Army":"#d3bc8d","Auburn":"#0c2340","Ball State":"#ba0c2f","Baylor":"#003015","Boise State":"#09347a","Boston College":"#910039","Bowling Green":"#4f2c1d","Buffalo":"#005bbb","BYU":"#002255","California":"#041e42","Fresno State":"#c41230","UCLA":"#0072ce","UCF":"#ba9b37","Central Michigan":"#6a0032","Charlotte":"#046a38","Cincinnati":"#e00122","Clemson":"#f56600","Colorado":"#cfb87c","Colorado State":"#1e4d2b","UConn":"#000e2f","Duke":"#001a57","Eastern Michigan":"#006633","East Carolina":"#592a8a","FIU":"#081e3f","Florida":"#0021a5","Florida Atlantic":"#003366","Florida State":"#782f40","Georgia":"#da291c","Georgia Southern":"#011e41","Georgia State":"#0039a6","Georgia Tech":"#c59353","Hawaii":"#024731","Houston":"#c92839","Idaho":"#9f9d9d","Illinois":"#e04e39","Indiana":"#990000","Iowa":"#ffe100","Iowa State":"#a6192e","Kansas":"#0051ba","Kansas State":"#512888","Kent State":"#002664","Kentucky":"#0033a0","LSU":"#582c83","Louisiana Tech":"#003087","Louisiana":"#ce181e","Louisiana-Monroe":"#800029","Louisville":"#ad0000","Marshall":"#006140","Maryland":"#c8102e","UMass":"#881c1c","Memphis":"#0d3182","Miami":"#005030","Miami (OH)":"#b61e2e","Michigan":"#00274c","Michigan State":"#18453b","Middle Tennessee":"#0066cc","Minnesota":"#7a0019","Ole Miss":"#00205b","Mississippi State":"#660000","Missouri":"#f1b82d","Navy":"#00205b","Nebraska":"#e41c38","Nevada":"#003366","UNLV":"#b10202","New Mexico":"#b71234","New Mexico State":"#8c0b42","North Carolina":"#7bafd4","NC State":"#cc0000","North Texas":"#00853e","Northern Illinois":"#ba0c2f","Northwestern":"#4e2a84","Notre Dame":"#0c2340","Ohio":"#00694e","Ohio State":"#bb0000","Oklahoma":"#841617","Oklahoma State":"#ff7300","Old Dominion":"#05344c","Oregon":"#154733","Oregon State":"#c34500","Penn State":"#041e42","Pittsburgh":"#1c2957","Purdue":"#ceb888","Rice":"#002469","Rutgers":"#d21034","San Diego State":"#c41230","San Jose State":"#0055a2","South Alabama":"#00205b","South Carolina":"#73000a","South Florida":"#006747","USC":"#990000","SMU":"#354ca1","Southern Miss":"#fdc737","Stanford":"#8c1515","Syracuse":"#d44500","TCU":"#4d1979","Temple":"#990033","Tennessee":"#ff8200","Texas":"#bf5700","Texas A&M":"#500000","Texas State":"#501214","Texas Tech":"#cc0000","UTEP":"#002147","UTSA":"#0c2340","Toledo":"#002569","Troy":"#862633","Tulane":"#005837","Tulsa":"#c5b783","Utah":"#cc0000","Utah State":"#0f2439","Vanderbilt":"#997f3d","Virginia":"#041e42","Virginia Tech":"#660000","Wake Forest":"#9e7e38","Washington":"#363c74","Washington State":"#981e32","West Virginia":"#002855","Western Kentucky":"#b01e24","Western Michigan":"#6c4023","Wisconsin":"#c5050c","Wyoming":"#492f24"};
+var ME_NFL_TEAMS={"Arizona Cardinals":"#97233f","Atlanta Falcons":"#a71930","Baltimore Ravens":"#241773","Buffalo Bills":"#00338d","Carolina Panthers":"#0085ca","Chicago Bears":"#0b162a","Cincinnati Bengals":"#fb4f14","Cleveland Browns":"#311d00","Dallas Cowboys":"#003594","Denver Broncos":"#fb4f14","Detroit Lions":"#0076b6","Green Bay Packers":"#203731","Houston Texans":"#03202f","Indianapolis Colts":"#002c5f","Jacksonville Jaguars":"#006778","Kansas City Chiefs":"#e31837","Las Vegas Raiders":"#000000","Los Angeles Chargers":"#0080c6","Los Angeles Rams":"#003594","Miami Dolphins":"#008e97","Minnesota Vikings":"#4f2683","New England Patriots":"#002244","New Orleans Saints":"#d3bc8d","New York Giants":"#0b2265","New York Jets":"#125740","Philadelphia Eagles":"#004c54","Pittsburgh Steelers":"#ffb612","San Francisco 49ers":"#aa0000","Seattle Seahawks":"#002244","Tampa Bay Buccaneers":"#d50a0a","Tennessee Titans":"#0c2340","Washington Commanders":"#5a1414"};
+var ME_ERAS=[["espn","Current"],["2000s","2000s"],["retro","Retro"]];
+function mePrefs(){ return SC._prefs||{}; }
+function mePrefsLoad(){
+  var uid=ME(); if(!uid||!DB||SC._prefsFor===uid) return;
+  SC._prefsFor=uid;
+  Promise.all(["logoEra","fanTeam","fanTeamNfl"].map(function(k){ return DB.ref("users/"+uid+"/"+k).once("value").then(function(sn){ return sn.val(); }).catch(function(){ return null; }); })).then(function(v){
+    // An NFL team saved before the two were split sits in fanTeam; read it as the NFL pick.
+    var cfb=v[1]&&ME_CFB_TEAMS[v[1]]?v[1]:"", nfl=v[2]||(v[1]&&ME_NFL_TEAMS[v[1]]?v[1]:"");
+    SC._prefs={era:v[0]||"espn", cfb:cfb, nfl:nfl}; mePrefsPaint();
+  });
+}
+function mePrefsPaint(){ var el=document.getElementById("me-prefs"); if(el) el.innerHTML=mePrefsHtml(); }
+function _meSw(hex){ return '<i class="me-sw" style="background:'+(hex||"var(--card,#fff)")+'"></i>'; }
+function mePrefsHtml(){
+  var P=mePrefs(), era=P.era||"espn", open=SC._teamOpen||"", h='';
+  var look=""; try{ look=localStorage.getItem("sc_look")||""; }catch(_){}
+  if(look==="bc07") h+='<div class="me-row"><b>Broadcast &rsquo;07 look <span style="font-size:10.5px;font-weight:800;color:var(--muted)">&middot; turned on in a pool</span></b><button class="sco-buy own" data-pref-look-off="1">Turn off</button></div>';
+  h+='<div class="me-row"><b>Logos</b><div class="me-theme" role="radiogroup" aria-label="Logos">'+ME_ERAS.map(function(o){
+    return '<button class="'+(era===o[0]?'on':'')+'" data-pref-era="'+o[0]+'">'+o[1]+'</button>'; }).join('')+'</div></div>';
+  [["cfb","College team",ME_CFB_TEAMS],["nfl","NFL team",ME_NFL_TEAMS]].forEach(function(k){
+    var cur=P[k[0]]||"";
+    h+='<div class="me-row me-tm"><b>'+k[1]+' colors</b><button class="me-tbtn" data-pref-team-open="'+k[0]+'">'+_meSw(cur?k[2][cur]:"")+x(cur||"None")+' <span>'+(open===k[0]?'&#9650;':'&#9660;')+'</span></button></div>';
+    if(open===k[0]){
+      h+='<div class="me-tpick"><input type="search" class="me-tq" id="me-tq" placeholder="Search teams" autocomplete="off" autocorrect="off" spellcheck="false" data-pref-q="'+k[0]+'">'+
+         '<div class="me-tlist"><button class="me-topt'+(!cur?' on':'')+'" data-pref-team="'+k[0]+'|" data-tn="none">'+_meSw("")+'None</button>'+
+         Object.keys(k[2]).sort().map(function(n){ return '<button class="me-topt'+(cur===n?' on':'')+'" data-pref-team="'+k[0]+'|'+x(n)+'" data-tn="'+x(n.toLowerCase())+'">'+_meSw(k[2][n])+x(n)+'</button>'; }).join('')+'</div></div>';
+    }
+  });
+  return h;
+}
+function mePrefSave(key,val){
+  var uid=ME(); if(!uid||!DB) return;
+  DB.ref("users/"+uid+"/"+key).set(val||null).then(function(){ try{ toast("&#10003; Saved for every page","ok"); }catch(_){} }).catch(function(){ try{ toast("Could not save that","error"); }catch(_){} });
+}
+(function(){
+  var css=".me-sw{display:inline-block;width:14px;height:14px;border-radius:4px;border:1.5px solid var(--border);flex-shrink:0}"+
+    ".me-tbtn{display:inline-flex;align-items:center;gap:6px;max-width:58%;border:2px solid var(--border);border-radius:999px;background:var(--card,#fff);padding:4px 10px;font-family:inherit;font-size:12px;font-weight:900;color:var(--text);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"+
+    ".me-tbtn span{font-size:9px;color:var(--muted)}"+
+    ".me-tpick{border:2px solid var(--border);border-radius:12px;background:var(--card,#fff);padding:8px;margin-top:-4px}"+
+    ".me-tq{display:block;width:100%;height:34px;border:2px solid var(--border2);border-radius:999px;padding:0 12px;font-family:inherit;font-size:16px;font-weight:700;color:var(--text);background:var(--bg);-webkit-appearance:none;appearance:none;outline:none;margin-bottom:6px}"+
+    ".me-tlist{max-height:260px;overflow-y:auto;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column}"+
+    ".me-topt{display:flex;align-items:center;gap:9px;border:0;border-bottom:1px solid var(--border2);background:none;padding:9px 6px;font-family:inherit;font-size:13px;font-weight:800;color:var(--text);text-align:left;cursor:pointer}"+
+    ".me-topt.on{background:var(--gold-bg)}.me-topt[hidden]{display:none}";
+  function add(){ if(document.getElementById("me-pref-css")) return; var st=document.createElement("style"); st.id="me-pref-css"; st.textContent=css; (document.head||document.documentElement).appendChild(st); }
+  if(document.head) add(); else document.addEventListener("DOMContentLoaded",add);
+  document.addEventListener("click",function(e){
+    var t=e.target&&e.target.closest?e.target.closest("[data-pref-era],[data-pref-team-open],[data-pref-team],[data-pref-look-off]"):null; if(!t) return;
+    if(!SC._prefs) SC._prefs={};
+    if(t.hasAttribute("data-pref-era")){ var v=t.getAttribute("data-pref-era"); SC._prefs.era=v; mePrefSave("logoEra", v==="espn"?null:v); mePrefsPaint(); return; }
+    if(t.hasAttribute("data-pref-team-open")){ var k=t.getAttribute("data-pref-team-open"); SC._teamOpen=SC._teamOpen===k?"":k; mePrefsPaint(); return; }
+    if(t.hasAttribute("data-pref-team")){ var a=t.getAttribute("data-pref-team").split("|"), kind=a[0], name=a.slice(1).join("|");
+      SC._prefs[kind]=name; SC._teamOpen=""; mePrefSave(kind==="nfl"?"fanTeamNfl":"fanTeam", name);
+      // Keep an NFL pick that only lived in the old shared field.
+      if(kind==="cfb"&&SC._prefs.nfl&&DB&&ME()) DB.ref("users/"+ME()+"/fanTeamNfl").set(SC._prefs.nfl).catch(function(){});
+      mePrefsPaint(); return; }
+    if(t.hasAttribute("data-pref-look-off")){ try{ localStorage.removeItem("sc_look"); }catch(_){} mePrefsPaint(); try{ toast("&#10003; Broadcast &rsquo;07 look is off","ok"); }catch(_){} }
+  });
+  document.addEventListener("input",function(e){
+    var t=e.target; if(!t||t.id!=="me-tq") return;
+    var q=t.value.trim().toLowerCase(), box=t.parentNode;
+    box.querySelectorAll(".me-topt").forEach(function(b){ b.hidden=!!q&&b.getAttribute("data-tn").indexOf(q)<0; });
+  });
 })();
