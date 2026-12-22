@@ -11,6 +11,7 @@
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
 <script src="scpast.js"></script>
 <script src="admin.js"></script>
+<script src="scstand.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
@@ -7386,6 +7387,11 @@ function renderStandings(){
   var completedWeeks=ST.weekIds.filter(function(w){return weekIsComplete(w);});
   var curWeekId=displayWeekId();
   var curLocked=!!(curWeekId&&weekIsComplete(curWeekId));
+  // Weeks with any graded game get a column, not only finished ones, so a week still
+  // waiting on a result doesn't vanish from the table. The open week keeps its own column.
+  var _openCol=(curWeekId&&!curLocked)?curWeekId:null;
+  var scoredWeeks=ST.weekIds.filter(function(w){ if(weekIsComplete(w)) return true; if(w===_openCol) return false; var res=ST.results[w]||{}; return activeGames(w).some(function(g){ return !!res[g]; }); });
+  function _leftIn(w){ if(weekIsComplete(w)) return 0; var res=ST.results[w]||{}; return activeGames(w).filter(function(g){ return !res[g]; }).length; }
   // Has scoring started for the current week? Once any of its games has a result
   // the column stops being about picks and starts being about points.
   var curScoring=(function(){
@@ -7421,10 +7427,10 @@ function renderStandings(){
 
   // Split completed weeks: show last 3, collapse the rest into "History"
   var RECENT_COUNT=3;
-  var historyWeeks=completedWeeks.length>RECENT_COUNT?completedWeeks.slice(0,-RECENT_COUNT):[];
-  var recentWeeks=completedWeeks.length>RECENT_COUNT?completedWeeks.slice(-RECENT_COUNT):completedWeeks;
+  var historyWeeks=scoredWeeks.length>RECENT_COUNT?scoredWeeks.slice(0,-RECENT_COUNT):[];
+  var recentWeeks=scoredWeeks.length>RECENT_COUNT?scoredWeeks.slice(-RECENT_COUNT):scoredWeeks;
   var showHistory=ST._standingsShowHistory||false;
-  var visibleWeeks=showHistory?completedWeeks:recentWeeks;
+  var visibleWeeks=showHistory?scoredWeeks:recentWeeks;
 
   var rows=PARTS.map(function(p){
     var total=seasonScore(p);
@@ -7477,8 +7483,10 @@ function renderStandings(){
   var leaderTotal=rows.length?rows[0].total:0;
 
   var weekBest={}, weekWorst={};
-  completedWeeks.forEach(function(w){
-    var scores=PARTS.map(function(p){ return weekScore(w,p).total; });
+  scoredWeeks.forEach(function(w){
+    // Only players who picked count toward the week's low, so a skipped week isn't marked as the worst.
+    var scores=PARTS.map(function(p){ var s=weekScore(w,p); return (s.total||s.correct||s.wrong)?s.total:null; }).filter(function(v){ return v!=null; });
+    if(!scores.length) scores=[0];
     weekBest[w]=Math.max.apply(null,scores);
     weekWorst[w]=Math.min.apply(null,scores);
   });
@@ -7545,7 +7553,7 @@ function renderStandings(){
   }
 
   visibleWeeks.forEach(function(w){
-    h+='<th data-sort-week="'+w+'" style="cursor:pointer;min-width:58px;text-align:center;font-size:9px">'+x(ST.weekLabels[w]||w)+'</th>';
+    h+='<th data-sort-week="'+w+'" style="cursor:pointer;min-width:58px;text-align:center;font-size:9px">'+x(ST.weekLabels[w]||w)+(_leftIn(w)?'<div style="font-size:9.5px;font-weight:800;color:var(--muted);text-transform:none">'+_leftIn(w)+' left</div>':'')+'</th>';
   });
 
   if(curWeekId&&!curLocked){
@@ -7561,7 +7569,7 @@ function renderStandings(){
     var rank=i+1;
     var isMe=ST.user&&r.name===ST.user;
     var sortAttrs='data-total="'+r.total+'" data-possible="'+r.possible+'" data-name="'+x(r.name)+'" data-rank="'+rank+'"';
-    completedWeeks.forEach(function(w){
+    scoredWeeks.forEach(function(w){
       sortAttrs+=' data-week-'+w+'="'+r.weekScores[w].total+'"';
     });
     // The live week needs one too — its points are real as soon as a game grades.
@@ -7618,7 +7626,7 @@ function renderStandings(){
     visibleWeeks.forEach(function(w){
       var ws=r.weekScores[w];
       var isBest=ws.total>0&&ws.total===weekBest[w];
-      var isWorst=ws.total===weekWorst[w]&&weekBest[w]!==weekWorst[w];
+      var isWorst=ws.total===weekWorst[w]&&weekBest[w]!==weekWorst[w]&&(ws.correct>0||ws.wrong>0||ws.total>0);
       var col=isBest?'var(--green)':isWorst?'var(--red2)':'var(--text)';
       var bg=isBest?'rgba(93,186,74,.1)':isWorst?'rgba(232,85,85,.1)':'';
       var weight=isBest||isWorst?'900':'700';
