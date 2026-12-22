@@ -64,6 +64,29 @@ export function poolBusy(games, now, extraTs = []) {
   return extraTs.some((ts) => ts && ts <= now && now - ts < BUSY_MS);
 }
 
+// NFL and EPL set themselves up: the pool page imports the next week once the last one is
+// over (NFL: the Tuesday 6 AM ET after its last game; EPL: 2.5 hours after), keeps NFL
+// spreads fresh for games 2 to 7 days out, and rolls over to a new season in the summer.
+// Same tests the hub used, so the page runs even when nobody opens the app.
+function etTueSix(ts) {
+  let t = Math.ceil(ts / H) * H; const f = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", hour: "numeric", hour12: false });
+  for (let i = 0; i < 24 * 9; i++, t += H) { const p = Object.fromEntries(f.formatToParts(new Date(t)).map((q) => [q.type, q.value])); if (p.weekday === "Tue" && (+p.hour % 24) === 6) return t; }
+  return ts + 36 * H;
+}
+export function setupDue(pid, games, now) {
+  if (pid !== "nfl" && pid !== "epl") return "";
+  let mx = 0, up = false, sprd = false;
+  for (const gs of Object.values(games || {})) for (const g of Object.values(gs || {})) {
+    const ts = kickoffOf(g); if (ts > now) up = true; if (ts > mx) mx = ts; if (ts - now > 48 * H && ts - now < 7 * 24 * H) sprd = true;
+  }
+  if (!up && ((mx && now >= (pid === "nfl" ? etTueSix(mx) : mx + 2.5 * H) && now - mx < 21 * 24 * H) || (pid === "epl" && !mx))) return "set";
+  const m = new Date(now).getMonth();
+  if (!up && (!mx || now - mx > 60 * 24 * H) && (pid === "nfl" ? (m >= 7 && m <= 8) : m === 7)) return "roll";
+  if (pid === "nfl" && sprd) return "spr";
+  return "";
+}
+const SETUP_GAP = { set: 30 * 60e3, roll: 12 * H, spr: 6 * H };   // how often to try each
+
 // Is this pool over or put away for this group? (hub: poolArchived / a recorded result)
 export function poolFinished(hub) {
   hub = hub || {};
@@ -183,7 +206,7 @@ export function makeFirebaseShim(db, { allow, dry, log, uid = "scorecery-server"
 }
 
 // ── run one pool page for one group, the way the hub's background refresh did ──────────
-export async function runPage({ db, html, gid, pid, year = null, fetchImpl = fetch, dry = false, log = console.log, verbose = false, timeout = PAGE_TIMEOUT, extraJs = [] }) {
+export async function runPage({ db, html, gid, pid, year = null, fetchImpl = fetch, dry = false, log = console.log, verbose = false, timeout = PAGE_TIMEOUT, extraJs = [], settle = 0 }) {
   const { JSDOM, VirtualConsole } = await import("jsdom");
   const pool = POOLS[pid];
   const allow = (p) => p === `groups/${gid}` || p.startsWith(`groups/${gid}/`);
@@ -245,9 +268,10 @@ export async function runPage({ db, html, gid, pid, year = null, fetchImpl = fet
       window.__scRefresh={posted:null};
       try{ if(typeof fetchScoreboard==="function") fetchScoreboard(); }catch(e){ console.error("fetchScoreboard: "+e.message); }
       try{ if(typeof brAutoResults==="function") brAutoResults(true); }catch(e){ console.error("brAutoResults: "+e.message); }
+      try{ if(typeof scAutoRun==="function") scAutoRun(); }catch(e){ console.error("scAutoRun: "+e.message); }
     `);
     // Let the scoreboard come back and any finals land, then publish standings.
-    await wait(1500);
+    await wait(1500 + settle);           // a week import fetches ESPN first, so give it longer
     await shim.idle(1500, Math.min(15e3, timeout / 3));
     win.eval(`try{ if(typeof publishSeasonToHub==="function") publishSeasonToHub(false); }catch(e){ console.error("publishSeasonToHub: "+e.message); }`);
     await wait(2000);                       // publishSeasonToHub waits 1.2 s before it writes
@@ -259,6 +283,8 @@ export async function runPage({ db, html, gid, pid, year = null, fetchImpl = fet
     if (verbose && errors.length) errors.slice(0, 8).forEach((e) => log("  page error:", e.slice(0, 300)));
   }
 }
+
+const safeKey = (k) => String(k).replace(/[.#$\[\]\/]/g, "_");
 
 export async function refreshAll({ db, keys, pages, extraJs = [], now = Date.now(), dry = false, force = false, only = "", verbose = false, fetchImpl = fetch, log = console.log }) {
   const val = async (p) => (await db.ref(p).once("value")).val();
@@ -292,17 +318,23 @@ export async function refreshAll({ db, keys, pages, extraJs = [], now = Date.now
       if (!top.includes("games") && top.includes("seasons")) { const ys = (await keys(`${base}/seasons`)).sort(); if (ys.length) { year = ys.at(-1); base += `/seasons/${year}`; } }
       const games = await val(`${base}/games`);
       const extra = POOLS[pid].bracket && top.includes("bracket") ? await cfpKickoffs() : [];
-      if (force || poolBusy(games, now, extra)) jobs.push({ gid, pid, year });
+      if (force || poolBusy(games, now, extra)) { jobs.push({ gid, pid, year }); continue; }
+      // Not busy: is a week, a spread refresh or a new season due (NFL, EPL)?
+      const why = year ? "" : setupDue(pid, games, now);
+      if (why) {
+        const key = `ops/setup/${safeKey(gid)}~${pid}~${why}`, last = Number(await val(key)) || 0;
+        if (now - last >= SETUP_GAP[why]) { jobs.push({ gid, pid, year, why }); if (!dry) await db.ref(key).set(now).catch(() => {}); }
+      }
     }
   }
-  log(jobs.length ? `Refreshing ${jobs.length} pool${jobs.length > 1 ? "s" : ""}: ${jobs.map((j) => `${j.gid}/${j.pid}`).join(", ")}` : "No pool has a game in the last 7 hours; nothing to refresh.");
+  log(jobs.length ? `Refreshing ${jobs.length} pool${jobs.length > 1 ? "s" : ""}: ${jobs.map((j) => `${j.gid}/${j.pid}${j.why ? ` (${j.why === "set" ? "next week" : j.why === "roll" ? "new season" : "spreads"})` : ""}`).join(", ")}` : "No pool has a game in the last 7 hours; nothing to refresh.");
 
   let fails = 0;
   for (const j of jobs) {
     if (Date.now() - t0 > RUN_BUDGET) { log(`Out of time; ${j.gid}/${j.pid} and the rest wait for the next run.`); break; }
     const t = Date.now();
     try {
-      const r = await runPage({ db, html: pages[j.pid], gid: j.gid, pid: j.pid, year: j.year, dry, verbose, extraJs, fetchImpl, log });
+      const r = await runPage({ db, html: pages[j.pid], gid: j.gid, pid: j.pid, year: j.year, dry, verbose, extraJs, fetchImpl, log, settle: j.why ? 6000 : 0 });
       const n = r.writes.length;
       log(`${j.gid}/${j.pid}: ${r.ok ? "done" : "incomplete"}, ${n} write${n === 1 ? "" : "s"}, ${((Date.now() - t) / 1000).toFixed(1)} s` +
         (r.errors.length ? `, ${r.errors.length} page error${r.errors.length > 1 ? "s" : ""}` : ""));
@@ -310,6 +342,66 @@ export async function refreshAll({ db, keys, pages, extraJs = [], now = Date.now
     } catch (e) { fails++; log(`::warning title=Scorecery pool refresh::${j.gid}/${j.pid}: ${e.message}`); }
   }
   return { jobs, fails };
+}
+
+// ── Prophescore: keep each sport's lines, model and best plays fresh ──────────────────────
+// The sport pages publish ps/now/<sport> (what the hub shows and picks from), the market
+// and model lines, final scores and the shared ratings, but only while someone has the
+// page open. This opens each one on the server, signed in as the job, so the hub's lines
+// stay current. Writes are limited to that sport's own data.
+export const PS_PAGES = { nfl: "psnfl.html", cfb: "pscfb.html", cbb: "pscbb.html", nhl: "psnhl.html", epl: "psepl.html" };
+export async function runPsPage({ db, html, sport, fetchImpl = fetch, dry = false, log = console.log, timeout = 60e3 }) {
+  const { JSDOM, VirtualConsole } = await import("jsdom");
+  const allow = (p) => p === `ps/now/${sport}` || p.startsWith(`ps/${sport}/`);
+  const shim = makeFirebaseShim(db, { allow, dry, log: () => {} });
+  const errors = [], vc = new VirtualConsole();
+  vc.on("jsdomError", (e) => { if (!/Not implemented|Could not parse CSS/.test(e.message)) errors.push(e.message); });
+  const pageFetch = (u, o) => {
+    const url = String(u && u.url || u);
+    if (!/^https:\/\/(site|sports\.core|site\.web)\.api\.espn\.com\//.test(url)) return Promise.reject(new TypeError("blocked on the server: " + url));
+    return fetchImpl(url, o);
+  };
+  const dom = new JSDOM(html, {
+    url: `${SITE}${PS_PAGES[sport]}`, runScripts: "dangerously", pretendToBeVisual: true, virtualConsole: vc,
+    beforeParse(win) {
+      win.firebase = shim.firebase; win.fetch = pageFetch; win.SC_BG = true;
+      for (const k of ["Response", "Request", "Headers", "AbortController", "structuredClone", "TextEncoder", "TextDecoder"]) if (!win[k] && globalThis[k]) win[k] = globalThis[k];
+      const noop = () => {};
+      win.matchMedia = win.matchMedia || (() => ({ matches: false, media: "", addListener: noop, removeListener: noop, addEventListener: noop, removeEventListener: noop }));
+      for (const k of ["IntersectionObserver", "ResizeObserver"]) win[k] = win[k] || class { observe() {} unobserve() {} disconnect() {} };
+      win.scrollTo = noop; win.Element.prototype.scrollIntoView = noop; win.HTMLCanvasElement.prototype.getContext = () => null;
+      win.navigator.vibrate = () => false; win.alert = noop; win.confirm = () => false; win.prompt = () => null;
+    },
+  });
+  const win = dom.window, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  try {
+    const t0 = Date.now();
+    while (true) {   // the current slate has loaded and been published
+      const ok = win.eval("typeof S!=='undefined'&&S.cur&&S.slates&&S.slates[S.cur]?1:0");
+      if (ok) break;
+      if (Date.now() - t0 > timeout) return { ok: false, writes: shim.writes, errors };
+      await wait(300);
+    }
+    // Publish once more now that the job is signed in (a fast first load can beat sign-in).
+    win.eval("try{ if(UID) sync(S.slates[S.cur],S.cur); }catch(e){}");
+    await wait(1000);
+    await shim.idle(1500, 15e3);
+    return { ok: true, writes: shim.writes, errors };
+  } finally { shim.detach(); try { win.close(); } catch {} }
+}
+export async function refreshProphescore({ db, pages, dry = false, fetchImpl = fetch, log = console.log, now = Date.now() }) {
+  let done = 0, fails = 0;
+  for (const [sport, html] of Object.entries(pages)) {
+    const n = (await db.ref(`ps/now/${sport}`).once("value")).val();
+    if (n && now - (Number(n.t) || 0) < 12 * 60e3) { log(`ps ${sport}: updated ${Math.round((now - n.t) / 60e3)} min ago by a visitor; skipped`); continue; }
+    const t = Date.now();
+    try {
+      const r = await runPsPage({ db, html, sport, dry, fetchImpl, log });
+      log(`ps ${sport}: ${r.ok ? "done" : "incomplete"}, ${r.writes.length} writes, ${((Date.now() - t) / 1000).toFixed(1)} s${r.errors.length ? `, ${r.errors.length} page errors` : ""}`);
+      if (r.ok) done++; else fails++;
+    } catch (e) { fails++; log(`::warning title=Prophescore refresh::${sport}: ${e.message}`); }
+  }
+  return { done, fails };
 }
 
 // ── main: find busy pools and refresh them ───────────────────────────────────────────────
@@ -328,6 +420,15 @@ async function main() {
     if (!r.ok) return []; return Object.keys((await r.json()) || {});
   }
 
+  // `node poolrefresh.mjs ps`: refresh the Prophescore sport pages instead of the pools.
+  if (process.argv.includes("ps")) {
+    const pp = {};
+    for (const [sp, f] of Object.entries(PS_PAGES)) { const fp = join(HERE, f); if (existsSync(fp)) pp[sp] = readFileSync(fp, "utf8"); }
+    const r = await refreshProphescore({ db, pages: pp, dry: DRY });
+    if (!DRY) await db.ref("ops/health/psrefresh").set({ t: Date.now(), done: r.done, fails: r.fails }).catch(() => {});
+    await admin.app().delete().catch(() => {});
+    process.exit(0);
+  }
   // Pool pages present in this checkout.
   const pages = {};
   for (const [pid, p] of Object.entries(POOLS)) { const f = join(HERE, p.page); if (existsSync(f)) pages[pid] = readFileSync(f, "utf8"); }
@@ -336,7 +437,9 @@ async function main() {
   if (!Object.keys(pages).length) { console.log("No pool pages in this checkout; nothing to refresh."); process.exit(0); }
   console.log(`Pool pages here: ${Object.keys(pages).join(", ")}${DRY ? " (dry run)" : ""}`);
 
-  await refreshAll({ db, keys, pages, extraJs, now: NOW, dry: DRY, force: FORCE, only: ONLY, verbose: VERBOSE });
+  const r = await refreshAll({ db, keys, pages, extraJs, now: NOW, dry: DRY, force: FORCE, only: ONLY, verbose: VERBOSE });
+  // Health check for the owner's Me tab: when this last finished a pass, and how it went.
+  if (!DRY) await db.ref("ops/health/poolrefresh").set({ t: Date.now(), pools: r.jobs.length, fails: r.fails }).catch(() => {});
   await admin.app().delete().catch(() => {});
   process.exit(0);   // a failed page never stops notify.mjs from running
 }

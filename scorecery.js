@@ -23,6 +23,18 @@
 })();
 
 
+// iPhone home-screen layer: room for the notch and Dynamic Island under the top bar, and an
+// optional larger text size (Me → Settings → Text size), applied to every shared page.
+(function(){
+  var de=document.documentElement;
+  if(!/8bitbowl/i.test(location.pathname)) de.classList.add("sc-inset");   // 8-Bit Bowl handles its own screen edges
+  function size(){ var v=""; try{ v=localStorage.getItem("sc_text")||""; }catch(e){} if(v) de.setAttribute("data-text",v); else de.removeAttribute("data-text"); }
+  size();
+  window.addEventListener("storage",function(e){ if(e.key==="sc_text") size(); });
+  window.scTextSize=function(v){ if(v===undefined){ try{ return localStorage.getItem("sc_text")||""; }catch(e){ return ""; } } try{ if(v) localStorage.setItem("sc_text",v); else localStorage.removeItem("sc_text"); }catch(e){} size(); };
+})();
+
+
 // Background helper (sw.js): keeps app files on the phone; checks for updates whenever you come back.
 (function(){
   if(!("serviceWorker" in navigator) || location.protocol!=="https:") return;
@@ -267,4 +279,48 @@
   });
   window.addEventListener("pageshow",function(e){ if(e.persisted) revive(); });
   window.addEventListener("focus",function(){ if(standalone) revive(); });
+})();
+
+// Instant open: show the last saved copy of the page while it loads.
+// The big pools save their own copy; this covers the pages that showed a blank
+// "Loading…" screen. The saved copy can't be tapped (the moving bar at the top says it's
+// still loading) and is replaced the moment the page draws itself. Also labels any saved
+// copy with how old it is.
+(function(){
+  var OWN=/\/(cws|pscbb|pscfb|psepl|psnfl|psnhl|rwc-bracket-challenge)\.html$/i.test(location.pathname);
+  var K="snap:"+location.pathname+location.search, MAX=6*3600e3;
+  function box(){ return document.getElementById("root")||document.getElementById("app"); }
+  function ago(t){ var m=Math.max(0,Math.round((Date.now()-t)/60e3)); return "Saved "+(m<1?"just now":m<60?m+" min ago":Math.round(m/60)+" hr ago")+" · updating"; }
+  function loading(r){ var t=(r.textContent||"").trim(); return !t||!!r.querySelector(".boot-wrap,.boot-dots,.load")||(t.length<40&&/loading/i.test(t)); }
+  function start(){
+    var r=box(); if(!r) return;
+    if(window.__SNAPKEY){   // the page keeps its own saved copy: just label it
+      if(r.classList.contains("is-snap")){ try{ var o=JSON.parse(localStorage.getItem(window.__SNAPKEY)||"null"); if(o&&o.t) r.setAttribute("data-snap-ago",ago(o.t)); }catch(e){} }
+      var mo0=new MutationObserver(function(){ if(!r.classList.contains("is-snap")){ r.removeAttribute("data-snap-ago"); mo0.disconnect(); } });
+      mo0.observe(r,{attributes:true,attributeFilter:["class"]});
+      return;
+    }
+    if(!OWN) return;
+    try{
+      var v=JSON.parse(localStorage.getItem(K)||"null");
+      if(v&&v.h&&Date.now()-v.t<MAX&&loading(r)){
+        r.innerHTML=v.h; r.classList.add("is-snap"); r.setAttribute("data-snap-ago",ago(v.t));
+        var mo=new MutationObserver(function(){ r.classList.remove("is-snap"); r.removeAttribute("data-snap-ago"); mo.disconnect(); });
+        mo.observe(r,{childList:true});
+      }
+    }catch(e){}
+    function save(){
+      try{
+        if(r.classList.contains("is-snap")||loading(r)) return;
+        var h=r.innerHTML; if(h.length>300000) return;
+        localStorage.setItem(K,JSON.stringify({t:Date.now(),h:h}));
+        var idx=JSON.parse(localStorage.getItem("snap:idx")||"[]").filter(function(k){ return k!==K; });
+        idx.unshift(K); idx.slice(8).forEach(function(k){ localStorage.removeItem(k); });
+        localStorage.setItem("snap:idx",JSON.stringify(idx.slice(0,8)));
+      }catch(e){}
+    }
+    window.addEventListener("pagehide",save);
+    document.addEventListener("visibilitychange",function(){ if(document.visibilityState==="hidden") save(); });
+  }
+  if(document.readyState==="loading") document.addEventListener("DOMContentLoaded",start); else start();
 })();

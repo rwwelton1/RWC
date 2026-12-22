@@ -1,0 +1,64 @@
+name: Scorecery single pass
+# One pass of the background jobs, started from outside every 5 minutes (see
+# OUTSIDE-TIMER.md). It replaces the self-restarting loop in notify.yml once the outside
+# timer is set up: turn that workflow off first, so the two never run at the same time.
+#
+#   every pass:      pool scores and standings (poolrefresh.mjs), then alerts (notify.mjs)
+#   every 15 min:    Prophescore data (psdata.mjs), Prophescore lines (poolrefresh.mjs ps), coins (coins.mjs)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: scorecery-pass          # a pass that's still going makes the next one wait, never overlap
+  cancel-in-progress: false
+jobs:
+  pass:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Skip if the loop is still on
+        id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          # Both running would send alerts twice. The loop must be turned off first.
+          state=$(gh api "repos/$REPO/actions/workflows/notify.yml" --jq .state 2>/dev/null || echo unknown)
+          if [ "$state" = "active" ]; then echo "The notify.yml loop is still on; skipping. Turn it off to use the outside timer."; echo "go=false" >> "$GITHUB_OUTPUT"; else echo "go=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v4
+        if: steps.guard.outputs.go == 'true'
+        with:
+          sparse-checkout: |
+            notify.mjs
+            poolrefresh.mjs
+            psdata.mjs
+            coins.mjs
+            bowl8.js
+            logos
+      - uses: actions/setup-node@v4
+        if: steps.guard.outputs.go == 'true'
+        with: { node-version: 22 }
+      - run: npm install --no-save --no-audit --no-fund firebase-admin@12 web-push@3 jsdom@24
+        if: steps.guard.outputs.go == 'true'
+      - name: One pass
+        if: steps.guard.outputs.go == 'true'
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+        run: |
+          step() {   # name, minutes, command... A failure is logged and the pass goes on.
+            local name=$1 mins=$2; shift 2
+            echo "::group::$name"
+            timeout "${mins}m" "$@" || echo "::warning title=$name::exited with $?; the pass carries on"
+            echo "::endgroup::"
+          }
+          step "Pool scores and standings" 3 node poolrefresh.mjs
+          step "Alerts" 3 node notify.mjs
+          # The slower jobs run in the first pass of each quarter hour (minutes 0-4, 15-19, ...).
+          if [ $(( $(date -u +%-M) % 15 )) -lt 5 ]; then
+            step "Prophescore data" 3 node psdata.mjs
+            step "Prophescore lines" 3 node poolrefresh.mjs ps
+            step "Coins" 4 node coins.mjs
+          fi

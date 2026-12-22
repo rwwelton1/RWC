@@ -9,6 +9,7 @@
 //   results   ✅ week finished (your record, who won it, your rank and moves), bowl-day recaps, brackets revealed
 //   standings 🏆 pool winners and podium finishes
 //   pools     🆕 an event pool opens or locks today
+//   games     🎯 how your picks did as each set of games goes final, and moving into the top 3
 //   psedge    Prophescore: a Large model edge within 6 hours of kickoff (opt-in: notify/psedge = true)
 //
 // Everything sent is logged under notifyLog/<group>/<pool>/ so nothing repeats.
@@ -204,6 +205,38 @@ async function weekly(ctx, pid) {
       }
     }
 
+    // 🎯 Game results: as each set of games (same kickoff window) goes final, how your
+    // picks did, and a note when you move into the top 3. The set that finishes the week
+    // (or, for bowls, the day) is left to the week-final / bowl-day recap below.
+    {
+      const slots = [];
+      for (const x of list) { const s = slots.at(-1); if (s && x.ts - s[0].ts <= 90 * 60e3) s.push(x); else slots.push([x]); }
+      const lastDay = (d) => list.filter((x) => etDate(x.ts) === d).at(-1);
+      for (const sl of slots) {
+        const t0 = sl[0].ts, tEnd = sl.at(-1).ts;
+        if (!sl.every((x) => res[x.id]) || NOW - tEnd > 12 * H) continue;
+        if (!cfg.bowl && sl.includes(list.at(-1))) continue;                       // week final covers it
+        if (cfg.bowl && sl.includes(lastDay(etDate(tEnd)))) continue;              // bowl-day recap covers it
+        await once(`${wk}~slot~${t0}`, async () => {
+          const picks = await picksOf(w), rk = ranksOf(scores), prev = log["~rkslot"] || {};
+          const when = sl.length === 1 ? matchup(sl[0], cfg) : `the ${etTime(t0).replace(" ET", "")} games`;
+          for (const uid of players) {
+            const mine = picks[uid] || {}; let wn = 0, ls = 0, pu = 0;
+            sl.forEach((x) => { const p = mine[x.id], r = res[x.id]; if (!done(p, cfg)) return; if (r === "push") pu++; else if (p.side === r) wn++; else ls++; });
+            if (!wn && !ls && !pu) continue;                                        // no picks in this set
+            const now = rk[uid], was = prev[uid], up = now && was && now < was && now <= 3;
+            let title;
+            if (sl.length === 1) { const p = mine[sl[0].id], team = p.side === "home" ? (sl[0].homeAbbrev || sl[0].home) : p.side === "away" ? (sl[0].awayAbbrev || sl[0].away) : "draw";
+              title = pu ? `➖ ${when} landed on the number` : p.side === "draw" ? (wn ? `✅ Your draw call in ${when} came in` : `❌ ${when} didn't end in a draw`) : wn ? `✅ Your ${team} pick won` : `❌ Your ${team} pick lost`; }
+            else title = `${wn >= ls ? "✅" : "❌"} You went ${wn}–${ls}${pu ? `–${pu}` : ""} in ${when}`;
+            const body = `${gname} · ${cfg.name}${up ? `: you moved up to ${ord(now)}${now === 1 ? " 👑" : ""}.` : now ? `: you're ${ord(now)}.` : "."}`;
+            await send(uid, "games", { title, body, url: at(uid, w), tag: `slot-${gid}-${pid}-${wk}` });
+          }
+          log["~rkslot"] = rk;
+        });
+      }
+    }
+
     // 📊 Bowl-day recap: once every bowl that day is final
     if (cfg.bowl) {
       const days = [...new Set(list.map((x) => etDate(x.ts)))];
@@ -374,5 +407,7 @@ async function worker() {
 await Promise.all(Array.from({ length: 8 }, worker));
 if (late) console.log(`::warning title=Scorecery alerts::ran out of time and dropped ${late} alerts`);
 for (const [p, v] of LOGS) { try { await db.ref(p).set(v); } catch (e) { console.warn("log save failed", p, e.message); } }
+// Health check for the owner's Me tab: when alerts last finished a pass, and how it went.
+if (!DRY) await db.ref("ops/health/notify").set({ t: Date.now(), sent, skipped, groups: gids.length, late: late || null }).catch(() => {});
 console.log(`done: ${sent} sent, ${skipped} skipped (no phone or muted), ${gids.length} groups`);
 process.exit(0);
