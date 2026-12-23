@@ -1,6 +1,6 @@
 /* Scorecery private pools.
    A group is private when its admin turns on "Private group" (groups/<id>/private) or when
-   it runs a pool that is always private (the Deathpool). A private group is left out of
+   it runs a pool that is always private (the Deadpool). A private group is left out of
    Find a group and the public lists on Home, and its pool pages open only for members
    and admins. Everyone else sees an invite-only screen in place of the pool.
    Every pool page opened for a group also asks search engines not to list it. */
