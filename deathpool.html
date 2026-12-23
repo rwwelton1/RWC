@@ -191,7 +191,7 @@ function syncScores(){
 }
 
 // ── Saving ───────────────────────────────────────────────
-function makePick(n, uid, name, born){
+function makePick(n, uid, name, born, qid){
   if(PAST) return "Past seasons are view-only.";
   if(draftClosed()&&!ST.admin) return "Picks closed at the end of draft day.";
   name=String(name||"").trim().replace(/\s+/g," ");
@@ -206,12 +206,68 @@ function makePick(n, uid, name, born){
   var haveYoung=mine.filter(function(p){ var b=ageOn(p.born,draftDay()); return b!=null&&b<N("youngMax"); }).length;
   var need=N("youngCount")-haveYoung, left=N("rounds")-mine.length;
   if(need>0&&a>=N("youngMax")&&need>=left) return (uid===ST.me?"You":nameOf(uid))+" still need"+(uid===ST.me?"":"s")+" "+need+" pick"+(need>1?"s":"")+" under "+N("youngMax")+", and only "+left+" pick"+(left>1?"s are":" is")+" left.";
-  var rec={uid:uid, name:name, born:born, at:Date.now(), by:ST.me};
+  if(qid&&ST.pkSug&&ST.pkSug[qid]&&ST.pkSug[qid].dead) return name+" has already died.";
+  var rec={uid:uid, name:name, born:born, at:Date.now(), by:ST.me}; if(qid) rec.qid=qid;
   ST.picks[n]=rec; draw();
   DB.ref(BASE+"/picks/"+n).set(rec).catch(function(){ toast("Could not save the pick"); delete ST.picks[n]; draw(); });
   return "";
 }
 function saveMeta(k,v){ ST.meta[k]=v; draw(); DB.ref(BASE+"/meta/"+k).set(v==null||v===""?null:v).catch(function(){ toast("Only the commissioner can change that"); }); }
+
+// ── Wikidata: birth dates when drafting, and deaths to confirm ────────────
+// Wikidata is the free, open database behind Wikipedia (CC0), made for apps to read.
+// A pick matched there carries its id (qid). Once Wikidata lists a death, the pool shows
+// it as waiting; it scores only after the commissioner checks AP News and confirms.
+var WD="https://www.wikidata.org/w/api.php?format=json&origin=*&";
+function wdClaim(ent,p){ var c=((ent&&ent.claims)||{})[p]||[]; var best=c.filter(function(x){ return x.rank==="preferred"; })[0]||c.filter(function(x){ return x.rank!=="deprecated"; })[0];
+  return best&&best.mainsnak&&best.mainsnak.datavalue?best.mainsnak.datavalue.value:null; }
+function wdDate(ent,p){ var v=wdClaim(ent,p); if(!v||!v.time) return null; var m=/^\+?(\d{4})-(\d{2})-(\d{2})/.exec(v.time); if(!m) return null;
+  return {date:m[1]+"-"+m[2]+"-"+m[3], exact:(v.precision||0)>=11}; }
+function wdHuman(ent){ return (((ent&&ent.claims)||{}).P31||[]).some(function(c){ return c.mainsnak&&c.mainsnak.datavalue&&c.mainsnak.datavalue.value.id==="Q5"; }); }
+function wdGet(ids){ return fetch(WD+"action=wbgetentities&props=claims|descriptions|labels|sitelinks&sitefilter=enwiki&languages=en&ids="+ids.join("|")).then(function(r){ return r.json(); }).then(function(j){ return j.entities||{}; }); }
+var _wdT=null, _wdQ="";
+function wdSuggest(q){
+  q=String(q||"").trim(); var box=document.getElementById("pk-sug"); if(!box) return;
+  ST.pkQid=null; if(q.length<3||typeof fetch!=="function"){ box.innerHTML=""; return; }
+  clearTimeout(_wdT); _wdT=setTimeout(function(){ _wdQ=q;
+    fetch(WD+"action=wbsearchentities&type=item&language=en&uselang=en&limit=8&search="+encodeURIComponent(q)).then(function(r){ return r.json(); }).then(function(j){
+      var ids=(j.search||[]).map(function(s){ return s.id; }); if(!ids.length||_wdQ!==q) return {};
+      return wdGet(ids).then(function(ents){ return {ids:ids, ents:ents}; });
+    }).then(function(res){
+      var b=document.getElementById("pk-sug"); if(!b||_wdQ!==q||!res||!res.ids) return;
+      var L=res.ids.map(function(id){ return res.ents[id]; }).filter(function(e){ return e&&wdHuman(e); }).slice(0,5);
+      ST.pkSug={}; 
+      b.innerHTML=L.length?'<div class="list" style="margin:6px 0 2px">'+L.map(function(e){
+        var nm=((e.labels||{}).en||{}).value||e.id, ds=((e.descriptions||{}).en||{}).value||"", bo=wdDate(e,"P569"), de=wdDate(e,"P570"), wiki=!!((e.sitelinks||{}).enwiki);
+        ST.pkSug[e.id]={name:nm, born:bo&&bo.exact?bo.date:"", dead:de?de.date:""};
+        return '<div class="li" '+(de?'style="opacity:.55"':'data-wd="'+e.id+'" style="cursor:pointer"')+'><div class="grow"><div class="nm">'+x(nm)+(wiki?'<span class="chip" style="color:#2563eb">Wikipedia</span>':'')+'</div><div class="sub">'+x(ds)+(bo?' &middot; born '+(bo.exact?fmtDate(bo.date):bo.date.slice(0,4)+' (year only)'):'')+(de?' &middot; died '+(de.exact?fmtDate(de.date):de.date.slice(0,4)):'')+'</div></div></div>';
+      }).join('')+'</div><div class="note">Tap the right person to fill in the birth date.</div>':'<div class="note" style="margin-top:4px">No match on Wikipedia. Type the birth date, and the commissioner checks deaths by hand.</div>';
+    }).catch(function(){ var b2=document.getElementById("pk-sug"); if(b2) b2.innerHTML=''; });
+  },350);
+}
+// Deaths Wikidata lists for this pool's picks, kept until the commissioner confirms or clears them.
+ST.wdDead={}; var _wdLast=0;
+function wdCheckDeaths(force){
+  if(PAST||!DB||typeof fetch!=="function") return; if(!force&&Date.now()-_wdLast<10*60e3) return; _wdLast=Date.now();
+  var want={}; Object.keys(ST.picks).forEach(function(n){ var p=ST.picks[n]; if(p&&p.qid&&!(ST.deaths[n]&&ST.deaths[n].died)) want[p.qid]=(want[p.qid]||[]).concat(+n); });
+  var ids=Object.keys(want); if(!ids.length) return;
+  var chunks=[]; for(var i=0;i<ids.length;i+=50) chunks.push(ids.slice(i,i+50));
+  Promise.all(chunks.map(function(c){ return wdGet(c).catch(function(){ return {}; }); })).then(function(rs){
+    var found={}; rs.forEach(function(ents){ Object.keys(ents).forEach(function(id){ var de=wdDate(ents[id],"P570"); if(de) (want[id]||[]).forEach(function(n){ found[n]={died:de.date, exact:de.exact}; }); }); });
+    ST.wdDead=found; scheduleDraw();
+  });
+}
+function pendingDeaths(){ return Object.keys(ST.wdDead||{}).map(Number).filter(function(n){ return ST.picks[n]&&!(ST.deaths[n]&&ST.deaths[n].died)&&!(Date.now()-Number((ST.meta.wdSkip||{})[n]||0)<2*864e5); }); }
+function apLink(name){ return "https://apnews.com/search?q="+encodeURIComponent('"'+name+'"'); }
+function renderPending(){
+  var P=pendingDeaths(); if(!P.length) return '';
+  var h='<div class="card" style="border-color:#b91c1c"><div class="h">Deaths to confirm</div><div class="note" style="margin-bottom:6px">Wikipedia lists '+(P.length===1?'this death':'these deaths')+'. '+(ST.admin?'Check that AP News reported it, then confirm to score it.':'It scores once the commissioner confirms AP News reported it.')+'</div><div class="list">';
+  P.forEach(function(n){ var p=ST.picks[n], w=ST.wdDead[n], a=ageOn(p.born,w.died), inWin=w.died>=seasonStart()&&w.died<=seasonEnd();
+    h+='<div class="li" style="flex-wrap:wrap"><div class="grow"><div class="nm">'+x(p.name)+'</div><div class="sub">'+pem(p.uid)+x(nameOf(p.uid))+' &middot; died '+fmtDate(w.died)+(w.exact?'':' (date not exact)')+(a!=null?' at '+a:'')+(inWin?'':' &middot; outside the season, won&rsquo;t count')+'</div></div>'+
+      '<div class="row" style="gap:6px;width:100%;margin-top:6px"><a class="btn sm" href="'+apLink(p.name)+'" target="_blank" rel="noopener">Check AP News</a>'+
+      (ST.admin?'<button class="btn gold sm" data-wd-ok="'+n+'"'+(w.exact?'':' disabled')+'>AP reported it</button><button class="btn sm" data-wd-skip="'+n+'">Not yet</button>':'')+'</div></div>'; });
+  return h+'</div></div>';
+}
 
 // Save the finished season to past/<year>, check the copy, then clear the board.
 function startNewSeason(){
@@ -278,7 +334,7 @@ function renderDraft(){
   return h;
 }
 function pickForm(n, uid, name, born){
-  return '<div style="margin-top:9px"><input class="in" id="pk-name" placeholder="Full name" autocomplete="off" autocorrect="off" value="'+x(name)+'">'+
+  return '<div style="margin-top:9px"><input class="in" id="pk-name" placeholder="Start typing a famous person&rsquo;s name" autocomplete="off" autocorrect="off" value="'+x(name)+'"><div id="pk-sug"></div>'+
     '<div class="row" style="margin-top:7px"><label class="sub" for="pk-born" style="flex-shrink:0">Born</label><input class="in grow" id="pk-born" type="date" value="'+x(born)+'"></div>'+
     '<div class="err" id="pk-err"></div><button class="btn gold" style="width:100%;margin-top:4px" data-pick="'+n+'" data-uid="'+x(uid)+'">'+(name?'Save pick':'Draft this person')+'</button></div>';
 }
@@ -295,7 +351,7 @@ function renderSetup(){
   return h+'</div>';
 }
 function renderScores(){
-  var h='', o=order();
+  var h=renderPending(), o=order();
   h+='<div class="note" style="margin:0 2px 10px">'+(ST.admin?'Tap a pick to mark a death. ':'')+windowText()+'</div>';
   o.forEach(function(u){
     var ps=picksOf(u), r=table().filter(function(t){return t.uid===u;})[0]||{pts:0,deaths:0};
@@ -311,7 +367,7 @@ function renderScores(){
   return h;
 }
 function renderStandings(){
-  var T=table(), m=money(), h=seasonOver()?'<div class="card note" style="margin-bottom:10px">&#127937; Final &middot; the '+x(String(M("season")))+' season ended December 31.</div>':'';
+  var T=table(), m=money(), h=renderPending()+(seasonOver()?'<div class="card note" style="margin-bottom:10px">&#127937; Final &middot; the '+x(String(M("season")))+' season ended December 31.</div>':'');
   h+='<div class="list">';
   var rk=0; T.forEach(function(r,i){ if(i===0||r.pts!==T[i-1].pts||r.tb!==T[i-1].tb) rk=i+1;
     h+='<div class="stand'+(r.uid===ST.me?' me" style="background:var(--gold-bg)':'')+'"><span class="rk">'+rk+'</span><div class="grow"><div class="nm">'+pem(r.uid)+x(nameOf(r.uid))+'</div><div class="sub">'+r.deaths+' death'+(r.deaths===1?'':'s')+
@@ -351,6 +407,7 @@ function rulesList(){
   R.push("Every pick must be at least "+N("minAge")+" on draft day"+(N("youngCount")>0?", and "+(N("youngCount")===1?"one pick":N("youngCount")+" picks")+" per player must be under "+N("youngMax"):"")+".");
   R.push("The season runs from January 1, or draft day if that's later, through December 31. "+windowText());
   R.push("Picks close at the end of draft day.");
+  R.push("A death counts once AP News reports it. Picks matched on Wikipedia are watched for you, and the commissioner confirms each one.");
   String(M("house")||"").split(/\n/).map(function(l){ return l.trim(); }).filter(Boolean).forEach(function(l){ R.push(l); });
   return R;
 }
@@ -372,6 +429,8 @@ function renderRules(){
 }
 function draw(){
   var root=document.getElementById("root"); if(!root) return;
+  var _pn=document.getElementById("pk-name"), _pb=document.getElementById("pk-born"), _ps=document.getElementById("pk-sug"), _pbtn=document.querySelector("[data-pick]");
+  var keep=_pn&&_pbtn?{n:_pbtn.getAttribute("data-pick"), name:_pn.value, born:_pb?_pb.value:"", sug:_ps?_ps.innerHTML:"", focus:document.activeElement===_pn}:null;
   var h=topbar()+'<div class="wrap">';
   if(!ST.loaded) h+='<div class="lock note">Loading&hellip;</div>';
   else if(!ST.me) h+='<div class="lock"><div style="font-size:34px">&#128274;</div><b>Sign in to open this pool</b><div class="note">This pool is invite only. Sign in on <a href="index.html" style="text-decoration:underline">Scorecery Home</a> with the account your group knows.</div></div>';
@@ -383,12 +442,25 @@ function draw(){
   else if(ST.page==="search") h+=renderSearch();
   else h+=renderRules();
   root.innerHTML=h+'</div>';
+  if(keep){ var b2=document.querySelector("[data-pick]"); if(b2&&b2.getAttribute("data-pick")===keep.n){ var n2=document.getElementById("pk-name"), bb=document.getElementById("pk-born"), sg2=document.getElementById("pk-sug");
+    if(n2&&keep.name&&!n2.value) n2.value=keep.name; if(bb&&keep.born&&!bb.value) bb.value=keep.born; if(sg2&&keep.sug) sg2.innerHTML=keep.sug; if(n2&&keep.focus) n2.focus(); } }
   if(ST.loaded&&ST.allowed) syncScores();
 }
 var _dt=null; function scheduleDraw(){ clearTimeout(_dt); _dt=setTimeout(draw,30); }
 
 // ── Taps ─────────────────────────────────────────────────
 document.addEventListener("click",function(e){
+  var wd=e.target&&e.target.closest?e.target.closest("[data-wd],[data-wd-ok],[data-wd-skip]"):null;
+  if(wd){
+    if(wd.hasAttribute("data-wd")){ var q=wd.getAttribute("data-wd"), sg=(ST.pkSug||{})[q]; if(!sg) return; ST.pkQid=q;
+      var ni=document.getElementById("pk-name"), bi=document.getElementById("pk-born"); if(ni) ni.value=sg.name; if(bi&&sg.born) bi.value=sg.born;
+      var bx=document.getElementById("pk-sug"); if(bx) bx.innerHTML='<div class="note" style="margin-top:4px">&#10003; Matched on Wikipedia'+(sg.born?'':'. Add the birth date, since Wikipedia has only the year')+'. Deaths for this pick are found for you.</div>'; return; }
+    if(!ST.admin) return;
+    if(wd.hasAttribute("data-wd-ok")){ var n5=+wd.getAttribute("data-wd-ok"), w5=ST.wdDead[n5]; if(!w5) return;
+      ST.deaths[n5]={died:w5.died, by:ST.me, at:Date.now(), src:"wikidata", ap:true};
+      DB.ref(BASE+"/deaths/"+n5).set(ST.deaths[n5]).catch(function(){ toast("Only the commissioner can enter deaths"); }); toast("&#10003; Scored"); draw(); return; }
+    if(wd.hasAttribute("data-wd-skip")){ var n6=wd.getAttribute("data-wd-skip"); var sk=Object.assign({},ST.meta.wdSkip||{}); sk[n6]=Date.now(); saveMeta("wdSkip",sk); toast("Hidden for 2 days, then it asks again"); return; }
+  }
   var ns=e.target&&e.target.closest?e.target.closest("[data-new-season]"):null;
   if(ns&&ST.admin&&!PAST){ startNewSeason(); return; }
   var rs=e.target&&e.target.closest?e.target.closest("[data-rule-set],[data-rule-reset]"):null;
@@ -400,9 +472,10 @@ document.addEventListener("click",function(e){
   if(t.hasAttribute("data-pg")){ ST.page=t.getAttribute("data-pg"); ST.editN=null; ST.dieN=null; draw(); window.scrollTo(0,0); return; }
   if(t.hasAttribute("data-pick")){ var n=+t.getAttribute("data-pick"), u=t.getAttribute("data-uid");
     if(!(ST.admin||(u===ST.me&&nextPick()===n))){ toast("It isn&rsquo;t your turn"); return; }
-    var err=makePick(n,u,(document.getElementById("pk-name")||{}).value,(document.getElementById("pk-born")||{}).value);
+    var _nm=(document.getElementById("pk-name")||{}).value, _q=ST.pkQid&&ST.pkSug&&ST.pkSug[ST.pkQid]&&ST.pkSug[ST.pkQid].name===String(_nm||"").trim()?ST.pkQid:(ST.editN===n&&ST.picks[n]&&ST.picks[n].name===String(_nm||"").trim()?ST.picks[n].qid:null);
+    var err=makePick(n,u,_nm,(document.getElementById("pk-born")||{}).value,_q);
     if(err){ var el=document.getElementById("pk-err"); if(el) el.textContent=err; return; }
-    if(ST.editN===n) ST.editN=null; toast("&#10003; Drafted"); draw(); return; }
+    ST.pkQid=null; if(ST.editN===n) ST.editN=null; toast("&#10003; Drafted"); draw(); return; }
   if(t.hasAttribute("data-edit")){ ST.editN=+t.getAttribute("data-edit"); ST.page="draft"; draw(); window.scrollTo(0,0); return; }
   if(t.hasAttribute("data-cancel")){ ST.editN=null; draw(); return; }
   if(t.hasAttribute("data-del")){ var dn=+t.getAttribute("data-del"); if(!confirm("Remove pick "+(dn+1)+"?")) return; delete ST.picks[dn]; ST.editN=null; DB.ref(BASE+"/picks/"+dn).remove().catch(function(){}); draw(); return; }
@@ -425,7 +498,8 @@ document.addEventListener("change",function(e){
   if(t.id==="m-draft") saveMeta("draftDate",t.value||null);
 });
 document.addEventListener("input",function(e){
-  var t=e.target; if(!t||t.id!=="s-q") return; ST.q=t.value;
+  var t=e.target; if(t&&t.id==="pk-name"){ wdSuggest(t.value); return; }
+  if(!t||t.id!=="s-q") return; ST.q=t.value;
   var pos=t.selectionStart; draw(); var n=document.getElementById("s-q"); if(n){ n.focus(); try{ n.setSelectionRange(pos,pos); }catch(_){} }
 });
 
@@ -463,6 +537,7 @@ function start(user){
     DB.ref(BASE+"/meta").on("value",function(s){ ST.meta=s.val()||{}; scheduleDraw(); });
     DB.ref(BASE+"/picks").on("value",function(s){ var v=s.val()||{}; ST.picks={}; Object.keys(v).forEach(function(k){ if(v[k]) ST.picks[+k]=v[k]; }); scheduleDraw(); });
     DB.ref(BASE+"/deaths").on("value",function(s){ ST.deaths=s.val()||{}; scheduleDraw(); });
+    setTimeout(function(){ wdCheckDeaths(true); },1500); setInterval(function(){ wdCheckDeaths(false); },10*60e3);
     });
   }).catch(function(){ ST.loaded=true; draw(); });
 }
