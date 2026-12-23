@@ -96,6 +96,7 @@
     field:'<circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/>',
     search:'<circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/>',
     rules:'<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 12h6M10 16h6"/>',
+    obit:'<path d="M6 21V10a6 6 0 0 1 12 0v11z"/><path d="M4 21h16M12 9v6M9.5 11.5h5"/>',
     dot:'<circle cx="12" cy="12" r="4"/>'
   };
   function pick(t){
@@ -109,6 +110,7 @@
     if(/chat|talk/.test(t)) return IC.chat;
     if(/team/.test(t)) return IC.teams;
     if(/field|player|golfer|draft/.test(t)) return IC.field;
+    if(/obit|memorial/.test(t)) return IC.obit;
     if(/search|find/.test(t)) return IC.search;
     if(/rule|how to|about/.test(t)) return IC.rules;
     return IC.dot;
