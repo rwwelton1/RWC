@@ -141,7 +141,7 @@ function showProfileModal() {
   el.innerHTML =
     '<div class="auth-modal-box" style="max-width:320px;padding:20px">' +
       '<button class="auth-modal-close" id="pm-close">&#10005;</button>' +
-      '<div id="pm-hd" style="font-size:13px;font-weight:900;color:var(--text);margin-bottom:4px"><span class="pem">' + (u.emoji||"&#127919;") + "</span> " + x(u.username) + "</div>" +
+      '<div id="pm-hd" style="font-size:13px;font-weight:900;color:var(--text);margin-bottom:4px">' + (typeof myAvatar==="function"?myAvatar():'<span class="pem">'+(u.emoji||"&#127919;")+'</span>') + " " + x(u.username) + "</div>" +
       '<div style="font-size:11px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;margin-bottom:16px">Your Account</div>' +
       '<div class="auth-field"><label class="auth-label">Change Username</label>' +
       '<input class="auth-input" id="pm-username-input" type="text" value="' + x(u.username) + '" autocorrect="off" autocapitalize="off" spellcheck="false" maxlength="30"></div>' +

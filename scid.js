@@ -14,6 +14,9 @@
     logo:function(u){ var r=rec(u); return r&&r.l||""; },
     // The profile sheet calls this when a player changes their own picture.
     set:function(u,l){ if(!u) return; if(l){ var r={l:l}; MAP[u]=r; MAP[String(u).toLowerCase()]=r; } else { delete MAP[u]; delete MAP[String(u).toLowerCase()]; } try{ localStorage.setItem(KEY,JSON.stringify(MAP)); }catch(e){} },
+    // A round avatar box (podium, board, member chip) shows the logo filling it, else the fallback (the badge emoji).
+    pic:function(u, fallback){ var l=this.logo(u); if(!l) return fallback==null?"":fallback;
+      return '<img class="sc-pic" src="'+src(l).replace(/"/g,"&quot;")+'" alt="" loading="lazy" style="width:82%;height:82%;object-fit:contain;vertical-align:middle">'; },
     avatar:function(u){
       var l=this.logo(u); if(!l) return "";
       return '<span class="pem pem-logo" style="display:inline-flex;align-items:center;justify-content:center;width:1.25em;height:1.25em;vertical-align:-.25em;margin-right:3px">'+
