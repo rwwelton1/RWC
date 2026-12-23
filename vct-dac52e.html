@@ -132,7 +132,7 @@ var MASTER_UID="SJr0tv9puDcNZLAcNy1ErOUGijg1";
 var BASE=GROUP_ID?"groups/"+GROUP_ID+"/data/deathpool":null;
 // Each pool's rules live at <base>/meta and the commissioner edits them on the Rules tab.
 // These defaults come from the 2027 Ventry Court sheet.
-var DEF={season:2027, rounds:11, bench:0, keepers:0, buyIn:25, base:100, minAge:21, youngMax:40, youngCount:1, over:"neg", fame:"known", clock:0,
+var DEF={season:2027, rounds:11, bench:0, keepers:0, buyIn:25, base:100, minAge:21, youngMax:40, youngCount:1, over:"neg", fame:"wiki", challenges:"on", clock:0,
   bonusFirst:15, bonusYoung:15, bonusMost:15,
   house:"Celebrity status needs 5 of the other 9 players to agree.\nHumans only.\nSecond place keeps the spreadsheet next year.\nThe draft order is drawn from a hat.\nA player who scores nothing brings beer to the next poker night.\nNo killing."};
 var ST={page:"standings", me:null, group:null, players:[], names:{}, meta:{}, picks:{}, deaths:{}, loaded:false, allowed:false, admin:false, q:"", status:"all", sort:"pts", open:{}};
@@ -164,6 +164,56 @@ function seasonOver(){ return !!PAST||todayStr()>seasonEnd(); }
 // Picks close at the end of draft day. The commissioner can still fix a pick after.
 // Picks close when draft day ends, unless the commissioner has started the draft and it's still
 // going: a started draft stays open until the last pick.
+// Challenge votes: any player can say a pick isn't a celebrity. If most teams agree, the pick is struck
+// and that team picks again. Everything lives under playerparts/<uid> (dpChal, dpVote, dpStruck), which
+// every player may write, so no new database rule is needed.
+function chalOn(){ return M("challenges")!=="off"; }
+function parts(u){ return (ST.parts||{})[u]||{}; }
+function struckRec(n){ var hit=null; Object.keys(ST.parts||{}).forEach(function(u){ var r=(parts(u).dpStruck||{})[n]; if(r&&r.season===N("season")&&String(r.live||"")===String(ST.meta.live||"")&&(!hit||r.at>hit.at)) hit=r; }); return hit; }
+function struckNames(){ var out={}; Object.keys(ST.parts||{}).forEach(function(u){ var S=parts(u).dpStruck||{}; Object.keys(S).forEach(function(k){ var r=S[k]; if(r&&r.season===N("season")&&String(r.live||"")===String(ST.meta.live||"")) out[normName(r.name)]=r; }); }); return out; }
+function struckOf(u){ var out=[]; Object.keys(ST.parts||{}).forEach(function(v){ var S=parts(v).dpStruck||{}; Object.keys(S).forEach(function(k){ var r=S[k]; if(r&&r.uid===u&&r.season===N("season")&&String(r.live||"")===String(ST.meta.live||"")) out.push(r); }); }); return out.sort(function(a,b){ return a.at-b.at; }); }
+// A slot struck after the whole draft was done reopens with no clock; its team picks again when ready.
+function reopenAfter(n){ if(n<0||ST.picks[n]) return false; var r=struckRec(n); return !!(r&&r.after); }
+function lastStrikeAt(){ var m=0; Object.keys(ST.parts||{}).forEach(function(u){ var S=parts(u).dpStruck||{}; Object.keys(S).forEach(function(k){ var r=S[k]; if(r&&r.season===N("season")&&r.at>m) m=r.at; }); }); return m; }
+function openChal(n){ var p=ST.picks[n]; if(!p) return null; var hit=null; Object.keys(ST.parts||{}).forEach(function(u){ var c=(parts(u).dpChal||{})[n]; if(c&&!c.done&&c.name===p.name&&(!hit||c.at<hit.at)) hit={by:u, at:c.at, name:c.name, n:n}; }); return hit; }
+function openChals(){ return Object.keys(ST.picks).map(Number).map(openChal).filter(Boolean).sort(function(a,b){ return a.at-b.at; }); }
+function chalVotes(n){ var p=ST.picks[n], out=[], keep=[], mine=""; if(!p) return {out:out, keep:keep, need:1, mine:mine};
+  // The team that made the pick doesn't vote on it; a majority of the other teams decides, as in the sheet's rule.
+  order().forEach(function(u){ if(u===p.uid) return; var v=(parts(u).dpVote||{})[n]; if(!v||v.name!==p.name) return; if(v.v==="out") out.push(u); else if(v.v==="keep") keep.push(u); if(u===ST.me) mine=v.v; });
+  var T=Math.max(1,order().length-(order().indexOf(p.uid)>=0?1:0)); return {out:out, keep:keep, need:Math.floor(T/2)+1, teams:T, mine:mine}; }
+function canChallenge(n){ var p=ST.picks[n]; if(!p||!chalOn()||PAST||seasonOver()||!ST.allowed||!ST.me) return false;
+  if(p.uid===ST.me||p.keeper||ST.deaths[n]||openChal(n)) return false; return order().indexOf(ST.me)>=0||ST.admin; }
+function startChallenge(n){ if(!canChallenge(n)) return; var p=ST.picks[n], at=Date.now();
+  ST.parts=ST.parts||{}; var me=ST.parts[ST.me]=ST.parts[ST.me]||{}; me.dpChal=me.dpChal||{}; me.dpChal[n]={name:p.name, at:at};
+  var up={}; up["dpChal/"+n]={name:p.name, at:at};
+  if(order().indexOf(ST.me)>=0){ me.dpVote=me.dpVote||{}; me.dpVote[n]={v:"out", name:p.name, at:at}; up["dpVote/"+n]={v:"out", name:p.name, at:at}; }
+  draw(); DB.ref(BASE+"/playerparts/"+ST.me).update(up).then(function(){ toast("Challenge started. Everyone can vote on "+x(p.name)+"."); settleChal(n); }).catch(function(){ toast("Could not start the challenge"); }); }
+function castVote(n,v){ var p=ST.picks[n]; if(!p||!openChal(n)||order().indexOf(ST.me)<0||p.uid===ST.me) return; ST.parts=ST.parts||{}; var me=ST.parts[ST.me]=ST.parts[ST.me]||{}; me.dpVote=me.dpVote||{};
+  var rec={v:v, name:p.name, at:Date.now()}; me.dpVote[n]=rec; draw();
+  DB.ref(BASE+"/playerparts/"+ST.me+"/dpVote/"+n).set(rec).then(function(){ settleChal(n); }).catch(function(){ toast("Could not save your vote"); }); }
+// Strike or keep once the votes decide it (or the commissioner does). Safe to run from any phone, more than once.
+function settleChal(n, force, quiet){ var c=openChal(n), p=ST.picks[n]; if(!c||!p) return; var V=chalVotes(n), res=force||(V.out.length>=V.need?"out":(V.teams-V.keep.length<V.need?"kept":""));
+  if(!res) return;
+  var done={name:c.name, at:c.at, done:res, settledAt:Date.now(), by:force?ST.me:"vote"};
+  if(res==="kept"){ DB.ref(BASE+"/playerparts/"+c.by+"/dpChal/"+n).set(done).catch(function(){}); if(!quiet) toast(x(p.name)+" stays. The league kept the pick."); return; }
+  var after=nextPick()<0;   // the draft was already finished
+  var rec={uid:p.uid, name:p.name, at:Date.now(), out:V.out.length, keep:V.keep.length, after:after, season:N("season"), live:ST.meta.live||"", by:force?ST.me:"vote"};
+  DB.ref(BASE+"/picks/"+n).transaction(function(cur){ return cur&&cur.name===p.name?null:undefined; }).then(function(r){
+    if(!r||!r.committed) return;
+    var up={}; up[p.uid+"/dpStruck/"+n]=rec; up[c.by+"/dpChal/"+n]=done;
+    return DB.ref(BASE+"/playerparts").update(up).then(function(){ toast(x(p.name)+" was voted out. "+x(p.uid===ST.me?"You pick":nameOf(p.uid)+" picks")+" again."); });
+  }).catch(function(){ toast("Could not strike the pick"); }); }
+function renderChals(){
+  if(PAST||!chalOn()) return ''; var L=openChals(); if(!L.length) return '';
+  return L.map(function(c){ var p=ST.picks[c.n], V=chalVotes(c.n), voter=order().indexOf(ST.me)>=0&&p.uid!==ST.me;
+    return '<div class="card" style="padding:10px 12px;border:2px solid #b91c1c;background:#fff7f7"><div style="font-weight:900;font-size:15px">Is '+x(p.name)+' a celebrity?</div>'+
+      '<div class="sub" style="margin-top:2px">'+x(c.by===ST.me?'You':nameOf(c.by))+' challenged '+x(p.uid===ST.me?'your':nameOf(p.uid)+'&rsquo;s')+' pick. If '+V.need+' of the other '+V.teams+' teams vote not a celebrity, it&rsquo;s struck and '+x(p.uid===ST.me?'you pick':nameOf(p.uid)+' picks')+' again.</div>'+
+      '<div style="margin:6px 0;font-size:13px"><b>'+V.out.length+'</b> not a celebrity &middot; <b>'+V.keep.length+'</b> keep</div>'+
+      (voter?'<div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm'+(V.mine==="out"?' gold':'')+'" data-vote="'+c.n+'|out" aria-pressed="'+(V.mine==="out")+'">Not a celebrity</button><button class="btn sm'+(V.mine==="keep"?' gold':'')+'" data-vote="'+c.n+'|keep" aria-pressed="'+(V.mine==="keep")+'">Keep</button></div>':'')+
+      (ST.admin?'<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"><span class="sub">Commissioner:</span><button class="btn sm" data-chal-force="'+c.n+'|out">Strike now</button><button class="btn sm" data-chal-force="'+c.n+'|kept">Keep it</button></div>':'')+'</div>'; }).join('');
+}
+function renderRepick(){ if(PAST) return ''; var np=nextPick(); if(np<0||!reopenAfter(np)) return ''; var sl=slotOf(np); if(!sl) return ''; var r=struckRec(np);
+  return '<div class="card" style="padding:10px 12px;background:var(--gold-bg);border-color:var(--gold-dark)"><b>'+x(r.name)+' was voted out.</b> <span class="note">'+(sl.uid===ST.me?'Pick again on the Draft tab, any time. There&rsquo;s no clock.':x(nameOf(sl.uid))+' picks again, with no clock.')+'</span></div>'; }
 function draftClosed(){ if(PAST||seasonOver()) return true; if(ST.meta.live&&nextPick()>=0) return false; return !!(ST.meta.draftDate&&todayStr()>ST.meta.draftDate); }
 
 // ── Draft order (snake) ──────────────────────────────────
@@ -197,7 +247,8 @@ function deathOf(n){ var d=ST.deaths[n]; if(!d||!d.died) return null; var p=ST.p
   if(d.died<seasonStart()||d.died>seasonEnd()) return null;
   return d; }
 // A bench player scores only after being promoted, for a death on or after the promotion day.
-function promoOf(n){ return (ST.promos||{})[n]||null; }
+function promoOf(n){ var p=ST.picks[n]; return (p&&p.promo)||(ST.promos||{})[n]||null; }
+function allPromos(){ var o=Object.assign({},ST.promos||{}); Object.keys(ST.picks).forEach(function(k){ var p=ST.picks[k]; if(p&&p.promo) o[k]=p.promo; }); return o; }
 function benchDiedBenched(n){ if(!isBenchPick(n)) return false; var d=deathOf(n), pr=promoOf(n); return !!(d&&!(pr&&d.died>=pr.at)); }
 function onRoster(n){ return !isBenchPick(n)||!!promoOf(n); }
 function scoreOf(n){ var p=ST.picks[n], d=deathOf(n); if(!p||!d) return null; if(isBenchPick(n)){ var pr=promoOf(n); if(!pr||d.died<pr.at) return null; } var a=ageOn(p.born,d.died), ea=exactAge(p.born,d.died); if(a==null) return null;
@@ -250,12 +301,13 @@ function openSpots(u){ var ps=picksOf(u), dead=ps.filter(function(p){ return onR
   used=ps.filter(function(p){ return isBenchPick(p.n)&&promoOf(p.n); }).length; return Math.max(0,dead-used); }
 function canPromote(n){ var p=ST.picks[n]; if(!p||PAST||!isBenchPick(n)||promoOf(n)||deathOf(n)) return false; return (p.uid===ST.me||ST.admin)&&openSpots(p.uid)>0; }
 function promote(n){ if(!canPromote(n)) return; var p=ST.picks[n], taken={};
-  Object.keys(ST.promos||{}).forEach(function(k){ var pr=ST.promos[k]; if(pr&&pr.for!=null) taken[pr.for]=1; });
+  var AP=allPromos(); Object.keys(AP).forEach(function(k){ var pr=AP[k]; if(pr&&pr.for!=null) taken[pr.for]=1; });
   var dead=picksOf(p.uid).filter(function(q){ return onRoster(q.n)&&scoreOf(q.n)&&!taken[q.n]; })[0];
-  var rec={for:dead?dead.n:null, at:todayStr(), by:ST.me}; ST.promos=ST.promos||{}; ST.promos[n]=rec; draw();
-  DB.ref(BASE+"/promos/"+n).set(rec).then(function(){ toast("&#10003; "+x(p.name)+" moved up to the roster"); }).catch(function(){ delete ST.promos[n]; draw(); toast("Could not save that"); }); }
-function unpromote(n){ if(!ST.admin||PAST||!promoOf(n)) return; var keep=ST.promos[n]; delete ST.promos[n]; draw();
-  DB.ref(BASE+"/promos/"+n).remove().then(function(){ toast("Promotion undone"); }).catch(function(){ ST.promos[n]=keep; draw(); }); }
+  var rec={for:dead?dead.n:null, at:todayStr(), by:ST.me}; p.promo=rec; draw();
+  // Saved on the pick itself, which every player may write (the promos folder is commissioner-only).
+  DB.ref(BASE+"/picks/"+n+"/promo").set(rec).then(function(){ toast("&#10003; "+x(p.name)+" moved up to the roster"); }).catch(function(){ delete p.promo; draw(); toast("Could not save that"); }); }
+function unpromote(n){ if(!ST.admin||PAST||!promoOf(n)) return; var p=ST.picks[n], kp=p&&p.promo, keep=(ST.promos||{})[n]; if(p) delete p.promo; if(ST.promos) delete ST.promos[n]; draw();
+  Promise.all([DB.ref(BASE+"/picks/"+n+"/promo").remove(), keep?DB.ref(BASE+"/promos/"+n).remove():null]).then(function(){ toast("Promotion undone"); }).catch(function(){ if(p&&kp) p.promo=kp; if(keep) ST.promos[n]=keep; draw(); }); }
 function syncScores(){
   if(!DB||!BASE||!ST.allowed||PAST) return;
   var s={}; table().forEach(function(r){ s[r.uid]=r.pts; });
@@ -266,12 +318,13 @@ function syncScores(){
 // ── Saving ───────────────────────────────────────────────
 function checkPick(n, uid, name, born, qid){
   if(PAST) return "Past seasons are view-only.";
-  if(draftClosed()&&!ST.admin) return "Picks closed at the end of draft day.";
+  if(draftClosed()&&!ST.admin&&!(reopenAfter(n)&&uid===ST.me)) return "Picks closed at the end of draft day.";
   name=String(name||"").trim().replace(/\s+/g," ");
   if(name.length<2) return "Type the person's full name.";
   if(!pd(born)) return "Add their birth date.";
   var taken=takenBy(name, qid, n);
   if(taken) return name+" is already drafted.";
+  if(struckNames()[normName(name)]) return name+" was voted out as not a celebrity this season.";
   var a=ageOn(born, draftDay());
   if(a<0) return "That birth date is after the draft.";
   if(a<N("minAge")) return "Every pick must be at least "+N("minAge")+" on draft day.";
@@ -321,7 +374,7 @@ function queueDrop(uid, name){ if(uid!==ST.me) return; var q=myQueue(), l=String
 function clockMins(){ return N("clock"); }
 function lastPickAt(){ var m=0; Object.keys(ST.picks).forEach(function(k){ var p=ST.picks[k]; if(p&&p.at>m) m=p.at; }); return m; }
 function draftLive(){ return !!ST.meta.live&&!ST.meta.paused&&nextPick()>=0&&!draftClosed(); }
-function clockLeft(){ if(!clockMins()||!draftLive()) return null; var from=Math.max(Number(ST.meta.live)||0, Number(ST.meta.resumedAt)||0, lastPickAt()); return from+clockMins()*60e3-Date.now(); }
+function clockLeft(){ if(!clockMins()||!draftLive()||reopenAfter(nextPick())) return null; var from=Math.max(Number(ST.meta.live)||0, Number(ST.meta.resumedAt)||0, lastPickAt(), lastStrikeAt()); return from+clockMins()*60e3-Date.now(); }
 function fmtLeft(ms){ if(ms<=0) return "0:00"; var s=Math.ceil(ms/1000), h=Math.floor(s/3600), m=Math.floor((s%3600)/60), ss=s%60; return h?h+":"+String(m).padStart(2,"0")+":"+String(ss).padStart(2,"0"):m+":"+String(ss).padStart(2,"0"); }
 // When the clock runs out, the player on the clock gets the first person in their queue who
 // can still be drafted. Any open page can make that pick; the empty-pick check stops doubles.
@@ -332,7 +385,7 @@ function inPerson(){ return !!ST.meta.inPerson; }
 // At 0:00 the queue picks first; if no one there can be picked, the top available person on the
 // Big board (in list order) who fits the team's rules is picked. This runs in person too.
 function autoPick(){
-  var np=nextPick(); if(np<0||!ST.meta.live||ST.meta.paused||draftClosed()) return;
+  var np=nextPick(); if(np<0||!ST.meta.live||ST.meta.paused||draftClosed()||reopenAfter(np)) return;
   var sl=slotOf(np); if(!sl) return;
   var qsig=JSON.stringify(ST.queues[sl.uid]||[])+"|"+boardList().length;   // try again when the queue or the Big board changes
   if(ST._auto[np]&&!(ST._auto[np]==="empty"&&clockLeft()!=null&&clockLeft()<=0)&&!(ST._autoFail[np]!=null&&ST._autoFail[np]!==qsig)) return;
@@ -442,11 +495,14 @@ function renderTeam(u){
   return h+'<div class="list">'+teamSlots(u).map(function(s){ var p=s.p, a=p?ageOn(p.born,draftDay()):null, sl=p?slotOf(p.n):null, d=p?scoreOf(p.n):null, pr=p&&s.bench?promoOf(p.n):null, gone=p&&s.bench&&benchDiedBenched(p.n);
     var div=s.bench&&lastMain?'<div class="li" style="padding:4px 10px;background:var(--cream);font-size:11px;font-weight:900;color:var(--muted)">BENCH &middot; scores only after a promotion</div>':''; if(s.bench) lastMain=false;
     var lbl=s.bench?(pr?'Promoted':'Bench'):s.label;
+    var oc=p?openChal(p.n):null, cb=p&&!oc&&canChallenge(p.n)?'<button class="btn sm" data-chal="'+p.n+'" style="flex-shrink:0">Challenge</button>':'';
     var act=p&&s.bench?(canPromote(p.n)?'<button class="btn gold sm" data-promote="'+p.n+'">Promote</button>':(pr&&ST.admin&&!PAST?'<button class="btn sm" data-unpromote="'+p.n+'">Undo</button>':'')):'';
     return div+'<div class="li"'+(p?(d?' style="background:#e7e5e4;border-left:4px solid #3f3f46"':s.bench&&!pr?' style="opacity:.8"':''):' style="opacity:.6"')+'><span class="num" style="width:62px;text-align:left;'+(s.u40?'color:var(--blue)':pr?'color:#16a34a':'')+'">'+x(lbl)+'</span><div class="grow">'+
-      (p?'<div class="nm">'+x(p.name)+(a!=null?' &middot; '+a:'')+(p.keeper?'<span class="chip">Keeper</span>':'')+(d?'<span class="chip rip">RIP</span>':'')+(gone?'<span class="chip">Died on the bench</span>':'')+'</div><div class="sub">'+(d?'&#10013; Died '+fmtDate(d.died)+' at '+d.age+' &middot; ':'')+(sl.keeper?'Kept from last season':'Round '+sl.round+' &middot; pick '+(p.n+1))+(pr?' &middot; promoted '+fmtDate(pr.at):'')+'</div>':'<div class="sub" style="border:1.5px dashed var(--border2);border-radius:8px;padding:6px 8px">Empty</div>')+
-      '</div>'+(d?'<div class="pts">'+d.pts+'<small>pts</small></div>':'')+act+'</div>'; }).join('')+'</div>';
+      (p?'<div class="nm">'+x(p.name)+(a!=null?' &middot; '+a:'')+(p.keeper?'<span class="chip">Keeper</span>':'')+(d?'<span class="chip rip">RIP</span>':'')+(gone?'<span class="chip">Died on the bench</span>':'')+(oc?'<span class="chip bad">Challenged</span>':'')+'</div><div class="sub">'+(d?'&#10013; Died '+fmtDate(d.died)+' at '+d.age+' &middot; ':'')+(sl.keeper?'Kept from last season':'Round '+sl.round+' &middot; pick '+(p.n+1))+(pr?' &middot; promoted '+fmtDate(pr.at):'')+'</div>':'<div class="sub" style="border:1.5px dashed var(--border2);border-radius:8px;padding:6px 8px">Empty</div>')+
+      '</div>'+(d?'<div class="pts">'+d.pts+'<small>pts</small></div>':'')+act+cb+'</div>'; }).join('')+'</div>'+struckList(u);
 }
+function struckList(u){ var L=struckOf(u); if(!L.length) return '';
+  return '<div class="note" style="margin:6px 2px 0">Voted out as not a celebrity: '+L.map(function(r){ return x(r.name)+' ('+r.out+' to '+r.keep+(r.by&&r.by!=="vote"?', commissioner':'')+')'; }).join(', ')+'</div>'; }
 // Draft board: one column per team, one row per round, each pick a tile coloured by what the person is known for.
 var KIND_COLORS={"Acting":"#7dd3fc","Music":"#f9a8d4","Sports":"#86efac","Comedy":"#fde047","TV and news":"#c4b5fd","Politics":"#fca5a5","Business":"#fdba74","Arts and science":"#5eead4","Other":"#d4d4d8"};
 var KIND_ORDER=["Acting","Music","Sports","Comedy","TV and news","Politics","Business","Arts and science","Other"];
@@ -522,8 +578,9 @@ function wdHuman(ent){ return (((ent&&ent.claims)||{}).P31||[]).some(function(c)
 // How famous: the number of Wikipedia languages (and sister sites) with a page on them.
 // How famous, for an American audience: average daily views of the person's English
 // Wikipedia page over the past 12 months. The commissioner picks the level on the Rules tab.
-var FAME={any:{min:0,label:"Any"}, known:{min:300,label:"Well known"}, famous:{min:2000,label:"Very famous"}};
-function fameLevel(){ var f=M("fame"); return FAME[f]?f:"known"; }
+var FAME={wiki:{min:0,label:"On Wikipedia",wiki:true}, any:{min:0,label:"Any"}, known:{min:300,label:"Well known"}, famous:{min:2000,label:"Very famous"}};
+function fameLevel(){ var f=M("fame"); return FAME[f]?f:"wiki"; }
+function enTitle(e){ return ((((e||{}).sitelinks||{}).enwiki)||{}).title||""; }
 var _pv={};
 // A short category for each suggestion, from the person's occupations on Wikidata.
 var OCC={Q33999:"Actor",Q10800557:"Actor",Q10798782:"Actor",Q2405480:"Actor",Q177220:"Singer",Q488205:"Singer",Q639669:"Musician",Q2252262:"Rapper",Q36834:"Musician",Q753110:"Songwriter",
@@ -655,6 +712,8 @@ function mergeLocal(local,H){ var seen={}; local.forEach(function(e){ seen[e.id]
 function paintSug(q,H){
   var b=document.getElementById("pk-sug"); if(!b) return;
   var fl=fameLevel(), min=FAME[fl].min;
+  // On Wikipedia: only people with an English Wikipedia page are offered at all.
+  if(FAME[fl].wiki) H=H.filter(function(e){ return e._local||!!enTitle(e); });
   var byScore=function(a,b){ return (fameScore(b)||0)-(fameScore(a)||0); }, pass=function(e){ var sc=fameScore(e); return sc==null||sc>=min; };
   var W=H.filter(pass).sort(byScore), Lo=H.filter(function(e){ return !pass(e); }).sort(byScore);
   // The top few well-known names show; the rest wait behind "More matches".
@@ -675,7 +734,7 @@ function paintSug(q,H){
       };
       var h='';
   if(top.length) h+='<div class="list" style="margin:6px 0 2px">'+top.map(row).join('')+'</div>';
-  else h+='<div class="note" style="margin-top:4px">'+(Lo.length?'No one '+FAME[fl].label.toLowerCase()+' by that name.':'No living match on Wikipedia. Type the birth date to draft them anyway, and the commissioner checks deaths by hand.')+'</div>';
+  else h+='<div class="note" style="margin-top:4px">'+(Lo.length?'No one '+FAME[fl].label.toLowerCase()+' by that name.':FAME[fl].wiki?'No living match with an English Wikipedia page. You can still type the birth date to draft them, but anyone can challenge the pick.':'No living match on Wikipedia. Type the birth date to draft them anyway, and the commissioner checks deaths by hand.')+'</div>';
   if(more&&(ST.pkMore||!top.length)){
     if(moreW.length) h+='<div class="list" style="margin:6px 0 2px">'+moreW.map(row).join('')+'</div>';
     if(Lo.length) h+='<div class="h" style="margin-top:10px">Less well known</div><div class="list" style="margin:4px 0 2px">'+Lo.map(row).join('')+'</div>';
@@ -711,7 +770,7 @@ function renderPending(){
 function startNewSeason(){
   var yr=String(M("season")), next=N("season")+1;
   if(!confirm("Start the "+next+" season? "+yr+" is saved to your group's past seasons first, then picks, deaths and draft day are cleared.")) return;
-  var save={meta:ST.meta, picks:ST.picks, deaths:ST.deaths, promos:ST.promos||{}, scores:(function(){ var o={}; table().forEach(function(r){ o[r.uid]=r.pts; }); return o; })(), players:ST.players, names:ST.names, savedAt:Date.now()};
+  var save={meta:ST.meta, picks:ST.picks, deaths:ST.deaths, promos:allPromos(), scores:(function(){ var o={}; table().forEach(function(r){ o[r.uid]=r.pts; }); return o; })(), players:ST.players, names:ST.names, savedAt:Date.now()};
   save=JSON.parse(JSON.stringify(save));
   var up={}; up["past/"+yr]=save; up["pastIndex/"+yr]={current:false, savedAt:Date.now(), label:yr};
   DB.ref(BASE).update(up).then(function(){ return DB.ref(BASE+"/past/"+yr+"/picks").once("value"); }).then(function(sn){
@@ -751,9 +810,10 @@ function renderDraft(){
   noticeTurn();
   if(ST.admin&&!PAST&&!ST.meta.live&&!Object.keys(ST.picks).length) h+='<div class="card note">Set draft day, the order and the pick clock in <a href="#" data-gear="1" style="text-decoration:underline">commissioner settings</a> (the gear at the top), then tap Start the draft by the clock.</div>';
   if(o.length<2) return h+'<div class="card note">The draft opens once the group has at least two players.</div>';
+  h+=renderChals()+renderRepick();
   if(!PAST) h+='<div class="row" style="margin:0 2px 8px;gap:8px"><div class="grow sub">'+(inPerson()?'<b>In-person draft.</b> '+(ST.admin?'You enter each pick for whoever is on the clock.':'The commissioner enters the picks.'):'')+'</div><button class="btn sm" data-tv="1">Big screen</button></div>';
   if(np>=0){
-    var sl=slotOf(np), mine=sl.uid===ST.me, can=(mine&&!draftClosed()&&!inPerson())||(ST.admin&&!PAST), ed=ST.editN!=null&&ST.editN!==np;
+    var sl=slotOf(np), mine=sl.uid===ST.me, can=(mine&&(reopenAfter(np)||(!draftClosed()&&!inPerson())))||(ST.admin&&!PAST), ed=ST.editN!=null&&ST.editN!==np;
     h+=draftRoomTop(np, t, sl);
     if(can&&!ed) h+='<div class="card" style="margin-top:8px"><b>'+(mine?'Make your pick':'Enter the pick for '+x(nameOf(sl.uid)))+'</b>'+pickForm(np, sl.uid, "", "")+'</div>';
     else if(!can) h+='<div class="card" style="margin-top:8px;padding:10px 12px"><div class="note">'+(inPerson()&&!PAST&&!draftClosed()?'This draft is in person. Tell the commissioner your pick and they&rsquo;ll enter it.':draftClosed()&&!PAST?'Picks closed at the end of draft day ('+fmtDate(ST.meta.draftDate)+'). The commissioner can still add or fix one.':PAST?'This season is over.':'Star people on Players to line them up in your queue.')+'</div>'+pickSearchOnly(can)+'</div>';
@@ -824,7 +884,7 @@ function draftTabs(){
 function pickSearchOnly(can){ return can?'':'<div style="margin-top:9px"><input class="in" id="pk-name" placeholder="Search a name to add to your queue" autocomplete="off" autocorrect="off"><div id="pk-sug"></div><input type="hidden" id="pk-born"></div>'; }
 function pickForm(n, uid, name, born){
   var fl=fameLevel();
-  return '<div class="note" style="margin-top:9px">Suggestions show '+(fl==="any"?'anyone on Wikipedia':FAME[fl].label.toLowerCase()+' people')+', set by the commissioner on the Rules tab.</div>'+
+  return '<div class="note" style="margin-top:9px">Suggestions show '+(fl==="any"?'anyone on Wikipedia':FAME[fl].wiki?'anyone with an English Wikipedia page':FAME[fl].label.toLowerCase()+' people')+', set by the commissioner on the Rules tab.</div>'+
     '<div style="margin-top:7px"><input class="in" id="pk-name" placeholder="Start typing a famous person&rsquo;s name" autocomplete="off" autocorrect="off" value="'+x(name)+'"><div id="pk-sug"></div>'+
     '<div class="row" style="margin-top:7px"><label class="sub" for="pk-born" style="flex-shrink:0">Born</label><input class="in grow" id="pk-born" type="date" value="'+x(born)+'"></div>'+
     '<div class="err" id="pk-err"></div><div class="row" style="margin-top:4px"><button class="btn gold grow" data-pick="'+n+'" data-uid="'+x(uid)+'">'+(name?'Save pick':'Draft this person')+'</button>'+(name||uid!==ST.me?'':'<button class="btn" data-qadd="1">+ Queue</button>')+'</div></div>';
@@ -910,7 +970,7 @@ function badges(u,m){
   return b.length?'<div style="display:flex;flex-wrap:wrap;gap:4px;margin:3px 0 2px">'+b.map(function(c){ return '<span class="chip" style="margin:0;color:'+c[1]+'">'+c[0]+'</span>'; }).join('')+'</div>':'';
 }
 function renderStandings(){
-  var T=table(), m=money(), h=(seasonOver()?'<div class="card note" style="margin-bottom:10px">&#127937; Final &middot; the '+x(String(M("season")))+' season ended December 31.</div>':'');
+  var T=table(), m=money(), h=renderChals()+renderRepick()+(seasonOver()?'<div class="card note" style="margin-bottom:10px">&#127937; Final &middot; the '+x(String(M("season")))+' season ended December 31.</div>':'');
   h+='<div class="list">';
   var rk=0; T.forEach(function(r,i){ if(i===0||r.pts!==T[i-1].pts||r.tb!==T[i-1].tb) rk=i+1;
     h+='<div class="stand'+(r.uid===ST.me?' me" style="background:var(--gold-bg)':'')+'"><span class="rk">'+rk+'</span><div class="grow"><div class="nm">'+pem(r.uid)+x(nameOf(r.uid))+'</div>'+badges(r.uid,m)+'<div class="sub">'+r.deaths+' death'+(r.deaths===1?'':'s')+
@@ -978,6 +1038,8 @@ function rulesList(){
   if(benchN()) R.push("After the main picks, each player drafts "+benchN()+" bench player"+(benchN()>1?"s":"")+". Bench players don't score. When someone on your roster dies, you promote a bench player of your choosing, who scores for a death from that day on.");
   R.push("Every pick must be at least "+N("minAge")+" on draft day"+(N("youngCount")>0?", and "+(N("youngCount")===1?"one pick":N("youngCount")+" picks")+" per player must be under "+N("youngMax"):"")+".");
   R.push("The season runs from January 1, or draft day if that's later, through December 31. "+windowText());
+  if(fameLevel()==="wiki") R.push("Every pick should have an English Wikipedia page.");
+  if(chalOn()) R.push("Any player can challenge a pick as not a celebrity. If most of the other teams vote that way, the pick is struck and that team picks again. A struck person can't be drafted again this season.");
   R.push("Picks close at the end of draft day.");
   R.push("A death counts once AP News reports it. Picks matched on Wikipedia are watched for you, and the commissioner confirms each one.");
   String(M("house")||"").split(/\n/).map(function(l){ return l.trim(); }).filter(Boolean).forEach(function(l){ R.push(l); });
@@ -1003,12 +1065,13 @@ function renderRulesEditor(){
     (keepN()?'<div class="note" style="margin-top:4px">Each team keeps '+keepN()+' of its '+N("rounds")+' picks from last season, so the draft has '+mainRounds()+' main round'+(mainRounds()>1?'s':'')+'. You enter keepers under Keepers in these settings.</div>':'')+
     (benchN()?'<div class="note" style="margin-top:4px">Each team drafts '+benchN()+' bench player'+(benchN()>1?'s':'')+' after everyone&rsquo;s main picks. When someone on a roster dies, that team promotes a bench player of their choosing, who scores from then on.</div>':'');
   h+='<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px 10px"><span class="sub">Picks under</span>'+num("","youngMax",70,1)+'<span class="sub">needed</span>'+num("","youngCount",70,1)+'<span class="sub">(0 for none)</span></div>';
-  h+='<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px"><span class="sub">Name suggestions:</span>'+seg("fame",[["any","Any"],["known","Well known"],["famous","Very famous"]])+'</div><div class="note" style="margin-top:4px">Well known means at least 300 views a day on English Wikipedia over the past year, and very famous at least 2,000. People who aren&rsquo;t US citizens count at a quarter of their views. The top three show first, and the rest wait behind More matches. Anyone can still be drafted by typing their birth date.</div>';
+  h+='<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px"><span class="sub">Name suggestions:</span>'+seg("fame",[["wiki","On Wikipedia"],["known","Well known"],["famous","Very famous"]])+'</div><div class="note" style="margin-top:4px">On Wikipedia offers anyone with an English Wikipedia page, best known first. Well known means at least 300 views a day on English Wikipedia over the past year, and very famous at least 2,000. People who aren&rsquo;t US citizens count at a quarter of their views. The top three show first, and the rest wait behind More matches. Anyone can still be drafted by typing their birth date.</div>';
+  h+='<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px"><span class="sub">Challenge votes:</span>'+seg("challenges",[["on","On"],["off","Off"]])+'</div><div class="note" style="margin-top:4px">Any player can challenge a pick as not a celebrity. If most of the other teams vote that way, the pick is struck and that team picks again. You can also settle a challenge yourself.</div>';
   h+='<div class="h">House rules <span style="text-transform:none;letter-spacing:0">&middot; one per line</span></div><textarea class="in" id="rule-house" style="height:140px;padding:9px 11px;line-height:1.4">'+x(String(M("house")))+'</textarea>';
   h+='<button class="btn sm" data-rule-reset="1" style="margin-top:10px">Put back the sheet&rsquo;s rules</button></div>';
   return h;
 }
-function myTurnNow(){ if(!ST.loaded||!ST.allowed||PAST||seasonOver()||!ST.meta.live) return false; var np=nextPick(); if(np<0||(draftClosed()&&!ST.admin)) return false; var sl=slotOf(np); return !!(sl&&sl.uid===ST.me); }
+function myTurnNow(){ if(!ST.loaded||!ST.allowed||PAST||seasonOver()) return false; var np=nextPick(); if(np>=0&&reopenAfter(np)){ var rs=slotOf(np); return !!(rs&&rs.uid===ST.me); } if(!ST.meta.live) return false; if(np<0||(draftClosed()&&!ST.admin)) return false; var sl=slotOf(np); return !!(sl&&sl.uid===ST.me); }
 function draw(){
   var root=document.getElementById("root"); if(!root) return;
   // While you're on the clock the whole page turns red, on every tab.
@@ -1048,6 +1111,11 @@ document.addEventListener("click",function(e){
     else { nm=(document.getElementById("kp-n-"+ti+"-"+kj)||{}).value||""; bo=(document.getElementById("kp-b-"+ti+"-"+kj)||{}).value||""; }
     var ke=setKeeper(ku,kj,nm,bo), el=document.getElementById("kp-e-"+ti+"-"+kj);
     if(ke){ if(el) el.textContent=ke; else toast(ke); } else toast("&#10003; "+x(nm)+" kept for "+x(nameOf(ku)));
+    return; }
+  var chb=e.target&&e.target.closest?e.target.closest("[data-chal],[data-vote],[data-chal-force]"):null;
+  if(chb){ if(chb.hasAttribute("data-chal")){ var cn2=+chb.getAttribute("data-chal"), cp2=ST.picks[cn2]; if(cp2&&confirm("Challenge "+cp2.name+" as not a celebrity? Every team gets a vote, and if most say not a celebrity, "+nameOf(cp2.uid)+" picks again.")) startChallenge(cn2); }
+    else if(chb.hasAttribute("data-vote")){ var vp=chb.getAttribute("data-vote").split("|"); castVote(+vp[0], vp[1]); }
+    else if(ST.admin){ var fp=chb.getAttribute("data-chal-force").split("|"), fpk=ST.picks[+fp[0]]; if(fpk&&confirm(fp[1]==="out"?"Strike "+fpk.name+" now? "+nameOf(fpk.uid)+" picks again.":"Keep "+fpk.name+" and close the challenge?")) settleChal(+fp[0], fp[1]); }
     return; }
   var pmb=e.target&&e.target.closest?e.target.closest("[data-promote],[data-unpromote]"):null;
   if(pmb){ if(pmb.hasAttribute("data-promote")){ var pn=+pmb.getAttribute("data-promote"), pp=ST.picks[pn]; if(pp&&confirm("Move "+pp.name+" up to the roster? From today, a death scores for "+(pp.uid===ST.me?"you":nameOf(pp.uid))+".")) promote(pn); }
@@ -1201,7 +1269,7 @@ function start(user){
       if(!ST._pageSet){ ST._pageSet=true; ST.page=(ST.meta.live&&nextPick()>=0&&!seasonOver())?"draft":"standings"; } scheduleDraw(); });
     DB.ref(BASE+"/deaths").on("value",function(s){ ST.deaths=s.val()||{}; scheduleDraw(); });
     DB.ref(BASE+"/promos").on("value",function(s){ ST.promos=s.val()||{}; scheduleDraw(); });
-    DB.ref(BASE+"/playerparts").on("value",function(s){ var v=s.val()||{}, q={}, au={}; Object.keys(v).forEach(function(u){ var a=v[u]&&v[u].dpq; if(a) q[u]=(Array.isArray(a)?a:Object.values(a)).filter(Boolean); if(v[u]&&v[u].dpAuto) au[u]=true; });
+    DB.ref(BASE+"/playerparts").on("value",function(s){ var v=s.val()||{}, q={}, au={}; ST.parts=v; setTimeout(function(){ openChals().forEach(function(c){ settleChal(c.n, null, true); }); },400); Object.keys(v).forEach(function(u){ var a=v[u]&&v[u].dpq; if(a) q[u]=(Array.isArray(a)?a:Object.values(a)).filter(Boolean); if(v[u]&&v[u].dpAuto) au[u]=true; });
       ST.queues=q; ST.autoOn=au; Object.keys(ST._auto).forEach(function(k){ if(ST._auto[k]==="empty") delete ST._auto[k]; }); scheduleDraw(); });
     setTimeout(function(){ wdCheckDeaths(true); },1500); setInterval(function(){ wdCheckDeaths(false); },10*60e3);
     });
