@@ -99,7 +99,7 @@ html.dp-tv #dp-clocksub{font-size:clamp(14px,1.8vw,24px)}
 html.dp-tv .tvgrid table{font-size:clamp(11px,1.25vw,18px)!important}
 html.dp-tv .tvgrid div[style*="max-width:104px"]{max-width:none!important}
 @media (min-width:900px){ html.dp-tv .tvtop{display:grid;grid-template-columns:1.1fr 1fr;gap:16px;align-items:center} }
-@keyframes dpblink{0%,49%{opacity:1}50%,100%{opacity:.2}}
+@keyframes dpblink{0%,49%{opacity:1}50%,100%{opacity:.45}}
 .dp-blink svg{animation:dpblink 1s steps(1) infinite}
 html.dp-myturn body{background:#fecaca!important}
 html.dp-myturn .topbar{background:#dc2626!important;border-bottom-color:#7f1d1d!important}
@@ -272,23 +272,26 @@ function fmtLeft(ms){ if(ms<=0) return "0:00"; var s=Math.ceil(ms/1000), h=Math.
 // When the clock runs out, the player on the clock gets the first person in their queue who
 // can still be drafted. Any open page can make that pick; the empty-pick check stops doubles.
 // Auto draft: a player can turn it on, and then their queue picks the moment their turn comes.
-ST.autoOn={};
+ST.autoOn={}; ST._autoFail={};
 // In-person draft: everyone is in one room and the commissioner enters each pick, so nothing picks automatically.
 function inPerson(){ return !!ST.meta.inPerson; }
 function autoPick(){
   if(inPerson()) return;
-  var np=nextPick(); if(np<0||(ST._auto[np]&&!(ST._auto[np]==="empty"&&clockLeft()!=null&&clockLeft()<=0))||!ST.meta.live||ST.meta.paused||draftClosed()) return;
+  var np=nextPick(); if(np<0||!ST.meta.live||ST.meta.paused||draftClosed()) return;
   var sl=slotOf(np); if(!sl) return;
+  var qsig=JSON.stringify(ST.queues[sl.uid]||[]);
+  if(ST._auto[np]&&!(ST._auto[np]==="empty"&&clockLeft()!=null&&clockLeft()<=0)&&!(ST._autoFail[np]!=null&&ST._autoFail[np]!==qsig)) return;
   var left=clockLeft(), byAuto=!!ST.autoOn[sl.uid], timeUp=left!=null&&left<=0;
   if(!byAuto&&!timeUp) return;
-  ST._auto[np]=true;
+  ST._auto[np]=true; delete ST._autoFail[np];
   var q=ST.queues[sl.uid]||[];
   for(var i=0;i<q.length;i++){ var it=q[i]; if(!checkPick(np, sl.uid, it.name, it.born, it.qid)){
     var rec={uid:sl.uid, name:it.name, born:it.born, at:Date.now(), by:"auto"}; if(it.qid) rec.qid=it.qid;
     savePick(np, rec).then(function(ok){ if(ok) tidyQueue(); if(ok) toast((byAuto?"Auto draft picked ":"&#9200; Time ran out, so "+x(nameOf(sl.uid))+"&rsquo;s queue picked ")+x(it.name)+(byAuto?" for "+x(nameOf(sl.uid)):"")); });
     return; } }
-  // Nothing in the queue could be picked: leave it to the player (or the clock) and try again on the next turn.
+  // Nothing in the queue could be picked: leave it to the player (or the commissioner), and try again if the queue changes.
   if(byAuto&&!timeUp){ ST._auto[np]="empty"; }
+  if(timeUp){ ST._autoFail[np]=qsig; scheduleDraw(); }
 }
 var _lastNp=null;
 // A big analog pick clock: the red slice is the time left, and the hand sweeps round as it runs.
@@ -296,7 +299,7 @@ function clockState(){ var tot=clockMins()*60e3; if(!tot) return null; var left=
   if(!ST.meta.live) return {tot:tot, left:tot, label:"Ready", sub:"Starts when the draft starts"};
   if(ST.meta.paused) return {tot:tot, left:tot, label:"Paused", sub:"The commissioner paused the draft"};
   if(left==null) return {tot:tot, left:tot, label:fmtLeft(tot), sub:""};
-  return {tot:tot, left:Math.max(0,left), label:left>0?fmtLeft(left):"Time's up", sub:left>0?"left to pick":inPerson()?"Make your pick":"The queue picks if it can"}; }
+  return {tot:tot, left:Math.max(0,left), label:left>0?fmtLeft(left):"Time's up", sub:left>0?"left to pick":inPerson()?"Make your pick":ST._autoFail[nextPick()]!=null?((ST.queues[(slotOf(nextPick())||{}).uid]||[]).length?"No one in the queue can be picked, so waiting for the pick":"The queue is empty, so waiting for the pick"):"The queue picks if it can"}; }
 // A digital pick clock, like an LED shot clock: red seven-segment digits on a black panel,
 // blinking in the last fifth of the time.
 var SEG7={0:"abcdef",1:"bc",2:"abged",3:"abgcd",4:"fgbc",5:"afgcd",6:"afgedc",7:"abc",8:"abcdefg",9:"abcdfg"};
@@ -314,7 +317,7 @@ function ledSvg(txt){
 }
 function ledText(c){ var ms=c.left; var s=Math.ceil(Math.max(0,ms)/1000), h=Math.floor(s/3600), m=Math.floor((s%3600)/60), ss=s%60;
   return h?h+":"+String(m).padStart(2,"0")+":"+String(ss).padStart(2,"0"):m+":"+String(ss).padStart(2,"0"); }
-function ledRed(c){ return c.left/c.tot<0.2&&ST.meta.live&&!ST.meta.paused; }
+function ledRed(c){ return c.left>0&&c.left/c.tot<0.2&&ST.meta.live&&!ST.meta.paused; }   // blinks while time is short, steady at 0:00
 function ledCaption(c){ return /\d/.test(c.label)?c.sub:c.label+(c.sub?" \u00b7 "+c.sub:""); }
 function clockFace(){
   var c=clockState(); if(!c) return '';
@@ -377,7 +380,7 @@ function renderQueueList(q, myTurn, h){
   if(inPerson()) myTurn=false;
   if(!q.length) return h+'<div class="list"><div class="li note">Your queue is empty.</div></div>';
   return h+'<div class="list">'+q.map(function(it,i){ var a=ageOn(it.born,draftDay()), tk=isTaken(it.name, it.qid);
-    return '<div class="li"'+(tk?' style="opacity:.5"':'')+'><span class="num">'+(i+1)+'</span><div class="grow"><div class="nm">'+x(it.name)+(a!=null?' &middot; '+a:'')+(tk?'<span class="chip bad">Taken</span>':'')+'</div>'+(it.cat?'<div class="sub">'+x(it.cat)+'</div>':'')+'</div>'+
+    return '<div class="li"'+(tk?' style="opacity:.5"':'')+'><span class="num">'+(i+1)+'</span><div class="grow"><div class="nm">'+x(it.name)+(a!=null?' &middot; '+a:'')+(tk?'<span class="chip bad">Taken</span>':'')+'</div>'+(it.cat?'<div class="sub">'+x(it.cat)+'</div>':'')+(!tk&&!pd(it.born)?'<div class="sub" style="color:#b91c1c">No exact birth date on Wikipedia, so this one can&rsquo;t be picked automatically</div>':'')+'</div>'+
       (myTurn&&!tk?'<button class="btn gold sm" data-qd="'+i+'">Draft</button>':'')+
       '<button class="btn sm" data-qu="'+i+'"'+(i?'':' disabled')+'>&#9650;</button><button class="btn sm" data-qx="'+i+'">&#10005;</button></div>'; }).join('')+'</div>';
 }
