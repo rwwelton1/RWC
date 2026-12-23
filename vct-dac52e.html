@@ -132,7 +132,7 @@ var MASTER_UID="SJr0tv9puDcNZLAcNy1ErOUGijg1";
 var BASE=GROUP_ID?"groups/"+GROUP_ID+"/data/deathpool":null;
 // Each pool's rules live at <base>/meta and the commissioner edits them on the Rules tab.
 // These defaults come from the 2027 Ventry Court sheet.
-var DEF={season:2027, rounds:11, buyIn:25, base:100, minAge:21, youngMax:40, youngCount:1, over:"neg", fame:"known", clock:0,
+var DEF={season:2027, rounds:11, bench:0, keepers:0, buyIn:25, base:100, minAge:21, youngMax:40, youngCount:1, over:"neg", fame:"known", clock:0,
   bonusFirst:15, bonusYoung:15, bonusMost:15,
   house:"Celebrity status needs 5 of the other 9 players to agree.\nHumans only.\nSecond place keeps the spreadsheet next year.\nThe draft order is drawn from a hat.\nA player who scores nothing brings beer to the next poker night.\nNo killing."};
 var ST={page:"standings", me:null, group:null, players:[], names:{}, meta:{}, picks:{}, deaths:{}, loaded:false, allowed:false, admin:false, q:"", status:"all", sort:"pts", open:{}};
@@ -168,11 +168,24 @@ function draftClosed(){ if(PAST||seasonOver()) return true; if(ST.meta.live&&nex
 
 // ── Draft order (snake) ──────────────────────────────────
 function order(){ var o=(ST.meta.order||[]).filter(function(u){ return ST.players.indexOf(u)>=0; }); ST.players.forEach(function(u){ if(o.indexOf(u)<0) o.push(u); }); return o; }
-function totalPicks(){ return N("rounds")*order().length; }
-function slotOf(n){ var o=order(), k=o.length; if(!k) return null; var r=Math.floor(n/k), i=n%k; return {round:r+1, uid:o[r%2===0?i:k-1-i]}; }
+// Bench players (a commissioner setting, off unless turned on): extra rounds after everyone's main picks.
+function benchN(){ return Math.max(0,Math.min(3,N("bench")||0)); }
+// Keepers (also off unless turned on): each team keeps K people, entered by the commissioner. They fill
+// K of the team's main picks, so the snake draft has rounds minus K main rounds, then the bench rounds.
+// Keeper picks are numbered after every draft pick, so the draft itself starts with the first team as usual.
+function keepN(){ return Math.max(0,Math.min(2,N("keepers")||0,N("rounds")-1)); }
+function mainRounds(){ return N("rounds")-keepN(); }
+function totalPicks(){ return (mainRounds()+benchN())*order().length; }
+function keeperPick(u,j){ var o=order(), i=o.indexOf(u); return i<0?-1:totalPicks()+i*keepN()+j; }
+function isKeeperPick(n){ var sl=slotOf(n); return !!(sl&&sl.keeper); }
+function isBenchPick(n){ var sl=slotOf(n); return !!(sl&&!sl.keeper&&sl.round>mainRounds()); }
+function slotOf(n){ var o=order(), k=o.length; if(!k) return null;
+  var T=(N("rounds")-Math.max(0,Math.min(2,N("keepers")||0,N("rounds")-1))+Math.max(0,Math.min(3,N("bench")||0)))*k, K=Math.max(0,Math.min(2,N("keepers")||0,N("rounds")-1));
+  if(K&&n>=T){ var idx=n-T, t=Math.floor(idx/K); return t<k?{round:0, uid:o[t], keeper:true}:null; }
+  var r=Math.floor(n/k), i=n%k; return {round:r+1, uid:o[r%2===0?i:k-1-i]}; }
 function nextPick(){ var t=totalPicks(); for(var n=0;n<t;n++){ if(!ST.picks[n]) return n; } return -1; }
 function picksOf(u){ var out=[]; Object.keys(ST.picks).forEach(function(n){ var p=ST.picks[n]; if(p&&p.uid===u) out.push(Object.assign({n:+n},p)); }); return out.sort(function(a,b){return a.n-b.n;}); }
-function draftCheck(u){ var ps=picksOf(u), d=draftDay(); var u40=ps.filter(function(p){ var a=ageOn(p.born,d); return a!=null&&a<N("youngMax"); }).length;
+function draftCheck(u){ var ps=picksOf(u).filter(function(p){ return !isBenchPick(p.n); }), d=draftDay(); var u40=ps.filter(function(p){ var a=ageOn(p.born,d); return a!=null&&a<N("youngMax"); }).length;
   var u21=ps.filter(function(p){ var a=ageOn(p.born,d); return a!=null&&a<N("minAge"); }).length;
   return {n:ps.length, u40:u40, u21:u21, ok:ps.length===N("rounds")&&u40>=N("youngCount")&&u21===0}; }
 
@@ -183,7 +196,11 @@ function deathOf(n){ var d=ST.deaths[n]; if(!d||!d.died) return null; var p=ST.p
   // Only deaths from the season's start (Jan 1, or draft day if later) through Dec 31 count.
   if(d.died<seasonStart()||d.died>seasonEnd()) return null;
   return d; }
-function scoreOf(n){ var p=ST.picks[n], d=deathOf(n); if(!p||!d) return null; var a=ageOn(p.born,d.died), ea=exactAge(p.born,d.died); if(a==null) return null;
+// A bench player scores only after being promoted, for a death on or after the promotion day.
+function promoOf(n){ return (ST.promos||{})[n]||null; }
+function benchDiedBenched(n){ if(!isBenchPick(n)) return false; var d=deathOf(n), pr=promoOf(n); return !!(d&&!(pr&&d.died>=pr.at)); }
+function onRoster(n){ return !isBenchPick(n)||!!promoOf(n); }
+function scoreOf(n){ var p=ST.picks[n], d=deathOf(n); if(!p||!d) return null; if(isBenchPick(n)){ var pr=promoOf(n); if(!pr||d.died<pr.at) return null; } var a=ageOn(p.born,d.died), ea=exactAge(p.born,d.died); if(a==null) return null;
   var B=N("base"), pts=B-a, tb=B-ea;
   if(M("over")==="zero"){ pts=Math.max(0,pts); tb=Math.max(0,tb); }
   return {age:a, exact:ea, pts:pts, tb:tb, died:d.died}; }
@@ -204,6 +221,41 @@ function money(){
   var lead=T[0]&&T[0].deaths?[T[0].uid]:[];
   return {pot:pot, bF:bF, bY:bY, bM:bM, winnerPrize:pot-bF-bY-bM, first:firstD, young:young, most:most, winner:lead};
 }
+function setKeeper(u,j,name,born){ var n=keeperPick(u,j); if(n<0) return "No such team.";
+  var err=checkPick(n,u,name,born,null); if(err) return err;
+  var rec={uid:u, name:String(name).trim().replace(/\s+/g," "), born:born, at:Date.now(), by:ST.me, keeper:true}; var kd=pickKind(rec); if(kd!=="Other") rec.kind=kd;
+  ST.picks[n]=rec; draw(); DB.ref(BASE+"/picks/"+n).set(rec).catch(function(){ delete ST.picks[n]; draw(); toast("Only the commissioner can set keepers"); }); return ""; }
+function clearKeeper(n){ var keep=ST.picks[n]; delete ST.picks[n]; draw(); DB.ref(BASE+"/picks/"+n).remove().catch(function(){ ST.picks[n]=keep; draw(); }); DB.ref(BASE+"/deaths/"+n).remove().catch(function(){}); }
+function renderKeepers(){
+  if(!keepN()) return '';
+  var o=order(), K=keepN(), prev=ST.prevRoster||{};
+  var h='<div class="adm-card"><div class="adm-game-title">Keepers</div><div class="note" style="margin:6px 0 8px">Each team keeps '+K+' living '+(K>1?'people':'person')+' from last season. Type a name and birth date, or tap someone from last season&rsquo;s team.</div>';
+  o.forEach(function(u,ti){ for(var j=0;j<K;j++){ var n=keeperPick(u,j), p=ST.picks[n], a=p?ageOn(p.born,draftDay()):null;
+    h+='<div style="border-top:1px solid var(--border2,#ddd);padding:8px 0"><div class="row" style="gap:8px">'+avatar(u,26)+'<b class="grow">'+x(nameOf(u))+(K>1?' &middot; keeper '+(j+1):'')+'</b>'+(p?'<span>'+x(p.name)+(a!=null?' &middot; '+a:'')+'</span><button class="btn sm" data-kp-clear="'+n+'">Change</button>':'')+'</div>';
+    if(!p){ var lst=(prev[u]||[]).filter(function(q){ return !takenBy(q.name,q.qid); });
+      h+='<div class="row" style="gap:6px;margin-top:6px"><input class="in grow" id="kp-n-'+ti+'-'+j+'" placeholder="Keeper&rsquo;s name" autocomplete="off" list="kp-list"><input class="in" id="kp-b-'+ti+'-'+j+'" type="date" style="width:150px"><button class="btn gold sm" data-kp-save="'+ti+'|'+j+'">Save</button></div>'+
+        (lst.length?'<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px">'+lst.map(function(q){ return '<button class="btn sm" data-kp-pick="'+ti+'|'+j+'|'+x(q.name)+'|'+x(q.born)+'">'+x(q.name)+'</button>'; }).join('')+'</div>':'')+
+        '<div class="err" id="kp-e-'+ti+'-'+j+'"></div>'; }
+    h+='</div>'; } });
+  h+='<datalist id="kp-list">'+boardList().slice(0,1500).map(function(it){ return '<option value="'+x(it.name)+'">'; }).join('')+'</datalist>';
+  return h+'</div>';
+}
+// Last season's living picks for each team, for the keeper buttons.
+function loadPrevRoster(){ if(ST._prevLoading||!DB||!BASE) return; ST._prevLoading=true; var yr=N("season")-1;
+  DB.ref(BASE+"/past/"+yr).once("value").then(function(sn){ var v=sn.val()||{}, out={}, dd=v.deaths||{};
+    Object.keys(v.picks||{}).forEach(function(k){ var p=v.picks[k]; if(!p||(dd[k]&&dd[k].died)) return; (out[p.uid]=out[p.uid]||[]).push({name:p.name, born:p.born, qid:p.qid}); });
+    ST.prevRoster=out; scheduleDraw(); }).catch(function(){}); }
+// Each roster death opens one spot; the team fills it by promoting a bench player of their choosing.
+function openSpots(u){ var ps=picksOf(u), dead=ps.filter(function(p){ return onRoster(p.n)&&scoreOf(p.n); }).length,
+  used=ps.filter(function(p){ return isBenchPick(p.n)&&promoOf(p.n); }).length; return Math.max(0,dead-used); }
+function canPromote(n){ var p=ST.picks[n]; if(!p||PAST||!isBenchPick(n)||promoOf(n)||deathOf(n)) return false; return (p.uid===ST.me||ST.admin)&&openSpots(p.uid)>0; }
+function promote(n){ if(!canPromote(n)) return; var p=ST.picks[n], taken={};
+  Object.keys(ST.promos||{}).forEach(function(k){ var pr=ST.promos[k]; if(pr&&pr.for!=null) taken[pr.for]=1; });
+  var dead=picksOf(p.uid).filter(function(q){ return onRoster(q.n)&&scoreOf(q.n)&&!taken[q.n]; })[0];
+  var rec={for:dead?dead.n:null, at:todayStr(), by:ST.me}; ST.promos=ST.promos||{}; ST.promos[n]=rec; draw();
+  DB.ref(BASE+"/promos/"+n).set(rec).then(function(){ toast("&#10003; "+x(p.name)+" moved up to the roster"); }).catch(function(){ delete ST.promos[n]; draw(); toast("Could not save that"); }); }
+function unpromote(n){ if(!ST.admin||PAST||!promoOf(n)) return; var keep=ST.promos[n]; delete ST.promos[n]; draw();
+  DB.ref(BASE+"/promos/"+n).remove().then(function(){ toast("Promotion undone"); }).catch(function(){ ST.promos[n]=keep; draw(); }); }
 function syncScores(){
   if(!DB||!BASE||!ST.allowed||PAST) return;
   var s={}; table().forEach(function(r){ s[r.uid]=r.pts; });
@@ -223,10 +275,10 @@ function checkPick(n, uid, name, born, qid){
   var a=ageOn(born, draftDay());
   if(a<0) return "That birth date is after the draft.";
   if(a<N("minAge")) return "Every pick must be at least "+N("minAge")+" on draft day.";
-  var mine=picksOf(uid).filter(function(p){ return p.n!==n; });
+  var mine=picksOf(uid).filter(function(p){ return p.n!==n&&!isBenchPick(p.n); });
   var haveYoung=mine.filter(function(p){ var b=ageOn(p.born,draftDay()); return b!=null&&b<N("youngMax"); }).length;
   var need=N("youngCount")-haveYoung, left=N("rounds")-mine.length;
-  if(need>0&&a>=N("youngMax")&&need>=left) return (uid===ST.me?"You":nameOf(uid))+" still need"+(uid===ST.me?"":"s")+" "+need+" pick"+(need>1?"s":"")+" under "+N("youngMax")+", and only "+left+" pick"+(left>1?"s are":" is")+" left.";
+  if(!isBenchPick(n)&&need>0&&a>=N("youngMax")&&need>=left) return (uid===ST.me?"You":nameOf(uid))+" still need"+(uid===ST.me?"":"s")+" "+need+" pick"+(need>1?"s":"")+" under "+N("youngMax")+", and only "+left+" pick"+(left>1?"s are":" is")+" left.";
   if(qid&&ST.pkSug&&ST.pkSug[qid]&&ST.pkSug[qid].dead) return name+" has already died.";
   return "";
 }
@@ -346,16 +398,49 @@ function noticeTurn(){ var np=nextPick(); if(np===_lastNp) return; var was=_last
 // My team: the under-40 slot(s) first, then the rest in the order they were drafted.
 function teamSlots(u){
   var ps=picksOf(u).sort(function(a,b){ return a.n-b.n; }), yc=Math.max(0,N("youngCount")), R=N("rounds"), young=[], rest=[];
-  ps.forEach(function(p){ var a=ageOn(p.born,draftDay()); if(young.length<yc&&a!=null&&a<N("youngMax")) young.push(p); else rest.push(p); });
+  ps.filter(function(p){ return !isBenchPick(p.n); }).forEach(function(p){ var a=ageOn(p.born,draftDay()); if(young.length<yc&&a!=null&&a<N("youngMax")) young.push(p); else rest.push(p); });
   var out=[]; for(var i=0;i<yc;i++) out.push({label:"Under "+N("youngMax"), p:young[i]||null, u40:true});
   for(var j=0;j<R-yc;j++) out.push({label:"Pick", p:rest[j]||null});
+  if(benchN()){ var bp=ps.filter(function(p){ return isBenchPick(p.n); }); for(var b=0;b<benchN();b++) out.push({label:"Bench", p:bp[b]||null, bench:true}); }
   return out;
 }
+// A quick read on a roster: what kinds of people, how old, from where, and how it's scoring.
+function boardEntry(p){ var nn=normName(p.name); return (ST.board||[]).filter(function(e){ return e&&normName(e.name)===nn; })[0]||null; }
+function teamStats(u){
+  var ps=picksOf(u); if(!ps.length) return '';
+  var kinds={}, ages=[], bands={"Under 60":0,"60s":0,"70s":0,"80s":0,"90+":0}, ctry={}, deaths=0, pts=0;
+  ps.forEach(function(p){ var kd=pickKind(p); kinds[kd]=(kinds[kd]||0)+1; var a=ageOn(p.born,draftDay());
+    if(a!=null){ ages.push({a:a,n:p.name}); bands[a<60?"Under 60":a<70?"60s":a<80?"70s":a<90?"80s":"90+"]++; }
+    var be=boardEntry(p); if(be&&be.country) ctry[be.country]=(ctry[be.country]||0)+1;
+    var sc=scoreOf(p.n); if(sc){ deaths++; pts+=sc.pts; } });
+  var K=Object.keys(kinds).sort(function(a,b){ return kinds[b]-kinds[a]; }), top=K[0], tot=ps.length;
+  ages.sort(function(a,b){ return b.a-a.a; });
+  var avg=ages.length?Math.round(ages.reduce(function(s,v){ return s+v.a; },0)/ages.length):null;
+  var h='<div class="card" style="padding:10px 12px"><div class="row" style="align-items:baseline"><b class="grow">Roster breakdown</b><span class="sub">'+tot+' pick'+(tot>1?'s':'')+'</span></div>';
+  h+='<div style="margin-top:6px;font-size:14px">Mostly <b>'+x(top)+'</b> ('+kinds[top]+' of '+tot+')</div>';
+  h+='<div style="display:flex;height:14px;border-radius:7px;overflow:hidden;border:1.5px solid rgba(0,0,0,.5);margin:6px 0 4px">'+K.map(function(k){ return '<span title="'+x(k)+'" style="width:'+(kinds[k]/tot*100)+'%;background:'+KIND_COLORS[k]+'"></span>'; }).join('')+'</div>';
+  h+='<div style="display:flex;flex-wrap:wrap;gap:3px 10px;font-size:11px;font-weight:800">'+K.map(function(k){ return '<span style="display:inline-flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border-radius:3px;background:'+KIND_COLORS[k]+';border:1px solid rgba(0,0,0,.5)"></span>'+x(k)+' '+kinds[k]+'</span>'; }).join('')+'</div>';
+  h+='<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:9px;text-align:center">'+
+    [["Avg age",avg==null?"&ndash;":avg],["Oldest",ages.length?ages[0].a:"&ndash;"],["Youngest",ages.length?ages[ages.length-1].a:"&ndash;"]].map(function(c){ return '<div style="background:var(--cream);border-radius:9px;padding:6px 2px"><div style="font-size:18px;font-weight:900">'+c[1]+'</div><div class="sub" style="font-size:11px">'+c[0]+'</div></div>'; }).join('')+'</div>';
+  if(ages.length) h+='<div class="sub" style="margin-top:6px;font-size:12px">Oldest is '+x(ages[0].n)+', youngest is '+x(ages[ages.length-1].n)+'.</div>';
+  var mx=Math.max.apply(null,Object.keys(bands).map(function(b){ return bands[b]; }))||1;
+  h+='<div style="margin-top:8px">'+Object.keys(bands).map(function(b){ return '<div style="display:flex;align-items:center;gap:6px;font-size:12px;margin:2px 0"><span style="width:62px" class="sub">'+b+'</span><span style="flex:1;background:var(--cream);border-radius:4px;height:10px"><span style="display:block;height:10px;border-radius:4px;background:var(--gold-dark,#b8962e);width:'+(bands[b]/mx*100)+'%"></span></span><b style="width:18px;text-align:right">'+bands[b]+'</b></div>'; }).join('')+'</div>';
+  var C=Object.keys(ctry).sort(function(a,b){ return ctry[b]-ctry[a]; }).slice(0,3);
+  if(C.length) h+='<div class="sub" style="margin-top:6px;font-size:12px">From '+C.map(function(c){ return x(c)+' ('+ctry[c]+')'; }).join(', ')+'</div>';
+  h+='<div style="margin-top:6px;font-size:13px">'+(deaths?'<b>'+deaths+'</b> death'+(deaths>1?'s':'')+' so far for <b>'+pts+'</b> point'+(pts===1?'':'s')+'.':'No deaths yet.')+'</div>';
+  return h+'</div>';
+}
 function renderTeam(u){
-  return '<div class="list">'+teamSlots(u).map(function(s){ var p=s.p, a=p?ageOn(p.born,draftDay()):null, sl=p?slotOf(p.n):null, d=p?scoreOf(p.n):null;
-    return '<div class="li"'+(p?'':' style="opacity:.6"')+'><span class="num" style="width:58px;text-align:left;'+(s.u40?'color:var(--blue)':'')+'">'+x(s.label)+'</span><div class="grow">'+
-      (p?'<div class="nm">'+x(p.name)+(a!=null?' &middot; '+a:'')+(d?'<span class="chip rip">RIP</span>':'')+'</div><div class="sub">Round '+sl.round+' &middot; pick '+(p.n+1)+'</div>':'<div class="sub" style="border:1.5px dashed var(--border2);border-radius:8px;padding:6px 8px">Empty</div>')+
-      '</div>'+(d?'<div class="pts">'+d.pts+'<small>pts</small></div>':'')+'</div>'; }).join('')+'</div>';
+  var open=benchN()?openSpots(u):0, h=teamStats(u);
+  if(open&&!PAST) h+='<div class="card" style="padding:9px 12px;background:var(--gold-bg);border-color:var(--gold-dark)"><b>'+open+' roster spot'+(open>1?'s are':' is')+' open.</b> <span class="note">'+(u===ST.me?'Tap Promote on the bench player you want to move up.':x(nameOf(u))+' can promote a bench player.')+'</span></div>';
+  var lastMain=true;
+  return h+'<div class="list">'+teamSlots(u).map(function(s){ var p=s.p, a=p?ageOn(p.born,draftDay()):null, sl=p?slotOf(p.n):null, d=p?scoreOf(p.n):null, pr=p&&s.bench?promoOf(p.n):null, gone=p&&s.bench&&benchDiedBenched(p.n);
+    var div=s.bench&&lastMain?'<div class="li" style="padding:4px 10px;background:var(--cream);font-size:11px;font-weight:900;color:var(--muted)">BENCH &middot; scores only after a promotion</div>':''; if(s.bench) lastMain=false;
+    var lbl=s.bench?(pr?'Promoted':'Bench'):s.label;
+    var act=p&&s.bench?(canPromote(p.n)?'<button class="btn gold sm" data-promote="'+p.n+'">Promote</button>':(pr&&ST.admin&&!PAST?'<button class="btn sm" data-unpromote="'+p.n+'">Undo</button>':'')):'';
+    return div+'<div class="li"'+(p?(d?' style="background:#e7e5e4;border-left:4px solid #3f3f46"':s.bench&&!pr?' style="opacity:.8"':''):' style="opacity:.6"')+'><span class="num" style="width:62px;text-align:left;'+(s.u40?'color:var(--blue)':pr?'color:#16a34a':'')+'">'+x(lbl)+'</span><div class="grow">'+
+      (p?'<div class="nm">'+x(p.name)+(a!=null?' &middot; '+a:'')+(p.keeper?'<span class="chip">Keeper</span>':'')+(d?'<span class="chip rip">RIP</span>':'')+(gone?'<span class="chip">Died on the bench</span>':'')+'</div><div class="sub">'+(d?'&#10013; Died '+fmtDate(d.died)+' at '+d.age+' &middot; ':'')+(sl.keeper?'Kept from last season':'Round '+sl.round+' &middot; pick '+(p.n+1))+(pr?' &middot; promoted '+fmtDate(pr.at):'')+'</div>':'<div class="sub" style="border:1.5px dashed var(--border2);border-radius:8px;padding:6px 8px">Empty</div>')+
+      '</div>'+(d?'<div class="pts">'+d.pts+'<small>pts</small></div>':'')+act+'</div>'; }).join('')+'</div>';
 }
 // Draft board: one column per team, one row per round, each pick a tile coloured by what the person is known for.
 var KIND_COLORS={"Acting":"#7dd3fc","Music":"#f9a8d4","Sports":"#86efac","Comedy":"#fde047","TV and news":"#c4b5fd","Politics":"#fca5a5","Business":"#fdba74","Arts and science":"#5eead4","Other":"#d4d4d8"};
@@ -368,18 +453,27 @@ function renderBoard(){
   var W=108, used={};
   var h='<div class="bd-wrap" style="overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:6px"><div style="display:grid;grid-template-columns:repeat('+k+','+W+'px);gap:5px;width:max-content">';
   h+=o.map(function(u){ return '<div style="display:flex;flex-direction:column;align-items:center;gap:3px;padding:2px 0 4px">'+avatar(u,34,u===ST.me?'#b91c1c':null)+'<span style="font-size:11px;font-weight:900;max-width:'+W+'px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+x(u===ST.me?'You':nameOf(u))+'</span></div>'; }).join('');
-  for(var r=1;r<=R;r++){
-    o.forEach(function(u){ var n2=cols[u+"|"+r], p=ST.picks[n2], cur=n2===np, lbl=r+'.'+(n2%k+1);
+  var KP=keepN(); R=mainRounds(); cols={}; var RB=R+benchN(); for(var n3=0;n3<k*RB;n3++){ var sl3=slotOf(n3); cols[sl3.uid+"|"+sl3.round]=n3; }
+  if(KP){ for(var j=0;j<KP;j++){ o.forEach(function(u){ var kn=keeperPick(u,j), p=ST.picks[kn];
+      if(!p){ h+='<div class="bd-tile" style="height:66px;border-radius:9px;border:2px dashed var(--border2,#ccc);padding:5px 7px;position:relative"><span style="position:absolute;top:4px;right:6px;font-size:10px;font-weight:900;color:var(--muted,#888)">K</span><div style="margin-top:20px;font-size:11px;font-weight:800;color:var(--muted,#888)">Keeper</div></div>'; return; }
+      var kd=pickKind(p), a=ageOn(p.born,draftDay()), sc=scoreOf(kn), nm=String(p.name).trim().split(/\s+/), last=nm.length>1?nm.pop():nm[0];
+      used[kd]=1; h+='<div class="bd-tile"'+(ST.admin&&!PAST?' data-edit="'+kn+'"':'')+' style="height:66px;border-radius:9px;border:2px solid rgba(0,0,0,.55);background:'+(sc?'#3f3f46':KIND_COLORS[kd])+';color:'+(sc?'#fff':'#111')+';padding:5px 7px;position:relative;overflow:hidden">'+
+        '<span style="position:absolute;top:4px;right:6px;font-size:10px;font-weight:900;opacity:.75">K</span><div style="font-size:10px;font-weight:700;line-height:1.15;overflow:hidden;white-space:nowrap;max-width:68px;text-overflow:ellipsis">'+x(nm.length?nm.join(' '):'')+'&nbsp;</div>'+
+        '<div style="font-size:14px;font-weight:900;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+x(last)+'</div><div style="font-size:10px;font-weight:800;opacity:.8;margin-top:3px">'+(sc?'RIP &middot; '+sc.pts+' pts':(a!=null?a+' &middot; ':'')+'Keeper')+'</div></div>'; }); }
+    h+='<div style="grid-column:1/-1;font-size:11px;font-weight:900;color:var(--muted,#777);border-top:2px dashed var(--border2,#ccc);padding:4px 2px 0">DRAFT</div>'; }
+  for(var r=1;r<=RB;r++){
+    if(r===R+1) h+='<div style="grid-column:1/-1;font-size:11px;font-weight:900;color:var(--muted,#777);border-top:2px dashed var(--border2,#ccc);padding:4px 2px 0">BENCH</div>';
+    o.forEach(function(u){ var n2=cols[u+"|"+r], p=ST.picks[n2], cur=n2===np, lbl=(r>R?'B'+(r-R):r)+'.'+(n2%k+1), bn=r>R, prm=bn&&p&&promoOf(n2);
       if(!p){ h+='<div class="bd-tile" style="height:66px;border-radius:9px;border:2px '+(cur?'solid #b91c1c':'dashed var(--border2,#ccc)')+';background:'+(cur?'#fee2e2':'transparent')+';padding:5px 7px;position:relative">'+
         '<span style="position:absolute;top:4px;right:6px;font-size:10px;font-weight:900;color:var(--muted,#888)">'+lbl+'</span>'+(cur?'<div style="margin-top:20px;font-size:11px;font-weight:900;color:#b91c1c">On the clock</div>':'')+'</div>'; return; }
       var kd=pickKind(p), a=ageOn(p.born,draftDay()), sc=scoreOf(n2), parts=String(p.name).trim().split(/\s+/), last=parts.length>1?parts.pop():parts[0], first=parts.length&&last!==parts[0]?parts.join(' '):(parts.length>0&&parts[0]!==last?parts[0]:'');
       if(String(p.name).trim().split(/\s+/).length===1) first='';
       used[kd]=1;
-      h+='<div class="bd-tile"'+(ST.admin&&!PAST?' data-edit="'+n2+'"':'')+' style="height:66px;border-radius:9px;border:2px solid rgba(0,0,0,.55);background:'+(sc?'#3f3f46':KIND_COLORS[kd])+';color:'+(sc?'#fff':'#111')+';padding:5px 7px;position:relative;overflow:hidden'+(ST.admin&&!PAST?';cursor:pointer':'')+'">'+
+      h+='<div class="bd-tile"'+(ST.admin&&!PAST?' data-edit="'+n2+'"':'')+' style="height:66px;border-radius:9px;border:2px '+(bn&&!prm?'dashed':'solid')+' rgba(0,0,0,.55);'+(bn&&!prm&&!sc?'opacity:.7;':'')+'background:'+(sc?'#3f3f46':KIND_COLORS[kd])+';color:'+(sc?'#fff':'#111')+';padding:5px 7px;position:relative;overflow:hidden'+(ST.admin&&!PAST?';cursor:pointer':'')+'">'+
         '<span style="position:absolute;top:4px;right:6px;font-size:10px;font-weight:900;opacity:.75">'+lbl+'</span>'+
         '<div style="font-size:10px;font-weight:700;line-height:1.15;max-width:'+(W-40)+'px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+x(first)+'&nbsp;</div>'+
         '<div style="font-size:14px;font-weight:900;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+x(last)+'</div>'+
-        '<div style="font-size:10px;font-weight:800;opacity:.8;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+(sc?'RIP &middot; '+sc.pts+' pts':(a!=null?a+(a<N("youngMax")?' &middot; U'+N("youngMax"):'')+' &middot; ':'')+x(kd))+(p.by==="auto"?' &middot; auto':'')+'</div></div>'; });
+        '<div style="font-size:10px;font-weight:800;opacity:.8;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+(sc?'RIP &middot; '+sc.pts+' pts':(a!=null?a+(a<N("youngMax")?' &middot; U'+N("youngMax"):'')+' &middot; ':'')+x(kd))+(p.by==="auto"?' &middot; auto':'')+(prm?' &middot; up':'')+'</div></div>'; });
   }
   h+='</div></div>';
   h+='<div style="display:flex;flex-wrap:wrap;gap:5px 10px;margin:8px 2px 0;font-size:11px;font-weight:800">'+KIND_ORDER.filter(function(c){ return c!=="Other"||used.Other; }).map(function(c){ return '<span style="display:inline-flex;align-items:center;gap:4px"><span style="width:12px;height:12px;border-radius:3px;border:1.5px solid rgba(0,0,0,.55);background:'+KIND_COLORS[c]+'"></span>'+c+'</span>'; }).join('')+
@@ -611,15 +705,15 @@ function renderPending(){
 function startNewSeason(){
   var yr=String(M("season")), next=N("season")+1;
   if(!confirm("Start the "+next+" season? "+yr+" is saved to your group's past seasons first, then picks, deaths and draft day are cleared.")) return;
-  var save={meta:ST.meta, picks:ST.picks, deaths:ST.deaths, scores:(function(){ var o={}; table().forEach(function(r){ o[r.uid]=r.pts; }); return o; })(), players:ST.players, names:ST.names, savedAt:Date.now()};
+  var save={meta:ST.meta, picks:ST.picks, deaths:ST.deaths, promos:ST.promos||{}, scores:(function(){ var o={}; table().forEach(function(r){ o[r.uid]=r.pts; }); return o; })(), players:ST.players, names:ST.names, savedAt:Date.now()};
   save=JSON.parse(JSON.stringify(save));
   var up={}; up["past/"+yr]=save; up["pastIndex/"+yr]={current:false, savedAt:Date.now(), label:yr};
   DB.ref(BASE).update(up).then(function(){ return DB.ref(BASE+"/past/"+yr+"/picks").once("value"); }).then(function(sn){
     var got=sn.val()||{}, want=Object.keys(ST.picks).length, have=Object.keys(got).filter(function(k){ return got[k]; }).length;
     if(have!==want) throw new Error("check");
     var meta=JSON.parse(JSON.stringify(ST.meta)); meta.season=next; delete meta.draftDate;
-    return DB.ref(BASE).update({picks:null, deaths:null, scores:null, meta:meta});
-  }).then(function(){ ST.picks={}; ST.deaths={}; ST.page="draft"; toast("&#10003; "+yr+" saved. The "+next+" season is ready to draft."); draw(); })
+    return DB.ref(BASE).update({picks:null, deaths:null, promos:null, scores:null, meta:meta});
+  }).then(function(){ ST.picks={}; ST.deaths={}; ST.promos={}; ST.page="draft"; toast("&#10003; "+yr+" saved. The "+next+" season is ready to draft."); draw(); })
     .catch(function(){ toast("Couldn&rsquo;t save "+yr+" first, so nothing was cleared"); });
 }
 
@@ -752,6 +846,7 @@ function renderAdmin(){
   var h='<div class="adm-wrap"><div class="row" style="margin:0 2px 8px"><b class="grow" style="font-size:16px">Commissioner settings</b><button class="btn sm" data-gear="1">Done</button></div>';
   var p=renderPending(); if(p) h+=p;
   h+=renderSetup();
+  if(keepN()){ loadPrevRoster(); h+=renderKeepers(); }
   h+='<div class="adm-card"><div class="adm-game-title">Deaths</div><div class="note" style="margin-top:6px">To enter or fix a death by hand, open Scores and tap the pick.</div></div>';
   h+=renderRulesEditor();
   return h+'</div>';
@@ -869,7 +964,8 @@ function rulesList(){
     "Points are "+B+" minus the age at death, in whole years."+(M("over")==="zero"?" A death past "+B+" scores zero.":" A death past "+B+" counts as negative points."),
     "A points tie is broken by exact age at death, down to months and days."];
   if(bon.length) R.push(bon.map(function(b){ return "$"+b[1]+" for the "+b[0]; }).join(", ")+". A tie on a bonus splits it.");
-  R.push("Each player drafts "+N("rounds")+" living people in a snake draft.");
+  R.push(keepN()?"Each player keeps "+keepN()+" living "+(keepN()>1?"people":"person")+" from last season and drafts "+mainRounds()+" more in a snake draft, for "+N("rounds")+" in all.":"Each player drafts "+N("rounds")+" living people in a snake draft.");
+  if(benchN()) R.push("After the main picks, each player drafts "+benchN()+" bench player"+(benchN()>1?"s":"")+". Bench players don't score. When someone on your roster dies, you promote a bench player of your choosing, who scores for a death from that day on.");
   R.push("Every pick must be at least "+N("minAge")+" on draft day"+(N("youngCount")>0?", and "+(N("youngCount")===1?"one pick":N("youngCount")+" picks")+" per player must be under "+N("youngMax"):"")+".");
   R.push("The season runs from January 1, or draft day if that's later, through December 31. "+windowText());
   R.push("Picks close at the end of draft day.");
@@ -892,6 +988,10 @@ function renderRulesEditor(){
   h+='<div class="h">Scoring</div><div class="row" style="flex-wrap:wrap;gap:6px 10px"><span class="sub">Season</span>'+num("","season",90)+'<span class="sub">Points from</span>'+num("","base",80)+'<span class="sub">minus age</span></div>';
   h+='<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px"><span class="sub">Past '+N("base")+':</span>'+seg("over",[["neg","Negative"],["zero","Zero"]])+'</div>';
   h+='<div class="h">Draft</div><div class="row" style="flex-wrap:wrap;gap:6px 10px"><span class="sub">Picks each</span>'+num("","rounds",70,1)+'<span class="sub">Youngest age</span>'+num("","minAge",70,1)+'</div>';
+  h+='<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px"><span class="sub">Bench players:</span><div class="seg">'+[["0","Off"],["1","1"],["2","2"],["3","3"]].map(function(o){ return '<button class="'+(String(benchN())===o[0]?'on':'')+'" data-rule-set="bench|'+o[0]+'"'+(started?' disabled':'')+'>'+o[1]+'</button>'; }).join('')+'</div></div>'+
+    '<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px"><span class="sub">Keepers:</span><div class="seg">'+[["0","Off"],["1","1"],["2","2"]].map(function(o){ return '<button class="'+(String(keepN())===o[0]?'on':'')+'" data-rule-set="keepers|'+o[0]+'"'+(started?' disabled':'')+'>'+o[1]+'</button>'; }).join('')+'</div></div>'+
+    (keepN()?'<div class="note" style="margin-top:4px">Each team keeps '+keepN()+' of its '+N("rounds")+' picks from last season, so the draft has '+mainRounds()+' main round'+(mainRounds()>1?'s':'')+'. You enter keepers under Keepers in these settings.</div>':'')+
+    (benchN()?'<div class="note" style="margin-top:4px">Each team drafts '+benchN()+' bench player'+(benchN()>1?'s':'')+' after everyone&rsquo;s main picks. When someone on a roster dies, that team promotes a bench player of their choosing, who scores from then on.</div>':'');
   h+='<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px 10px"><span class="sub">Picks under</span>'+num("","youngMax",70,1)+'<span class="sub">needed</span>'+num("","youngCount",70,1)+'<span class="sub">(0 for none)</span></div>';
   h+='<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px"><span class="sub">Name suggestions:</span>'+seg("fame",[["any","Any"],["known","Well known"],["famous","Very famous"]])+'</div><div class="note" style="margin-top:4px">Well known means at least 300 views a day on English Wikipedia over the past year, and very famous at least 2,000. People who aren&rsquo;t US citizens count at a quarter of their views. The top three show first, and the rest wait behind More matches. Anyone can still be drafted by typing their birth date.</div>';
   h+='<div class="h">House rules <span style="text-transform:none;letter-spacing:0">&middot; one per line</span></div><textarea class="in" id="rule-house" style="height:140px;padding:9px 11px;line-height:1.4">'+x(String(M("house")))+'</textarea>';
@@ -930,6 +1030,18 @@ var _dt=null; function scheduleDraw(){ clearTimeout(_dt); _dt=setTimeout(draw,30
 document.addEventListener("click",function(e){
   var sm=e.target&&e.target.closest?e.target.closest("[data-sug-more]"):null;
   if(sm){ ST.pkMore=true; var nq=(document.getElementById("pk-name")||{}).value||""; var hc=_qCache[String(nq).trim().toLowerCase()]; if(hc) paintSug(nq,hc); return; }
+  var kpb=e.target&&e.target.closest?e.target.closest("[data-kp-save],[data-kp-pick],[data-kp-clear]"):null;
+  if(kpb&&ST.admin&&!PAST){
+    if(kpb.hasAttribute("data-kp-clear")){ var cn=+kpb.getAttribute("data-kp-clear"), cp=ST.picks[cn]; if(cp&&confirm("Clear "+cp.name+" as a keeper?")) clearKeeper(cn); return; }
+    var parts=(kpb.getAttribute("data-kp-save")||kpb.getAttribute("data-kp-pick")).split("|"), ti=+parts[0], kj=+parts[1], ku=order()[ti], nm, bo;
+    if(kpb.hasAttribute("data-kp-pick")){ nm=parts[2]; bo=parts[3]; }
+    else { nm=(document.getElementById("kp-n-"+ti+"-"+kj)||{}).value||""; bo=(document.getElementById("kp-b-"+ti+"-"+kj)||{}).value||""; }
+    var ke=setKeeper(ku,kj,nm,bo), el=document.getElementById("kp-e-"+ti+"-"+kj);
+    if(ke){ if(el) el.textContent=ke; else toast(ke); } else toast("&#10003; "+x(nm)+" kept for "+x(nameOf(ku)));
+    return; }
+  var pmb=e.target&&e.target.closest?e.target.closest("[data-promote],[data-unpromote]"):null;
+  if(pmb){ if(pmb.hasAttribute("data-promote")){ var pn=+pmb.getAttribute("data-promote"), pp=ST.picks[pn]; if(pp&&confirm("Move "+pp.name+" up to the roster? From today, a death scores for "+(pp.uid===ST.me?"you":nameOf(pp.uid))+".")) promote(pn); }
+    else if(confirm("Undo this promotion?")) unpromote(+pmb.getAttribute("data-unpromote")); return; }
   var tvb=e.target&&e.target.closest?e.target.closest("[data-tv]"):null;
   if(tvb){ setTV(tvb.getAttribute("data-tv")==="1"); return; }
   var ipb=e.target&&e.target.closest?e.target.closest("[data-inperson]"):null;
@@ -973,11 +1085,11 @@ document.addEventListener("click",function(e){
       else if(act==="resume"){ saveMeta("paused",null); saveMeta("resumedAt",Date.now()); }
       else if(act==="undo"){ var ks=Object.keys(ST.picks).map(Number).filter(function(k){ return ST.picks[k]; }).sort(function(a,b){ return b-a; }); if(!ks.length) return;
         var last=ks[0], lp=ST.picks[last]; if(!confirm("Undo pick "+(last+1)+", "+lp.name+"?")) return;
-        delete ST.picks[last]; delete ST.deaths[last]; DB.ref(BASE+"/picks/"+last).remove(); DB.ref(BASE+"/deaths/"+last).remove(); ST._auto={}; saveMeta("resumedAt",Date.now()); toast("Pick "+(last+1)+" undone"); }
+        delete ST.picks[last]; delete ST.deaths[last]; DB.ref(BASE+"/picks/"+last).remove(); DB.ref(BASE+"/deaths/"+last).remove(); if(ST.promos&&ST.promos[last]){ delete ST.promos[last]; DB.ref(BASE+"/promos/"+last).remove(); } ST._auto={}; saveMeta("resumedAt",Date.now()); toast("Pick "+(last+1)+" undone"); }
       else if(act==="reset"){ if(!confirm("Reset the draft? Every pick and death is cleared. Players, draft order, rules and queues stay.")) return;
         if(!confirm("This can't be undone. Reset the draft now?")) return;
-        ST.picks={}; ST.deaths={}; ST._auto={};
-        DB.ref(BASE).update({picks:null, deaths:null, scores:null, "meta/live":null, "meta/paused":null, "meta/resumedAt":null}).then(function(){ toast("The draft was reset"); }).catch(function(){ toast("Only the commissioner can reset the draft"); });
+        ST.picks={}; ST.deaths={}; ST._auto={}; ST.promos={};
+        DB.ref(BASE).update({picks:null, deaths:null, promos:null, scores:null, "meta/live":null, "meta/paused":null, "meta/resumedAt":null}).then(function(){ toast("The draft was reset"); }).catch(function(){ toast("Only the commissioner can reset the draft"); });
         ST.meta.live=null; ST.meta.paused=null; ST.meta.resumedAt=null; draw(); }
       return; }
   }
@@ -1036,6 +1148,7 @@ document.addEventListener("input",function(e){
   var t=e.target; if(t&&t.id==="pk-name"){
     var bi=document.getElementById("pk-born"); if(bi&&ST.pkAutoBorn&&bi.value===ST.pkAutoBorn){ bi.value=""; } ST.pkAutoBorn=null;
     wdSuggest(t.value); return; }
+  if(t&&/^kp-n-/.test(t.id||"")){ var hit=boardList().filter(function(it){ return normName(it.name)===normName(t.value); })[0], bi=document.getElementById(t.id.replace("kp-n-","kp-b-")); if(hit&&bi&&!bi.value) bi.value=hit.born; return; }
   if(t&&t.id==="bb-q"){ ST.bbq=t.value; ST.bbShow=50; var p2=t.selectionStart; draw(); var n2=document.getElementById("bb-q"); if(n2){ n2.focus(); try{ n2.setSelectionRange(p2,p2); }catch(_){} } return; }
   if(!t||t.id!=="s-q") return; ST.q=t.value;
   var pos=t.selectionStart; draw(); var n=document.getElementById("s-q"); if(n){ n.focus(); try{ n.setSelectionRange(pos,pos); }catch(_){} }
@@ -1066,7 +1179,7 @@ function start(user){
     if(window.scSeasons) scSeasons(BASE);
     if(PAST){
       ST.admin=false; if(window.scPastGuard) scPastGuard();
-      DB.ref(BASE+"/past/"+PAST).once("value").then(function(s){ var v=s.val()||{}; ST.meta=v.meta||{}; ST.deaths=v.deaths||{}; ST.picks={};
+      DB.ref(BASE+"/past/"+PAST).once("value").then(function(s){ var v=s.val()||{}; ST.meta=v.meta||{}; ST.deaths=v.deaths||{}; ST.promos=v.promos||{}; ST.picks={};
         Object.keys(v.picks||{}).forEach(function(k){ if(v.picks[k]) ST.picks[+k]=v.picks[k]; });
         if(v.players&&v.players.length){ ST.players=v.players; v.players.forEach(function(u){ if(v.names&&v.names[u]&&!ST.names[u]) ST.names[u]=v.names[u]; }); }
         ST.page="standings"; scheduleDraw(); });
@@ -1077,6 +1190,7 @@ function start(user){
       tidyQueue(); if(ST.board==null&&!ST._bbLoading){ ST._bbLoading=true; loadBoard(); }
       if(!ST._pageSet){ ST._pageSet=true; ST.page=(ST.meta.live&&nextPick()>=0&&!seasonOver())?"draft":"standings"; } scheduleDraw(); });
     DB.ref(BASE+"/deaths").on("value",function(s){ ST.deaths=s.val()||{}; scheduleDraw(); });
+    DB.ref(BASE+"/promos").on("value",function(s){ ST.promos=s.val()||{}; scheduleDraw(); });
     DB.ref(BASE+"/playerparts").on("value",function(s){ var v=s.val()||{}, q={}, au={}; Object.keys(v).forEach(function(u){ var a=v[u]&&v[u].dpq; if(a) q[u]=(Array.isArray(a)?a:Object.values(a)).filter(Boolean); if(v[u]&&v[u].dpAuto) au[u]=true; });
       ST.queues=q; ST.autoOn=au; Object.keys(ST._auto).forEach(function(k){ if(ST._auto[k]==="empty") delete ST._auto[k]; }); scheduleDraw(); });
     setTimeout(function(){ wdCheckDeaths(true); },1500); setInterval(function(){ wdCheckDeaths(false); },10*60e3);
