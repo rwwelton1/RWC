@@ -229,8 +229,9 @@ function savePick(n, rec){
   return Promise.resolve(p).then(function(res){ if(res&&res.committed===false){ toast("That pick was just made by someone else"); return false; } return true; })
     .catch(function(){ toast("Could not save the pick"); delete ST.picks[n]; draw(); return false; });
 }
+function realQid(q){ return q&&/^Q\d+$/.test(q)?q:null; }
 function makePick(n, uid, name, born, qid, auto){
-  var err=checkPick(n, uid, name, born, qid); if(err) return err;
+  qid=realQid(qid); var err=checkPick(n, uid, name, born, qid); if(err) return err;
   name=String(name||"").trim().replace(/\s+/g," ");
   var rec={uid:uid, name:name, born:born, at:Date.now(), by:auto?"auto":ST.me}; if(qid) rec.qid=qid;
   savePick(n, rec); queueDrop(uid, name);
@@ -239,7 +240,7 @@ function makePick(n, uid, name, born, qid, auto){
 
 // ── Live draft room: clock, queues, autopick ─────────────
 // Queues live at <base>/playerparts/<uid>/dpq (players may write there), newest order first.
-ST.queues={}; ST.dtab="board"; ST._auto={};
+ST.queues={}; ST.dtab="big"; ST._auto={};
 function myQueue(){ return (ST.queues[ST.me]||[]).slice(); }
 function saveQueue(q){ ST.queues[ST.me]=q; draw(); DB.ref(BASE+"/playerparts/"+ST.me+"/dpq").set(q.length?q:null).catch(function(){ toast("Could not save your queue"); }); }
 // One person can be drafted once: the same Wikidata person, or the same name with accents,
@@ -250,7 +251,7 @@ function takenBy(name, qid, skipN){ var l=normName(name), hit=null; Object.keys(
 function isTaken(name, qid){ return !!takenBy(name, qid); }
 // People already drafted leave your queue by themselves.
 function tidyQueue(){ if(!ST.me||PAST) return; var q=ST.queues[ST.me]||[], q2=q.filter(function(i){ return !isTaken(i.name, i.qid); }); if(q2.length!==q.length) saveQueue(q2); }
-function queueAdd(item){ var q=myQueue(); if(q.some(function(i){ return normName(i.name)===normName(item.name)||(item.qid&&i.qid===item.qid); })){ toast("Already in your queue"); return; }
+function queueAdd(item){ item.qid=realQid(item.qid); var q=myQueue(); if(q.some(function(i){ return normName(i.name)===normName(item.name)||(item.qid&&i.qid===item.qid); })){ toast("Already in your queue"); return; }
   if(isTaken(item.name, item.qid)){ toast(item.name+" is already drafted"); return; } q.push(item); saveQueue(q); toast("&#10003; Added to your queue"); }
 function queueDrop(uid, name){ if(uid!==ST.me) return; var q=myQueue(), l=String(name).toLowerCase(), q2=q.filter(function(i){ return i.name.toLowerCase()!==l; }); if(q2.length!==q.length) saveQueue(q2); }
 function clockMins(){ return N("clock"); }
@@ -384,7 +385,7 @@ var OCC={Q33999:"Actor",Q10800557:"Actor",Q10798782:"Actor",Q2405480:"Actor",Q17
   Q40348:"Lawyer",Q16533:"Judge",Q250867:"Religious leader",Q1234713:"Religious leader",Q1028181:"Artist",Q483501:"Artist",Q130857:"DJ",Q183945:"Producer"};
 var _occL={};
 function occIds(e){ return (((e&&e.claims)||{}).P106||[]).filter(function(c){ return c.rank!=="deprecated"&&c.mainsnak&&c.mainsnak.datavalue; }).map(function(c){ return c.mainsnak.datavalue.value.id; }); }
-function catOf(e){ var ids=occIds(e); for(var i=0;i<ids.length;i++) if(OCC[ids[i]]) return OCC[ids[i]]; for(var j=0;j<ids.length;j++) if(_occL[ids[j]]) return _occL[ids[j]]; return ""; }
+function catOf(e){ if(e&&e._cat) return e._cat; var ids=occIds(e); for(var i=0;i<ids.length;i++) if(OCC[ids[i]]) return OCC[ids[i]]; for(var j=0;j<ids.length;j++) if(_occL[ids[j]]) return _occL[ids[j]]; return ""; }
 function loadOccLabels(H){
   var need={}; H.forEach(function(e){ var ids=occIds(e); if(!ids.some(function(i){ return OCC[i]; })&&ids[0]&&_occL[ids[0]]==null) need[ids[0]]=1; });
   var ids=Object.keys(need); if(!ids.length) return Promise.resolve();
@@ -407,13 +408,52 @@ var _wdT=null, _wdQ="", _qCache={}, _ctl=null;
 // Fame for an American audience: English Wikipedia views a day, counted in full for US
 // citizens and at a quarter for everyone else, so a foreign name has to be far more looked-up.
 function isUS(e){ return (((e&&e.claims)||{}).P27||[]).some(function(c){ return c.mainsnak&&c.mainsnak.datavalue&&c.mainsnak.datavalue.value.id==="Q30"; }); }
-function fameScore(e){ return e._views==null?null:Math.round(e._views*(isUS(e)?1:0.25)); }
+function fameScore(e){ if(e&&e._local) return 1e9; return e._views==null?null:Math.round(e._views*(isUS(e)?1:0.25)); }
+// ── Big board: famous people preloaded from bigboard.json, best-known first ──
+// The daily check (bigboard.mjs) writes globalSettings/bigboard/people: Wikidata's birth date,
+// and a death date for anyone who has died. The dead are left out and duplicates dropped.
+ST.board=null; ST.bbInfo={}; ST.bbShow=50; ST.bbq="";
+function bbKey(name){ return normName(name).replace(/ /g,"_").slice(0,80); }
+function loadBoard(){
+  if(typeof fetch!=="function") return;
+  fetch("bigboard.json?d="+todayStr()).then(function(r){ return r.ok?r.json():[]; }).then(function(a){ ST.board=Array.isArray(a)?a:[]; scheduleDraw(); }).catch(function(){ ST.board=[]; });
+  if(DB) DB.ref("globalSettings/bigboard/people").once("value").then(function(sn){ ST.bbInfo=sn.val()||{}; scheduleDraw(); }).catch(function(){});
+}
+function boardList(){
+  var out=[], seen={}; (ST.board||[]).forEach(function(p,i){ if(!p||!p.name) return; var k=bbKey(p.name), inf=ST.bbInfo[k]||{};
+    if(inf.d) return;                                    // died
+    var born=inf.b||p.born; if(!pd(born)) return;
+    var a=ageOn(born,draftDay()); if(a==null||a>=100||a<N("minAge")) return;
+    var id=inf.q||("bb_"+k); if(seen[id]||seen[k]) return; seen[id]=seen[k]=1;
+    out.push({rank:out.length+1, name:p.name, born:born, known:p.knownFor||"", cat:p.category||"", qid:inf.q||null, id:id, age:a}); });
+  return out;
+}
+function bbMatch(q){ var toks=normName(q).split(" ").filter(Boolean); if(!toks.length) return [];
+  return boardList().filter(function(it){ var nt=normName(it.name).split(" "); return toks.every(function(t){ return nt.some(function(w){ return w.indexOf(t)===0; }); }); }); }
+function bbEntity(it){ return {id:it.id, _local:true, _cat:it.cat, labels:{en:{value:it.name}}, descriptions:{en:{value:it.known}}, claims:{P569:[{rank:"normal",mainsnak:{datavalue:{value:{time:"+"+it.born+"T00:00:00Z",precision:11}}}}]}}; }
+function renderBigBoard(){
+  if(ST.board==null) return '<div class="card note">Loading the big board&hellip;</div>';
+  var L=boardList(); if(!L.length) return '<div class="card note">The big board is empty for now. Search any name above to draft them.</div>';
+  var q=ST.bbq, np=nextPick(), sl=np>=0?slotOf(np):null, myTurn=sl&&sl.uid===ST.me&&!draftClosed();
+  var F=q?bbMatch(q):L, shown=F.slice(0,ST.bbShow);
+  var h='<input class="in" id="bb-q" type="search" placeholder="Filter the big board" value="'+x(q)+'" autocomplete="off" style="margin-bottom:8px">';
+  h+='<div class="note" style="margin:0 2px 8px">'+L.length+' famous people, best known first. Anyone who dies drops off by the next day.</div>';
+  h+='<div class="list">'+(shown.length?shown.map(function(it){ var tk=takenBy(it.name, it.qid);
+    return '<div class="li"'+(tk?' style="opacity:.5"':'')+'><span class="num">'+it.rank+'</span><div class="grow" style="min-width:0"><div class="nm">'+x(it.name)+' &middot; '+it.age+'</div>'+
+      (it.cat||it.known?'<div class="sub">'+x([it.cat,it.known].filter(Boolean).join(' &middot; '))+'</div>':'')+(tk?'<div class="sub">Drafted by '+x(nameOf(tk.uid))+'</div>':'')+'</div>'+
+      (tk?'<span class="chip bad">Taken</span>':(myTurn?'<button class="btn gold sm" data-bbd="'+x(it.id)+'">Draft</button>':'')+'<button class="btn sm" data-bbq="'+x(it.id)+'">+ Queue</button>')+'</div>'; }).join(''):'<div class="li note">No one on the big board matches.</div>')+'</div>';
+  if(F.length>shown.length) h+='<button class="btn sm" data-bbmore="1" style="width:100%">Show more ('+(F.length-shown.length)+')</button>';
+  return h;
+}
+function bbFind(id){ return boardList().filter(function(it){ return it.id===id; })[0]||null; }
 function wdSuggest(q){
   q=String(q||"").trim(); var box=document.getElementById("pk-sug"); if(!box) return;
   ST.pkQid=null; ST.pkMore=false; clearTimeout(_wdT);
   if(q.length<3||typeof fetch!=="function"){ box.innerHTML=""; return; }
   var key=q.toLowerCase();
-  if(_qCache[key]){ _wdQ=q; paintSug(q,_qCache[key]); return; }   // typed before: show at once
+  var local=bbMatch(q).slice(0,8).map(bbEntity);
+  if(_qCache[key]){ _wdQ=q; paintSug(q,mergeLocal(local,_qCache[key])); return; }   // typed before: show at once
+  if(local.length){ _wdQ=q; paintSug(q,local); }                                     // big board: no waiting
   if(!box.querySelector(".li")) box.innerHTML='<div class="note" style="margin-top:4px">Searching&hellip;</div>';
   _wdT=setTimeout(function(){ _wdQ=q;
     // A newer search cancels the one still loading, so a phone isn't busy with old answers.
@@ -427,10 +467,12 @@ function wdSuggest(q){
         return Promise.all(H.map(function(e){ var t=((e.sitelinks||{}).enwiki||{}).title; return pvDaily(t).then(function(v){ e._views=v; }); }).concat([loadOccLabels(H)])).then(function(){ return H; });
       });
     }).then(function(H){ if(!H) { if(_wdQ===q){ var b0=document.getElementById("pk-sug"); if(b0) b0.innerHTML='<div class="note" style="margin-top:4px">No living match on Wikipedia. Type the birth date to draft them anyway, and the commissioner checks deaths by hand.</div>'; } return; }
-      _qCache[key]=H; if(_wdQ===q) paintSug(q,H);
+      _qCache[key]=H; if(_wdQ===q) paintSug(q,mergeLocal(bbMatch(q).slice(0,8).map(bbEntity),H));
     }).catch(function(err){ if(err&&err.name==="AbortError") return; var b2=document.getElementById("pk-sug"); if(b2&&_wdQ===q) b2.innerHTML=''; });
   },200);
 }
+function mergeLocal(local,H){ var seen={}; local.forEach(function(e){ seen[e.id]=1; seen[normName(e.labels.en.value)]=1; });
+  return local.concat((H||[]).filter(function(e){ var n=normName(((e.labels||{}).en||{}).value||""); return !seen[e.id]&&!seen[n]; })); }
 function paintSug(q,H){
   var b=document.getElementById("pk-sug"); if(!b) return;
   var fl=fameLevel(), min=FAME[fl].min;
@@ -548,11 +590,12 @@ function renderDraft(){
     h+='<div class="card"><div class="h">Edit pick '+(ST.editN+1)+' &middot; '+x(nameOf(ep.uid))+'</div>'+pickForm(ST.editN, ep.uid, ep.name, ep.born)+
        '<div class="row" style="margin-top:8px"><button class="btn red sm" data-del="'+ST.editN+'">Remove pick</button><button class="btn sm" data-cancel="1">Cancel</button></div></div>';
   }
-  var T=[["board","Board"],["team","My team"],["queue","Queue"+(myQueue().length?" ("+myQueue().length+")":"")],["teams","Teams"]];
+  var T=[["big","Big board"],["board","Board"],["team","My team"],["queue","Queue"+(myQueue().length?" ("+myQueue().length+")":"")],["teams","Teams"]];
   h+='<div class="seg" style="display:flex;margin:4px 0 10px">'+T.map(function(tb){ return '<button style="flex:1" class="'+(ST.dtab===tb[0]?'on':'')+'" data-dtab="'+tb[0]+'">'+tb[1]+'</button>'; }).join('')+'</div>';
   if(ST.dtab==="team") h+=renderTeam(ST.me);
   else if(ST.dtab==="queue") h+=renderQueue();
   else if(ST.dtab==="teams") h+=renderTeams();
+  else if(ST.dtab==="big") h+=renderBigBoard();
   else h+=renderBoard();
   return h;
 }
@@ -745,6 +788,13 @@ document.addEventListener("click",function(e){
   if(sm){ ST.pkMore=true; var nq=(document.getElementById("pk-name")||{}).value||""; var hc=_qCache[String(nq).trim().toLowerCase()]; if(hc) paintSug(nq,hc); return; }
   var gr=e.target&&e.target.closest?e.target.closest("[data-gear]"):null;
   if(gr){ if(ST.page==="admin"){ ST.page=ST._before||"standings"; } else { ST._before=ST.page; ST.page="admin"; } ST.editN=null; ST.dieN=null; draw(); window.scrollTo(0,0); return; }
+  var bb=e.target&&e.target.closest?e.target.closest("[data-bbq],[data-bbd],[data-bbmore]"):null;
+  if(bb){
+    if(bb.hasAttribute("data-bbmore")){ ST.bbShow+=50; draw(); return; }
+    var it=bbFind(bb.getAttribute("data-bbq")||bb.getAttribute("data-bbd")); if(!it) return;
+    if(bb.hasAttribute("data-bbq")){ queueAdd({name:it.name, born:it.born, qid:it.qid, cat:it.cat}); return; }
+    var np3=nextPick(); if(np3<0||slotOf(np3).uid!==ST.me){ toast("It isn&rsquo;t your turn"); return; }
+    var er3=makePick(np3, ST.me, it.name, it.born, it.qid); toast(er3||"&#10003; Drafted "+x(it.name)); return; }
   var au=e.target&&e.target.closest?e.target.closest("[data-auto]"):null;
   if(au&&ST.me&&!PAST){ var onA=au.getAttribute("data-auto")==="1"; if(onA&&!myQueue().length){ toast("Add people to your queue first"); return; }
     if(onA) ST.autoOn[ST.me]=true; else delete ST.autoOn[ST.me]; delete ST._auto[nextPick()]; draw();
@@ -832,6 +882,7 @@ document.addEventListener("input",function(e){
   var t=e.target; if(t&&t.id==="pk-name"){
     var bi=document.getElementById("pk-born"); if(bi&&ST.pkAutoBorn&&bi.value===ST.pkAutoBorn){ bi.value=""; } ST.pkAutoBorn=null;
     wdSuggest(t.value); return; }
+  if(t&&t.id==="bb-q"){ ST.bbq=t.value; ST.bbShow=50; var p2=t.selectionStart; draw(); var n2=document.getElementById("bb-q"); if(n2){ n2.focus(); try{ n2.setSelectionRange(p2,p2); }catch(_){} } return; }
   if(!t||t.id!=="s-q") return; ST.q=t.value;
   var pos=t.selectionStart; draw(); var n=document.getElementById("s-q"); if(n){ n.focus(); try{ n.setSelectionRange(pos,pos); }catch(_){} }
 });
@@ -869,7 +920,7 @@ function start(user){
     }
     DB.ref(BASE+"/meta").on("value",function(s){ ST.meta=s.val()||{}; scheduleDraw(); });
     DB.ref(BASE+"/picks").on("value",function(s){ var v=s.val()||{}; ST.picks={}; Object.keys(v).forEach(function(k){ if(v[k]) ST.picks[+k]=v[k]; });
-      tidyQueue();
+      tidyQueue(); if(ST.board==null&&!ST._bbLoading){ ST._bbLoading=true; loadBoard(); }
       if(!ST._pageSet){ ST._pageSet=true; ST.page=(ST.meta.live&&nextPick()>=0&&!seasonOver())?"draft":"standings"; } scheduleDraw(); });
     DB.ref(BASE+"/deaths").on("value",function(s){ ST.deaths=s.val()||{}; scheduleDraw(); });
     DB.ref(BASE+"/playerparts").on("value",function(s){ var v=s.val()||{}, q={}, au={}; Object.keys(v).forEach(function(u){ var a=v[u]&&v[u].dpq; if(a) q[u]=(Array.isArray(a)?a:Object.values(a)).filter(Boolean); if(v[u]&&v[u].dpAuto) au[u]=true; });
