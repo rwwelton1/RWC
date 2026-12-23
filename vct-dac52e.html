@@ -352,26 +352,43 @@ function pvDaily(title){
     var days=Math.max(1,Math.round((end-st)/864e5)+1); _pv[title]=Math.round(tot/days); return _pv[title]; }).catch(function(){ return null; });
 }
 function fmtViews(n){ return n>=10000?Math.round(n/1000)+"k":n>=1000?(Math.round(n/100)/10)+"k":String(n); }
-function wdGet(ids, withLinks){ return fetch(WD+"action=wbgetentities&props=claims|descriptions|labels"+(withLinks?"|sitelinks&sitefilter=enwiki":"")+"&languages=en&ids="+ids.join("|")).then(function(r){ return r.json(); }).then(function(j){ return j.entities||{}; }); }
-var _wdT=null, _wdQ="";
+function wdGet(ids, withLinks, opt){ return fetch(WD+"action=wbgetentities&props=claims|descriptions|labels"+(withLinks?"|sitelinks&sitefilter=enwiki":"")+"&languages=en&ids="+ids.join("|"),opt).then(function(r){ return r.json(); }).then(function(j){ return j.entities||{}; }); }
+var _wdT=null, _wdQ="", _qCache={}, _ctl=null;
+// Fame for an American audience: English Wikipedia views a day, counted in full for US
+// citizens and at a quarter for everyone else, so a foreign name has to be far more looked-up.
+function isUS(e){ return (((e&&e.claims)||{}).P27||[]).some(function(c){ return c.mainsnak&&c.mainsnak.datavalue&&c.mainsnak.datavalue.value.id==="Q30"; }); }
+function fameScore(e){ return e._views==null?null:Math.round(e._views*(isUS(e)?1:0.25)); }
 function wdSuggest(q){
   q=String(q||"").trim(); var box=document.getElementById("pk-sug"); if(!box) return;
-  ST.pkQid=null; if(q.length<3||typeof fetch!=="function"){ box.innerHTML=""; return; }
-  clearTimeout(_wdT); _wdT=setTimeout(function(){ _wdQ=q;
-    fetch(WD+"action=wbsearchentities&type=item&language=en&uselang=en&limit=20&search="+encodeURIComponent(q)).then(function(r){ return r.json(); }).then(function(j){
-      var ids=(j.search||[]).map(function(s){ return s.id; }); if(!ids.length||_wdQ!==q) return {};
-      return wdGet(ids,true).then(function(ents){
+  ST.pkQid=null; ST.pkMore=false; clearTimeout(_wdT);
+  if(q.length<3||typeof fetch!=="function"){ box.innerHTML=""; return; }
+  var key=q.toLowerCase();
+  if(_qCache[key]){ _wdQ=q; paintSug(q,_qCache[key]); return; }   // typed before: show at once
+  if(!box.querySelector(".li")) box.innerHTML='<div class="note" style="margin-top:4px">Searching&hellip;</div>';
+  _wdT=setTimeout(function(){ _wdQ=q;
+    // A newer search cancels the one still loading, so a phone isn't busy with old answers.
+    try{ if(_ctl) _ctl.abort(); }catch(e){} _ctl=typeof AbortController!=="undefined"?new AbortController():null; var opt=_ctl?{signal:_ctl.signal}:undefined;
+    fetch(WD+"action=wbsearchentities&type=item&language=en&uselang=en&limit=12&search="+encodeURIComponent(q),opt).then(function(r){ return r.json(); }).then(function(j){
+      var ids=(j.search||[]).map(function(s){ return s.id; }); if(!ids.length||_wdQ!==q) return null;
+      return wdGet(ids,true,opt).then(function(ents){
         // Only living people: no death date, and under 100 on draft day (that leaves out historical figures).
         var H=ids.map(function(id){ return ents[id]; }).filter(function(e){ if(!e||!wdHuman(e)||wdDate(e,"P570")) return false; var b=wdDate(e,"P569"); if(!b) return false;
-          var a=b.exact?ageOn(b.date,draftDay()):Number(draftDay().slice(0,4))-Number(b.date.slice(0,4)); return a!=null&&a<100; }).slice(0,10);
-        return Promise.all(H.map(function(e){ var t=((e.sitelinks||{}).enwiki||{}).title; return pvDaily(t).then(function(v){ e._views=v; }); }).concat([loadOccLabels(H)])).then(function(){ return {ids:ids, ents:ents, H:H}; });
+          var a=b.exact?ageOn(b.date,draftDay()):Number(draftDay().slice(0,4))-Number(b.date.slice(0,4)); return a!=null&&a<100; }).slice(0,8);
+        return Promise.all(H.map(function(e){ var t=((e.sitelinks||{}).enwiki||{}).title; return pvDaily(t).then(function(v){ e._views=v; }); }).concat([loadOccLabels(H)])).then(function(){ return H; });
       });
-    }).then(function(res){
-      var b=document.getElementById("pk-sug"); if(!b||_wdQ!==q||!res||!res.ids) return;
-      var fl=fameLevel(), min=FAME[fl].min, H=res.H||[];
-      var byViews=function(a,b){ return (b._views||0)-(a._views||0); }, pass=function(e){ return e._views==null||e._views>=min; };
-      var L=H.filter(pass).sort(byViews).slice(0,6), Lo=H.filter(function(e){ return !pass(e); }).sort(byViews).slice(0,4), hidden=Lo.length;
-      ST.pkSug={}; 
+    }).then(function(H){ if(!H) { if(_wdQ===q){ var b0=document.getElementById("pk-sug"); if(b0) b0.innerHTML='<div class="note" style="margin-top:4px">No living match on Wikipedia. Type the birth date to draft them anyway, and the commissioner checks deaths by hand.</div>'; } return; }
+      _qCache[key]=H; if(_wdQ===q) paintSug(q,H);
+    }).catch(function(err){ if(err&&err.name==="AbortError") return; var b2=document.getElementById("pk-sug"); if(b2&&_wdQ===q) b2.innerHTML=''; });
+  },200);
+}
+function paintSug(q,H){
+  var b=document.getElementById("pk-sug"); if(!b) return;
+  var fl=fameLevel(), min=FAME[fl].min;
+  var byScore=function(a,b){ return (fameScore(b)||0)-(fameScore(a)||0); }, pass=function(e){ var sc=fameScore(e); return sc==null||sc>=min; };
+  var W=H.filter(pass).sort(byScore), Lo=H.filter(function(e){ return !pass(e); }).sort(byScore);
+  // The top few well-known names show; the rest wait behind "More matches".
+  var top=W.slice(0,3), moreW=W.slice(3), more=moreW.length+Lo.length;
+  ST.pkSug={};
       var row=function(e){
         var nm=((e.labels||{}).en||{}).value||e.id, ds=((e.descriptions||{}).en||{}).value||"", bo=wdDate(e,"P569"), cat=catOf(e);
         var age=bo?(bo.exact?ageOn(bo.date,draftDay()):Number(draftDay().slice(0,4))-Number(bo.date.slice(0,4))):null;
@@ -384,11 +401,15 @@ function wdSuggest(q){
           (ds?'<div class="sub">'+x(ds.charAt(0).toUpperCase()+ds.slice(1))+'</div>':'')+'</div>'+
           (ST.me&&!PAST?'<button class="btn sm" data-wdq="'+e.id+'" style="flex-shrink:0">+ Queue</button>':'')+'</div>';
       };
-      var lo=Lo.length?'<div class="h" style="margin-top:10px">Less well known</div><div class="list" style="margin:4px 0 2px">'+Lo.map(row).join('')+'</div>':'';
-      b.innerHTML=(L.length?'<div class="list" style="margin:6px 0 2px">'+L.map(row).join('')+'</div>':'<div class="note" style="margin-top:4px">'+(Lo.length?'No one '+FAME[fl].label.toLowerCase()+' by that name. Closest matches:':'No living match on Wikipedia. Type the birth date to draft them anyway, and the commissioner checks deaths by hand.')+'</div>')+
-        lo+((L.length||Lo.length)?'<div class="note">Tap the right person to fill in the birth date.</div>':'');
-    }).catch(function(){ var b2=document.getElementById("pk-sug"); if(b2) b2.innerHTML=''; });
-  },350);
+      var h='';
+  if(top.length) h+='<div class="list" style="margin:6px 0 2px">'+top.map(row).join('')+'</div>';
+  else h+='<div class="note" style="margin-top:4px">'+(Lo.length?'No one '+FAME[fl].label.toLowerCase()+' by that name.':'No living match on Wikipedia. Type the birth date to draft them anyway, and the commissioner checks deaths by hand.')+'</div>';
+  if(more&&(ST.pkMore||!top.length)){
+    if(moreW.length) h+='<div class="list" style="margin:6px 0 2px">'+moreW.map(row).join('')+'</div>';
+    if(Lo.length) h+='<div class="h" style="margin-top:10px">Less well known</div><div class="list" style="margin:4px 0 2px">'+Lo.map(row).join('')+'</div>';
+  } else if(more) h+='<button class="btn sm" data-sug-more="1" style="margin:4px 0 2px">More matches ('+more+')</button>';
+  if(top.length||Lo.length) h+='<div class="note">Tap the right person to fill in the birth date.</div>';
+  b.innerHTML=h;
 }
 // Deaths Wikidata lists for this pool's picks, kept until the commissioner confirms or clears them.
 ST.wdDead={}; var _wdLast=0;
@@ -637,7 +658,7 @@ function renderRulesEditor(){
   h+='<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px"><span class="sub">Past '+N("base")+':</span>'+seg("over",[["neg","Negative"],["zero","Zero"]])+'</div>';
   h+='<div class="h">Draft</div><div class="row" style="flex-wrap:wrap;gap:6px 10px"><span class="sub">Picks each</span>'+num("","rounds",70,1)+'<span class="sub">Youngest age</span>'+num("","minAge",70,1)+'</div>';
   h+='<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px 10px"><span class="sub">Picks under</span>'+num("","youngMax",70,1)+'<span class="sub">needed</span>'+num("","youngCount",70,1)+'<span class="sub">(0 for none)</span></div>';
-  h+='<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px"><span class="sub">Name suggestions:</span>'+seg("fame",[["any","Any"],["known","Well known"],["famous","Very famous"]])+'</div><div class="note" style="margin-top:4px">Well known means at least 300 views a day on English Wikipedia over the past year, and very famous at least 2,000. Less famous matches still show below, so a pick can always be tapped in. Anyone can still be drafted by typing their birth date.</div>';
+  h+='<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px"><span class="sub">Name suggestions:</span>'+seg("fame",[["any","Any"],["known","Well known"],["famous","Very famous"]])+'</div><div class="note" style="margin-top:4px">Well known means at least 300 views a day on English Wikipedia over the past year, and very famous at least 2,000. People who aren&rsquo;t US citizens count at a quarter of their views. The top three show first, and the rest wait behind More matches. Anyone can still be drafted by typing their birth date.</div>';
   h+='<div class="h">House rules <span style="text-transform:none;letter-spacing:0">&middot; one per line</span></div><textarea class="in" id="rule-house" style="height:140px;padding:9px 11px;line-height:1.4">'+x(String(M("house")))+'</textarea>';
   h+='<button class="btn sm" data-rule-reset="1" style="margin-top:10px">Put back the sheet&rsquo;s rules</button></div>';
   return h;
@@ -666,6 +687,8 @@ var _dt=null; function scheduleDraw(){ clearTimeout(_dt); _dt=setTimeout(draw,30
 
 // ── Taps ─────────────────────────────────────────────────
 document.addEventListener("click",function(e){
+  var sm=e.target&&e.target.closest?e.target.closest("[data-sug-more]"):null;
+  if(sm){ ST.pkMore=true; var nq=(document.getElementById("pk-name")||{}).value||""; var hc=_qCache[String(nq).trim().toLowerCase()]; if(hc) paintSug(nq,hc); return; }
   var gr=e.target&&e.target.closest?e.target.closest("[data-gear]"):null;
   if(gr){ if(ST.page==="admin"){ ST.page=ST._before||"standings"; } else { ST._before=ST.page; ST.page="admin"; } ST.editN=null; ST.dieN=null; draw(); window.scrollTo(0,0); return; }
   var dr=e.target&&e.target.closest?e.target.closest("[data-dtab],[data-team],[data-qd],[data-qu],[data-qx],[data-wdq],[data-dl],[data-qadd]"):null;
