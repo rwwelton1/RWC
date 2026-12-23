@@ -1654,6 +1654,23 @@ var POOL_LIBRARY = [
     tiebreaker:false,     year:2026
   },
   {
+    // Always private: only the site owner can add it to a group, and a group that runs
+    // it stays out of Find a group. Its page opens for members only (scprivate.js).
+    id:"deathpool",   name:"Deathpool",                shortName:"Deathpool",
+    openDate:"2026-12-23", lockDate:"2027-12-31",
+    icon:"&#9760;&#65039;", bg:"linear-gradient(135deg,#1f2937,#4b5563)",
+    url:"deathpool.html",
+    desc:"Draft people, score when they die",
+    sport:"Other",        sportIcon:"&#9760;&#65039;",
+    league:"",            region:"domestic",    gender:"mixed",
+    format:["draft"],     duration:"season",    picks:"people", scoring:"points",
+    scoringDirection:"higher-better",
+    hasCut:false,         hasSalary:false,       teamSport:false,
+    maxPicks:11,          capAmount:null,        entryCount:10,
+    live:false,           liveSource:"manual",   recurring:true,
+    tiebreaker:true,      year:2027,             private:true
+  },
+  {
     id:"nhldraft",    name:"NHL Draft Pool",           shortName:"NHL Draft",
     openDate:"2026-06-24", lockDate:"2026-06-26",
     icon:"&#127954;", bg:"linear-gradient(135deg,#0c1445,#3b82f6)",
@@ -1743,10 +1760,14 @@ function poolHasFormat(pool, fmt){ return pool&&pool.format&&pool.format.indexOf
 // here the moment its file goes live.
 var POOL_FILE_READY = {
   rwc:true, wc:true, cws:true, cfb:true, cfbpicks:true, bowl:true, nfl:true, epl:true, pgatour:true, usopen:true,
-  nhldraft:true, nbadraft:true, wimbledon:true, nbasummer:true, hrderby:true
+  nhldraft:true, nbadraft:true, wimbledon:true, nbasummer:true, hrderby:true, deathpool:true
   // masters, nhl: not yet deployed — omit until masters.html / nhl.html exist
 };
 function poolFileReady(id){ return !!POOL_FILE_READY[id]; }
+// Private pools and groups: kept out of Create, the pool switches and Find a group for anyone
+// who isn't the site owner or a member. See scprivate.js for the pool pages themselves.
+function poolIsPrivate(id){ var p=poolById(id); return !!(p&&p.private); }
+function groupIsPrivate(g){ return !!(g&&(g.private||((g.pools||[]).some(function(pid){ return poolIsPrivate(pid); })))); }
 
 // Safe navigation: only send the guest to a pool page if its file exists.
 function openPoolUrl(id, url){
@@ -2289,8 +2310,8 @@ function loadGroupDirectory(cb){
     AUTH.currentUser.getIdToken().then(function(tok){ return _shallow("groups",tok); }).then(function(ids){
       ids=Object.keys(ids||{});
       return Promise.all(ids.map(function(id){
-        return Promise.all([_val("groups/"+id+"/name"),_val("groups/"+id+"/players"),_val("groups/"+id+"/pools")])
-          .then(function(v){ return {id:id,name:v[0]||"",players:v[1]||[],pools:v[2]||[]}; }).catch(function(){ return null; });
+        return Promise.all([_val("groups/"+id+"/name"),_val("groups/"+id+"/players"),_val("groups/"+id+"/pools"),_val("groups/"+id+"/private")])
+          .then(function(v){ return {id:id,name:v[0]||"",players:v[1]||[],pools:v[2]||[],private:!!v[3]}; }).catch(function(){ return null; });
       }));
     }).then(function(list){ done(list.filter(function(g){ return g&&g.name; })); }).catch(full);
   }catch(e){ full(); }
@@ -6039,7 +6060,7 @@ function renderCreate() {
   h += '<div class="pools-toggle">';
   // Only pools joinable right now can be chosen when creating a group. For single-event
   // pools that means status "open"; for season pools (CFB) it means the season is active.
-  var _openPools = POOL_LIBRARY.filter(function(pool){ return poolJoinable(pool); });
+  var _openPools = POOL_LIBRARY.filter(function(pool){ return poolJoinable(pool) && (!pool.private || isMasterUid()); });
   if(_openPools.length === 0){
     h += '<div style="font-size:11px;font-weight:700;color:var(--muted);text-align:center;padding:14px 8px">No competitions are open right now. Check back when a pool opens.</div>';
   }
@@ -6263,6 +6284,7 @@ function renderHub() {
     h += '<div class="pools-toggle">';
     POOL_LIBRARY.forEach(function(pool){
       var on=(g.pools||[]).indexOf(pool.id)>=0;
+      if(pool.private && !on && !isMasterUid()) return;   // a private pool is the site owner's to add
       h += '<div class="pool-toggle-row'+(on?" active":"")+'" data-epool="'+pool.id+'">';
       h += '<div class="pool-toggle-icon">'+pool.icon+'</div>';
       h += '<div><div class="pool-toggle-name">'+x(pool.name)+'</div><div style="font-size:11px;color:var(--muted)">'+x(pool.dates||"")+'</div></div>';
@@ -6271,6 +6293,14 @@ function renderHub() {
     });
     h += '</div></div>';
     h += '<button class="save-results-btn" id="save-group-btn" style="background:var(--blue-bg);border-color:var(--border);color:var(--blue)">Save Group Settings</button>';
+
+    // Private group: out of Find a group, and its pool pages open for members only.
+    (function(){ var forced=(g.pools||[]).some(function(pid){ return poolIsPrivate(pid); }), on=!!g.private||forced;
+      h += '<div style="border-top:1px solid var(--border2);margin-top:14px;padding-top:14px;display:flex;align-items:center;gap:10px">';
+      h += '<div style="flex:1;min-width:0"><div style="font-size:11px;color:var(--gold-dark);letter-spacing:.1em;text-transform:uppercase;margin-bottom:4px">Private group</div>';
+      h += '<div style="font-size:11px;color:var(--muted)">'+(forced?'Always on, because this group runs a private pool. ':'')+'Hidden from Find a group and search engines. Its pools open only for members, who join with your invite link or join code.</div></div>';
+      h += '<button class="btn btn-sm" id="btn-group-private" data-on="'+(on?1:0)+'"'+(forced?' disabled':'')+' style="min-width:64px;'+(on?'background:var(--gold);':'')+'border-color:var(--border)">'+(on?'On':'Off')+'</button></div>';
+    })();
 
     // Pool password change
     h += '<div style="border-top:1px solid var(--border2);margin-top:14px;padding-top:14px">';
@@ -6632,6 +6662,17 @@ function renderHub() {
       SC.group.adminPw = newPw;
       inp.value = "";
       toast("Pool password updated ✓","ok");
+    });
+  });
+
+  var privBtn = document.getElementById("btn-group-private");
+  if(privBtn) privBtn.addEventListener("click", function(){
+    if(!DB||!SC.group) return;
+    var on = privBtn.getAttribute("data-on")!=="1";
+    DB.ref("groups/"+SC.group.id+"/private").set(on?true:null, function(err){
+      if(err){ toast("Only the group's owner can change that","err"); return; }
+      SC.group.private = on?true:undefined; _dirCache=null;
+      toast(on?"&#128274; Group is private":"Group shows in Find a group again","ok"); draw();
     });
   });
 
@@ -9136,6 +9177,8 @@ function renderGroupsTableTo(tbodyId, groups, query, browseMode) {
   var filtered = groups.filter(function(g){
     // Hide groups the current user is already a member of
     if(myName && (g.players||[]).indexOf(myName) >= 0) return false;
+    // Private groups are joined by invite only, so they never show up here.
+    if(groupIsPrivate(g)) return false;
     // Only surface groups you can actually join right now: they must have at least one
     // pool that is currently "open" or "locked" (Live). Groups with no pools, all
     // coming-soon pools, or all completed pools are hidden from Find-a-Group.
