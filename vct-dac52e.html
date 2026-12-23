@@ -329,13 +329,14 @@ function fmtLeft(ms){ if(ms<=0) return "0:00"; var s=Math.ceil(ms/1000), h=Math.
 ST.autoOn={}; ST._autoFail={};
 // In-person draft: everyone is in one room and the commissioner enters each pick, so nothing picks automatically.
 function inPerson(){ return !!ST.meta.inPerson; }
+// At 0:00 the queue picks first; if no one there can be picked, the top available person on the
+// Big board (in list order) who fits the team's rules is picked. This runs in person too.
 function autoPick(){
-  if(inPerson()) return;
   var np=nextPick(); if(np<0||!ST.meta.live||ST.meta.paused||draftClosed()) return;
   var sl=slotOf(np); if(!sl) return;
-  var qsig=JSON.stringify(ST.queues[sl.uid]||[]);
+  var qsig=JSON.stringify(ST.queues[sl.uid]||[])+"|"+boardList().length;   // try again when the queue or the Big board changes
   if(ST._auto[np]&&!(ST._auto[np]==="empty"&&clockLeft()!=null&&clockLeft()<=0)&&!(ST._autoFail[np]!=null&&ST._autoFail[np]!==qsig)) return;
-  var left=clockLeft(), byAuto=!!ST.autoOn[sl.uid], timeUp=left!=null&&left<=0;
+  var left=clockLeft(), byAuto=!inPerson()&&!!ST.autoOn[sl.uid], timeUp=left!=null&&left<=0;
   if(!byAuto&&!timeUp) return;
   ST._auto[np]=true; delete ST._autoFail[np];
   var q=ST.queues[sl.uid]||[];
@@ -343,7 +344,11 @@ function autoPick(){
     var rec={uid:sl.uid, name:it.name, born:it.born, at:Date.now(), by:"auto"}; if(it.qid) rec.qid=it.qid;
     savePick(np, rec).then(function(ok){ if(ok) tidyQueue(); if(ok) toast((byAuto?"Auto draft picked ":"&#9200; Time ran out, so "+x(nameOf(sl.uid))+"&rsquo;s queue picked ")+x(it.name)+(byAuto?" for "+x(nameOf(sl.uid)):"")); });
     return; } }
-  // Nothing in the queue could be picked: leave it to the player (or the commissioner), and try again if the queue changes.
+  if(timeUp){ var L=boardList(); for(var b=0;b<L.length;b++){ var it2=L[b]; if(!checkPick(np, sl.uid, it2.name, it2.born, it2.qid)){
+      var rec2={uid:sl.uid, name:it2.name, born:it2.born, at:Date.now(), by:"auto", src:"board"}; if(it2.qid) rec2.qid=it2.qid; if(it2.cat&&it2.cat!=="Other") rec2.kind=it2.cat;
+      savePick(np, rec2).then(function(ok){ if(ok) toast("&#9200; Time ran out, so "+x(it2.name)+" was picked for "+x(nameOf(sl.uid))+" from the Big board"); });
+      return; } } }
+  // Nothing in the queue or on the Big board could be picked: leave it to the player (or the commissioner), and try again if the queue changes.
   if(byAuto&&!timeUp){ ST._auto[np]="empty"; }
   if(timeUp){ ST._autoFail[np]=qsig; scheduleDraw(); }
 }
@@ -353,7 +358,7 @@ function clockState(){ var tot=clockMins()*60e3; if(!tot) return null; var left=
   if(!ST.meta.live) return {tot:tot, left:tot, label:"Ready", sub:"Starts when the draft starts"};
   if(ST.meta.paused) return {tot:tot, left:tot, label:"Paused", sub:"The commissioner paused the draft"};
   if(left==null) return {tot:tot, left:tot, label:fmtLeft(tot), sub:""};
-  return {tot:tot, left:Math.max(0,left), label:left>0?fmtLeft(left):"Time's up", sub:left>0?"left to pick":inPerson()?"Make your pick":ST._autoFail[nextPick()]!=null?((ST.queues[(slotOf(nextPick())||{}).uid]||[]).length?"No one in the queue can be picked, so waiting for the pick":"The queue is empty, so waiting for the pick"):"The queue picks if it can"}; }
+  return {tot:tot, left:Math.max(0,left), label:left>0?fmtLeft(left):"Time's up", sub:left>0?"left to pick":ST._autoFail[nextPick()]!=null?"No one in the queue or on the Big board can be picked, so waiting for the pick":"Picking from the queue, or the top of the Big board"}; }
 // A digital pick clock, like an LED shot clock: red seven-segment digits on a black panel,
 // blinking in the last fifth of the time.
 var SEG7={0:"abcdef",1:"bc",2:"abged",3:"abgcd",4:"fgbc",5:"afgcd",6:"afgedc",7:"abc",8:"abcdefg",9:"abcdfg"};
@@ -798,7 +803,7 @@ function draftRoomTop(np, t, sl){
   var lastN=-1; Object.keys(ST.picks).forEach(function(kk){ var nn=Number(kk); if(nn>lastN) lastN=nn; });
   var lp=lastN>=0?ST.picks[lastN]:null, la=lp?ageOn(lp.born,draftDay()):null;
   h+='<div style="margin:9px -12px -10px;padding:8px 12px;background:var(--cream,#f6f3ea);border-top:1px solid var(--border2,#ddd);font-size:13px;display:flex;gap:8px;align-items:center">'+
-     (lp?'<span class="sub" style="flex-shrink:0">Last:</span><b class="grow" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+x(lp.name)+(la!=null?' <span class="sub">&middot; '+la+'</span>':'')+'</b><span class="sub" style="flex-shrink:0">'+x(lp.uid===ST.me?'You':nameOf(lp.uid))+'</span>'
+     (lp?'<span class="sub" style="flex-shrink:0">Last:</span><b class="grow" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+x(lp.name)+(la!=null?' <span class="sub">&middot; '+la+'</span>':'')+(lp.by==="auto"?' <span class="chip" title="Picked when the clock ran out">auto</span>':'')+'</b><span class="sub" style="flex-shrink:0">'+x(lp.uid===ST.me?'You':nameOf(lp.uid))+'</span>'+(lp.by==="auto"&&ST.admin&&!PAST?'<button class="btn sm" data-dl="undo" style="flex-shrink:0">Undo</button>':'')
        :'<span class="sub grow" style="text-align:center">The last pick will show here</span>')+'</div></div>';
   return h;
 }
