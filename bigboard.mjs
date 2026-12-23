@@ -31,7 +31,8 @@ if (!DRY) {
   try { admin.initializeApp({ credential: admin.credential.cert(JSON.parse(RAW)), databaseURL: DB_URL }); } catch (e) { fail(`Firebase rejected the key: ${e.message}`); }
 }
 const db = DRY ? null : admin.database();
-const hash = createHash("sha1").update(JSON.stringify(board)).digest("hex").slice(0, 12);
+const VERSION = 2; // bump to recheck at once after a change to this script
+const hash = createHash("sha1").update(VERSION + JSON.stringify(board)).digest("hex").slice(0, 12);
 
 if (!DRY && !FORCE) {
   const prev = (await db.ref("globalSettings/bigboard/checkedAt").once("value")).val() || 0;
@@ -39,12 +40,18 @@ if (!DRY && !FORCE) {
   if (prevHash === hash && Date.now() - prev < 20 * 3600e3) { console.log("big board: checked in the last 20 hours"); process.exit(0); }
 }
 
+let failures = 0;
 async function get(url) {
+  let why = "";
   for (let i = 0; i < 3; i++) {
-    try { const r = await fetch(url, { headers: { "User-Agent": UA, "Api-User-Agent": UA } }); if (r.ok) return await r.json(); }
-    catch (e) {}
+    try {
+      const r = await fetch(url, { headers: { "User-Agent": UA, "Api-User-Agent": UA, Accept: "application/json" } });
+      if (r.ok) { const j = await r.json(); if (!j.error) return j; why = `API error ${j.error.code}: ${j.error.info}`; }
+      else why = `HTTP ${r.status}`;
+    } catch (e) { why = e.message; }
     await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
   }
+  failures++; console.log(`big board: lookup failed (${why}) for ${url.slice(0, 120)}`);
   return null;
 }
 function claimDate(e, p) {
@@ -56,26 +63,35 @@ function claimDate(e, p) {
   return m ? { date: `${m[1]}-${m[2]}-${m[3]}`, exact: (v.precision || 0) >= 11 } : null;
 }
 
-// Wikipedia title → Wikidata person, 50 at a time.
+// Wikipedia title → Wikidata id (Wikipedia follows redirects and fixes capitals), 50 at a time.
+const WP = "https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&redirects=1&prop=pageprops&ppprop=wikibase_item&titles=";
 const titles = [...new Set(board.map((p) => String(p.wikipedia || p.name || "").trim()).filter(Boolean))];
-const byTitle = {};
+const qidOf = {};
 for (let i = 0; i < titles.length; i += 50) {
   const batch = titles.slice(i, i + 50);
-  const j = await get(`${WD}action=wbgetentities&sites=enwiki&normalize=${batch.length === 1 ? 1 : 0}&props=claims|sitelinks&sitefilter=enwiki&titles=${encodeURIComponent(batch.join("|"))}`);
-  for (const e of Object.values((j && j.entities) || {})) {
-    const t = e && e.sitelinks && e.sitelinks.enwiki && e.sitelinks.enwiki.title;
-    if (t) byTitle[t.toLowerCase()] = e;
-  }
+  const j = await get(WP + encodeURIComponent(batch.join("|")));
+  const q = (j && j.query) || {}, hop = {};
+  for (const m of [...(q.normalized || []), ...(q.redirects || [])]) hop[m.from] = m.to;
+  const byFinal = {};
+  for (const pg of q.pages || []) if (pg.pageprops && pg.pageprops.wikibase_item) byFinal[pg.title] = pg.pageprops.wikibase_item;
+  for (const t of batch) { let f = t; for (let k = 0; k < 3 && hop[f]; k++) f = hop[f]; if (byFinal[f]) qidOf[t.toLowerCase()] = byFinal[f]; }
   await new Promise((r) => setTimeout(r, 300));
 }
+// Wikidata id → birth and death dates, 50 at a time.
+const ids = [...new Set(Object.values(qidOf))], ent = {};
+for (let i = 0; i < ids.length; i += 50) {
+  const j = await get(`${WD}action=wbgetentities&props=claims&ids=${ids.slice(i, i + 50).join("|")}`);
+  Object.assign(ent, (j && j.entities) || {});
+  await new Promise((r) => setTimeout(r, 300));
+}
+if (failures && !ids.length) fail("Wikipedia or Wikidata couldn't be reached, so nothing was saved.");
 
 const people = {};
 let dead = 0, missing = 0, fixed = 0;
 for (const p of board) {
   const key = keyOf(p.name); if (!key || people[key]) continue;
-  const t = String(p.wikipedia || p.name || "").trim().toLowerCase();
-  const e = byTitle[t] || byTitle[t.replace(/_/g, " ")];
-  if (!e) { people[key] = { x: 1 }; missing++; continue; }
+  const id = qidOf[String(p.wikipedia || p.name || "").trim().toLowerCase()], e = id && ent[id];
+  if (!e || !e.claims) { people[key] = { x: 1 }; missing++; continue; }
   const b = claimDate(e, "P569"), d = claimDate(e, "P570");
   const rec = { q: e.id };
   if (b && b.exact) { rec.b = b.date; if (p.born && p.born !== b.date) fixed++; }
