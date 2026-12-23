@@ -1767,6 +1767,16 @@ function poolFileReady(id){ return !!POOL_FILE_READY[id]; }
 // Private pools and groups: kept out of Create, the pool switches and Find a group for anyone
 // who isn't the site owner or a member. See scprivate.js for the pool pages themselves.
 function poolIsPrivate(id){ var p=poolById(id); return !!(p&&p.private); }
+// Who may start a private pool such as the Deathpool: the site owner, and anyone the owner
+// lists at globalSettings/poolMakers/<uid> (Admin > Users). Granted masters don't get it.
+var POOL_MAKERS = {};
+function canMakePrivatePool(uid){ uid=uid||ME(); return !!(uid && (isRootMaster(uid) || POOL_MAKERS[uid])); }
+function grantPoolMaker(uid, on, cb){
+  if(!uid||isRootMaster(uid)) return;
+  DB.ref("globalSettings/poolMakers/"+uid).set(on?true:null)
+    .then(function(){ if(on) POOL_MAKERS[uid]=true; else delete POOL_MAKERS[uid]; toast(on?"&#9760;&#65039; Can now start a Deathpool":"Can no longer start a Deathpool","ok"); cb&&cb(); })
+    .catch(function(){ toast("Only the site owner can change that","err"); });
+}
 function groupIsPrivate(g){ return !!(g&&(g.private||((g.pools||[]).some(function(pid){ return poolIsPrivate(pid); })))); }
 
 // Safe navigation: only send the guest to a pool page if its file exists.
@@ -6060,7 +6070,7 @@ function renderCreate() {
   h += '<div class="pools-toggle">';
   // Only pools joinable right now can be chosen when creating a group. For single-event
   // pools that means status "open"; for season pools (CFB) it means the season is active.
-  var _openPools = POOL_LIBRARY.filter(function(pool){ return poolJoinable(pool) && (!pool.private || isMasterUid()); });
+  var _openPools = POOL_LIBRARY.filter(function(pool){ return poolJoinable(pool) && (!pool.private || canMakePrivatePool()); });
   if(_openPools.length === 0){
     h += '<div style="font-size:11px;font-weight:700;color:var(--muted);text-align:center;padding:14px 8px">No competitions are open right now. Check back when a pool opens.</div>';
   }
@@ -6284,7 +6294,7 @@ function renderHub() {
     h += '<div class="pools-toggle">';
     POOL_LIBRARY.forEach(function(pool){
       var on=(g.pools||[]).indexOf(pool.id)>=0;
-      if(pool.private && !on && !isMasterUid()) return;   // a private pool is the site owner's to add
+      if(pool.private && !on && !canMakePrivatePool()) return;   // only the site owner, or someone they allow, adds a private pool
       h += '<div class="pool-toggle-row'+(on?" active":"")+'" data-epool="'+pool.id+'">';
       h += '<div class="pool-toggle-icon">'+pool.icon+'</div>';
       h += '<div><div class="pool-toggle-name">'+x(pool.name)+'</div><div style="font-size:11px;color:var(--muted)">'+x(pool.dates||"")+'</div></div>';
@@ -8057,6 +8067,14 @@ function loadAdminUsers(q) {
            'style="font-size:11px;padding:2px 7px;border-radius:5px;font-weight:800;cursor:pointer;font-family:inherit;border:1px solid '+
            (_isM?'rgba(239,68,68,.4);background:rgba(239,68,68,.1);color:var(--red)':'rgba(139,92,246,.35);background:var(--card,#fff);color:#7c3aed')+'">'+
            (_isM?'&#10005; Revoke master':'&#128273; Make master')+'</button>';
+        // Only the owner hands out the right to start a Deathpool.
+        if(isRootMaster(ME())){
+          var _isPM = !!POOL_MAKERS[_mUid];
+          h+='<button data-pmaker-uid="'+x(_mUid)+'" data-pmaker-on="'+(_isPM?"0":"1")+'" data-master-name="'+x(displayName)+'" '+
+             'style="font-size:11px;padding:2px 7px;border-radius:5px;font-weight:800;cursor:pointer;font-family:inherit;border:1px solid '+
+             (_isPM?'rgba(239,68,68,.4);background:rgba(239,68,68,.1);color:var(--red)':'var(--border2);background:var(--card,#fff);color:var(--text)')+'">'+
+             (_isPM?'&#10005; No Deathpool':'&#9760;&#65039; Allow Deathpool')+'</button>';
+        }
       }
       h+='</div>';
       // The address is already stored on Google sign-ups; showing it makes it
@@ -8141,6 +8159,14 @@ function loadAdminUsers(q) {
         var targetName = (_opt && _opt.getAttribute("data-uname")) || targetKey;
         if(!await scConfirm("Guest groups will be added to "+targetName+". Guest account deleted.\n\nThis cannot be undone.", {title:"Merge \""+guestName+"\" into \""+targetName+"\"?", okLabel:"Merge", danger:true})) return;
         mergeGuestIntoUser(guestName, key, targetName, targetKey);
+      });
+    });
+    list.querySelectorAll("[data-pmaker-uid]").forEach(function(btn){
+      btn.addEventListener("click", async function(){
+        var uid=this.getAttribute("data-pmaker-uid"), on=this.getAttribute("data-pmaker-on")==="1", who=this.getAttribute("data-master-name")||"this user";
+        if(!await scConfirm(on?("Let "+who+" start their own Deathpool? Their group will be private, the same as yours."):("Stop "+who+" from starting a Deathpool? Any Deathpool they already run stops opening."),
+                            {title:(on?"Allow a Deathpool?":"Remove Deathpool access?"), okLabel:(on?"Allow":"Remove"), danger:!on})) return;
+        grantPoolMaker(uid, on, function(){ loadAdminUsers((document.getElementById("user-search")||{}).value||""); });
       });
     });
     list.querySelectorAll("[data-master-uid]").forEach(function(btn){
@@ -9319,6 +9345,7 @@ function renderGroupsTable(groups, query) { renderGroupsTableTo("groups-tbody", 
 function subscribeGlobalStatuses() {
   if(!DB) return;
   // Keep the granted-master list live, so a revoke takes effect without a reload.
+  DB.ref("globalSettings/poolMakers").on("value", function(sn){ POOL_MAKERS = sn.val() || {}; });
   DB.ref("globalSettings/masters").on("value", function(sn){
     GRANTED_MASTERS = sn.val() || {};
     if(SC.screen==="admin" && !isMasterUid()){

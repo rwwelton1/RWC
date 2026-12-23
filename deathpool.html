@@ -107,7 +107,11 @@ input,select{font-size:16px}
 var GROUP_ID=(function(){var m=location.search.match(/[?&]group=([^&]+)/);return m?decodeURIComponent(m[1]):null;})();
 var MASTER_UID="SJr0tv9puDcNZLAcNy1ErOUGijg1";
 var BASE=GROUP_ID?"groups/"+GROUP_ID+"/data/deathpool":null;
-var DEF={season:2027, rounds:11, buyIn:25, bonus:15, minAge:21, youngMax:40};
+// Each pool's rules live at <base>/meta and the commissioner edits them on the Rules tab.
+// These defaults come from the 2027 Ventry Court sheet.
+var DEF={season:2027, rounds:11, buyIn:25, base:100, minAge:21, youngMax:40, youngCount:1, over:"neg", window:"season",
+  bonusFirst:15, bonusYoung:15, bonusMost:15,
+  house:"Celebrity status needs 5 of the other 9 players to agree.\nHumans only.\nSecond place keeps the spreadsheet next year.\nThe draft order is drawn from a hat.\nA player who scores nothing brings beer to the next poker night.\nNo killing."};
 var ST={page:"draft", me:null, group:null, players:[], names:{}, meta:{}, picks:{}, deaths:{}, loaded:false, allowed:false, admin:false, q:"", status:"all", sort:"pts", open:{}};
 var USER_DIR={}, _EM={};
 var DB=null, AUTH=null;
@@ -120,7 +124,8 @@ function x(s){return String(s===0?"0":(s||"")).replace(/&/g,"&amp;").replace(/</
 var _tt; function toast(m){var el=document.getElementById("toast");el.innerHTML=m;el.classList.add("show");clearTimeout(_tt);_tt=setTimeout(function(){el.classList.remove("show");},2600);}
 function pem(u){ var e=_EM[u]; return e?"<span style='margin-right:3px'>"+e+"</span>":""; }
 function nameOf(u){ return ST.names[u]||"Player"; }
-function M(k){ var v=ST.meta[k]; return v==null||v===""?DEF[k]:v; }
+function M(k){ var v=ST.meta[k]; if((v==null||v==="")&&/^bonus(First|Young|Most)$/.test(k)&&ST.meta.bonus!=null) v=ST.meta.bonus; return v==null||v===""?DEF[k]:v; }
+function N(k){ var v=Number(M(k)); return isNaN(v)?Number(DEF[k]):v; }
 
 // ── Dates and ages ───────────────────────────────────────
 function pd(s){ var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s||"")); return m?new Date(Date.UTC(+m[1],+m[2]-1,+m[3])):null; }
@@ -132,19 +137,26 @@ function draftDay(){ return ST.meta.draftDate||todayStr(); }
 
 // ── Draft order (snake) ──────────────────────────────────
 function order(){ var o=(ST.meta.order||[]).filter(function(u){ return ST.players.indexOf(u)>=0; }); ST.players.forEach(function(u){ if(o.indexOf(u)<0) o.push(u); }); return o; }
-function totalPicks(){ return M("rounds")*order().length; }
+function totalPicks(){ return N("rounds")*order().length; }
 function slotOf(n){ var o=order(), k=o.length; if(!k) return null; var r=Math.floor(n/k), i=n%k; return {round:r+1, uid:o[r%2===0?i:k-1-i]}; }
 function nextPick(){ var t=totalPicks(); for(var n=0;n<t;n++){ if(!ST.picks[n]) return n; } return -1; }
 function picksOf(u){ var out=[]; Object.keys(ST.picks).forEach(function(n){ var p=ST.picks[n]; if(p&&p.uid===u) out.push(Object.assign({n:+n},p)); }); return out.sort(function(a,b){return a.n-b.n;}); }
-function draftCheck(u){ var ps=picksOf(u), d=draftDay(); var u40=ps.filter(function(p){ var a=ageOn(p.born,d); return a!=null&&a<M("youngMax"); }).length;
-  var u21=ps.filter(function(p){ var a=ageOn(p.born,d); return a!=null&&a<M("minAge"); }).length;
-  return {n:ps.length, u40:u40, u21:u21, ok:ps.length===M("rounds")&&u40>=1&&u21===0}; }
+function draftCheck(u){ var ps=picksOf(u), d=draftDay(); var u40=ps.filter(function(p){ var a=ageOn(p.born,d); return a!=null&&a<N("youngMax"); }).length;
+  var u21=ps.filter(function(p){ var a=ageOn(p.born,d); return a!=null&&a<N("minAge"); }).length;
+  return {n:ps.length, u40:u40, u21:u21, ok:ps.length===N("rounds")&&u40>=N("youngCount")&&u21===0}; }
 
 // ── Scoring ──────────────────────────────────────────────
 // Only deaths dated in the season count. 100 minus whole-year age; over 100 goes negative,
 // as the sheet works today.
-function deathOf(n){ var d=ST.deaths[n]; if(!d||!d.died) return null; var p=ST.picks[n]; if(!p) return null; if(String(d.died).slice(0,4)!==String(M("season"))) return null; return d; }
-function scoreOf(n){ var p=ST.picks[n], d=deathOf(n); if(!p||!d) return null; var a=ageOn(p.born,d.died), ea=exactAge(p.born,d.died); if(a==null) return null; return {age:a, exact:ea, pts:100-a, tb:100-ea, died:d.died}; }
+function deathOf(n){ var d=ST.deaths[n]; if(!d||!d.died) return null; var p=ST.picks[n]; if(!p) return null;
+  // Which deaths count: those dated in the season (the sheet's way), or any on or after draft day.
+  if(M("window")==="draft"){ if(d.died<draftDay()) return null; }
+  else if(String(d.died).slice(0,4)!==String(M("season"))) return null;
+  return d; }
+function scoreOf(n){ var p=ST.picks[n], d=deathOf(n); if(!p||!d) return null; var a=ageOn(p.born,d.died), ea=exactAge(p.born,d.died); if(a==null) return null;
+  var B=N("base"), pts=B-a, tb=B-ea;
+  if(M("over")==="zero"){ pts=Math.max(0,pts); tb=Math.max(0,tb); }
+  return {age:a, exact:ea, pts:pts, tb:tb, died:d.died}; }
 function table(){
   return order().map(function(u){
     var ps=picksOf(u), pts=0, tb=0, deaths=0, ages=[], youngest=null, first=null;
@@ -154,13 +166,13 @@ function table(){
   }).sort(function(a,b){ return (b.pts-a.pts)||(b.tb-a.tb)||(b.deaths-a.deaths); });
 }
 function money(){
-  var T=table(), n=order().length, pot=n*M("buyIn"), b=M("bonus");
+  var T=table(), n=order().length, pot=n*N("buyIn"), bF=N("bonusFirst"), bY=N("bonusYoung"), bM=N("bonusMost");
   function winners(f){ var best=null, w=[]; T.forEach(function(r){ var v=f(r); if(v==null) return; if(best==null||v.better(best)){ best=v; w=[r.uid]; } else if(v.eq(best)) w.push(r.uid); }); return w; }
   var firstD=winners(function(r){ return r.first==null?null:{v:r.first, better:function(o){return this.v<o.v;}, eq:function(o){return this.v===o.v;}}; });
   var young=winners(function(r){ return r.youngest==null?null:{v:r.youngest, better:function(o){return this.v<o.v;}, eq:function(o){return Math.abs(this.v-o.v)<1e-9;}}; });
   var most=winners(function(r){ return r.deaths?{v:r.deaths, better:function(o){return this.v>o.v;}, eq:function(o){return this.v===o.v;}}:null; });
   var lead=T[0]&&T[0].deaths?[T[0].uid]:[];
-  return {pot:pot, bonus:b, winnerPrize:pot-3*b, first:firstD, young:young, most:most, winner:lead};
+  return {pot:pot, bF:bF, bY:bY, bM:bM, winnerPrize:pot-bF-bY-bM, first:firstD, young:young, most:most, winner:lead};
 }
 function syncScores(){
   if(!DB||!BASE||!ST.allowed) return;
@@ -178,10 +190,11 @@ function makePick(n, uid, name, born){
   if(taken) return name+" is already drafted.";
   var a=ageOn(born, draftDay());
   if(a<0) return "That birth date is after the draft.";
-  if(a<M("minAge")) return "Every pick must be at least "+M("minAge")+" on draft day.";
+  if(a<N("minAge")) return "Every pick must be at least "+N("minAge")+" on draft day.";
   var mine=picksOf(uid).filter(function(p){ return p.n!==n; });
-  var have40=mine.some(function(p){ var b=ageOn(p.born,draftDay()); return b!=null&&b<M("youngMax"); });
-  if(!have40&&a>=M("youngMax")&&mine.length>=M("rounds")-1) return "This is "+(uid===ST.me?"your":nameOf(uid)+"'s")+" last pick, and one pick must be under "+M("youngMax")+".";
+  var haveYoung=mine.filter(function(p){ var b=ageOn(p.born,draftDay()); return b!=null&&b<N("youngMax"); }).length;
+  var need=N("youngCount")-haveYoung, left=N("rounds")-mine.length;
+  if(need>0&&a>=N("youngMax")&&need>=left) return (uid===ST.me?"You":nameOf(uid))+" still need"+(uid===ST.me?"":"s")+" "+need+" pick"+(need>1?"s":"")+" under "+N("youngMax")+", and only "+left+" pick"+(left>1?"s are":" is")+" left.";
   var rec={uid:uid, name:name, born:born, at:Date.now(), by:ST.me};
   ST.picks[n]=rec; draw();
   DB.ref(BASE+"/picks/"+n).set(rec).catch(function(){ toast("Could not save the pick"); delete ST.picks[n]; draw(); });
@@ -202,7 +215,7 @@ function topbar(){
 }
 function pickLine(p, withWho){
   var s=scoreOf(p.n), a=ageOn(p.born, draftDay());
-  var chips=(a!=null&&a<M("youngMax")?'<span class="chip u40">under '+M("youngMax")+'</span>':'')+(s?'<span class="chip rip">RIP</span>':'');
+  var chips=(a!=null&&a<N("youngMax")?'<span class="chip u40">under '+N("youngMax")+'</span>':'')+(s?'<span class="chip rip">RIP</span>':'');
   return '<div class="li'+(p.uid===ST.me?' me':'')+(s?' dead':'')+'"><span class="num">'+(p.n+1)+'</span><div class="grow">'+
     (withWho?'<div class="who">'+pem(p.uid)+x(nameOf(p.uid))+'</div>':'')+
     '<div class="nm">'+x(p.name)+chips+'</div><div class="sub">Born '+fmtDate(p.born)+(a!=null?' &middot; '+a+' on draft day':'')+(s?' &middot; died '+fmtDate(s.died)+' at '+s.age:'')+'</div></div>'+
@@ -229,8 +242,8 @@ function renderDraft(){
   }
   // Draft check: picks made, an under-40, nobody under 21
   h+='<div class="h">Draft check</div><div class="list">'+o.map(function(u,i){ var c=draftCheck(u);
-    return '<div class="li'+(u===ST.me?' me':'')+'"><span class="num">'+(i+1)+'</span><div class="grow"><div class="nm">'+pem(u)+x(nameOf(u))+'</div><div class="sub">'+c.n+' of '+M("rounds")+' picks &middot; '+c.u40+' under '+M("youngMax")+(c.u21?' &middot; '+c.u21+' under '+M("minAge"):'')+'</div></div>'+
-      (c.ok?'<span class="chip ok">Done</span>':(c.n===M("rounds")?'<span class="chip bad">Needs a fix</span>':''))+'</div>'; }).join('')+'</div>';
+    return '<div class="li'+(u===ST.me?' me':'')+'"><span class="num">'+(i+1)+'</span><div class="grow"><div class="nm">'+pem(u)+x(nameOf(u))+'</div><div class="sub">'+c.n+' of '+N("rounds")+' picks &middot; '+c.u40+' under '+N("youngMax")+(c.u21?' &middot; '+c.u21+' under '+N("minAge"):'')+'</div></div>'+
+      (c.ok?'<span class="chip ok">Done</span>':(c.n===N("rounds")?'<span class="chip bad">Needs a fix</span>':''))+'</div>'; }).join('')+'</div>';
   // Board by round, newest first
   var rounds={}; Object.keys(ST.picks).forEach(function(n){ var p=ST.picks[n]; if(!p) return; var r=slotOf(+n); if(!r) return; (rounds[r.round]=rounds[r.round]||[]).push(Object.assign({n:+n},p)); });
   var rk=Object.keys(rounds).map(Number).sort(function(a,b){return b-a;});
@@ -247,7 +260,7 @@ function renderSetup(){
   var h='<div class="card"><div class="h">Commissioner</div>';
   h+='<div class="row"><span class="sub" style="width:84px">Draft day</span><input class="in grow" type="date" id="m-draft" value="'+x(ST.meta.draftDate||"")+'"></div>';
   h+='<div class="note" style="margin:5px 0 8px">Ages are checked on this day. Until it&rsquo;s set, today counts.</div>';
-  h+='<div class="row"><span class="sub" style="width:84px">Buy-in</span><input class="in" style="width:90px" type="number" inputmode="numeric" id="m-buy" value="'+M("buyIn")+'"><span class="sub">Picks each</span><input class="in" style="width:70px" type="number" inputmode="numeric" id="m-rounds" value="'+M("rounds")+'"'+(started?' disabled':'')+'></div>';
+  h+='<div class="note" style="margin-bottom:4px">Buy-in, scoring and draft limits are on the Rules tab.</div>';
   h+='<div class="h">Draft order</div><div class="list">'+o.map(function(u,i){ return '<div class="li"><span class="num">'+(i+1)+'</span><div class="grow nm">'+pem(u)+x(nameOf(u))+'</div>'+(started?'':'<button class="btn sm" data-up="'+i+'"'+(i?'':' disabled')+'>&#9650;</button>')+'</div>'; }).join('')+'</div>';
   if(!started) h+='<button class="btn" data-hat="1">Draw the order from the hat</button>';
   else h+='<div class="note">The order is set once the first pick is in.</div>';
@@ -255,13 +268,13 @@ function renderSetup(){
 }
 function renderScores(){
   var h='', o=order();
-  if(ST.admin) h+='<div class="note" style="margin:0 2px 10px">Tap a pick to mark a death. Only deaths dated in '+M("season")+' score.</div>';
+  if(ST.admin) h+='<div class="note" style="margin:0 2px 10px">Tap a pick to mark a death. '+windowText()+'</div>';
   o.forEach(function(u){
     var ps=picksOf(u), r=table().filter(function(t){return t.uid===u;})[0]||{pts:0,deaths:0};
     h+='<div class="list"><div class="li'+(u===ST.me?' me':'')+'"><div class="grow"><div class="nm">'+pem(u)+x(nameOf(u))+'</div><div class="sub">'+r.deaths+' death'+(r.deaths===1?'':'s')+(r.avg!=null?' &middot; avg age '+r.avg.toFixed(1):'')+'</div></div><div class="pts">'+r.pts+'<small>pts</small></div></div>';
     ps.forEach(function(p){ var s=scoreOf(p.n), d=ST.deaths[p.n];
       h+='<div class="li'+(s?' dead':'')+'"'+(ST.admin?' data-die="'+p.n+'" style="cursor:pointer"':'')+'><span class="num">R'+slotOf(p.n).round+'</span><div class="grow"><div class="nm">'+x(p.name)+(s?'<span class="chip rip">RIP</span>':'')+'</div><div class="sub">Born '+fmtDate(p.born)+
-        (s?' &middot; died '+fmtDate(s.died)+' at '+s.age+' &middot; exact '+s.exact.toFixed(2):(d&&d.died?' &middot; died '+fmtDate(d.died)+', outside '+M("season"):''))+'</div></div>'+(s?'<div class="pts">'+s.pts+'</div>':'')+'</div>';
+        (s?' &middot; died '+fmtDate(s.died)+' at '+s.age+' &middot; exact '+s.exact.toFixed(2):(d&&d.died?' &middot; died '+fmtDate(d.died)+', doesn&rsquo;t count':''))+'</div></div>'+(s?'<div class="pts">'+s.pts+'</div>':'')+'</div>';
       if(ST.admin&&ST.dieN===p.n) h+='<div class="li"><input class="in grow" type="date" id="d-date" value="'+x(d&&d.died||"")+'"><button class="btn gold sm" data-died="'+p.n+'">Save</button>'+(d?'<button class="btn red sm" data-undie="'+p.n+'">Clear</button>':'')+'</div>';
     });
     if(!ps.length) h+='<div class="li note">No picks yet.</div>';
@@ -278,9 +291,9 @@ function renderStandings(){
   function who(a){ return a.length?a.map(function(u){ return x(nameOf(u)); }).join(" &amp; "):"&mdash;"; }
   function split(v,a){ return a.length>1?'$'+(v/a.length).toFixed(2)+' each':'$'+v; }
   h+='<div class="card"><div class="h">Money &middot; $'+m.pot+' pot</div><div class="money">'+
-    '<span>First death: '+who(m.first)+'</span><b>'+split(m.bonus,m.first)+'</b>'+
-    '<span>Youngest death: '+who(m.young)+'</span><b>'+split(m.bonus,m.young)+'</b>'+
-    '<span>Most deaths: '+who(m.most)+'</span><b>'+split(m.bonus,m.most)+'</b>'+
+    (m.bF?'<span>First death: '+who(m.first)+'</span><b>'+split(m.bF,m.first)+'</b>':'')+
+    (m.bY?'<span>Youngest death: '+who(m.young)+'</span><b>'+split(m.bY,m.young)+'</b>':'')+
+    (m.bM?'<span>Most deaths: '+who(m.most)+'</span><b>'+split(m.bM,m.most)+'</b>':'')+
     '<span>Winner: '+who(m.winner)+'</span><b>$'+m.winnerPrize+'</b></div>'+
     '<div class="note" style="margin-top:8px">A tie on a bonus splits it. Points ties go to the exact ages at death.</div></div>';
   return h;
@@ -297,20 +310,43 @@ function renderSearch(){
   h+='<div class="list" id="s-list">'+(L.length?L.map(function(p){ return pickLine(p,true); }).join(''):'<div class="li note">No picks match.</div>')+'</div>';
   return h;
 }
+function windowText(){ return M("window")==="draft"?"Any death on or after draft day counts.":"Only deaths dated in "+M("season")+" count."; }
+function rulesList(){
+  var B=N("base"), bon=[["first death",N("bonusFirst")],["youngest death",N("bonusYoung")],["most deaths",N("bonusMost")]].filter(function(b){ return b[1]>0; });
+  var R=["Buy-in is $"+N("buyIn")+" each.",
+    "Most points takes the pot"+(bon.length?" minus the bonuses":"")+".",
+    "Points are "+B+" minus the age at death, in whole years."+(M("over")==="zero"?" A death past "+B+" scores zero.":" A death past "+B+" counts as negative points."),
+    "A points tie is broken by exact age at death, down to months and days."];
+  if(bon.length) R.push(bon.map(function(b){ return "$"+b[1]+" for the "+b[0]; }).join(", ")+". A tie on a bonus splits it.");
+  R.push("Each player drafts "+N("rounds")+" living people in a snake draft.");
+  R.push("Every pick must be at least "+N("minAge")+" on draft day"+(N("youngCount")>0?", and "+(N("youngCount")===1?"one pick":N("youngCount")+" picks")+" per player must be under "+N("youngMax"):"")+".");
+  R.push(windowText());
+  String(M("house")||"").split(/\n/).map(function(l){ return l.trim(); }).filter(Boolean).forEach(function(l){ R.push(l); });
+  return R;
+}
 function renderRules(){
-  var b=M("bonus"), n=order().length||10;
-  var R=["Buy-in is $"+M("buyIn")+".","Most points takes the pot minus three $"+b+" bonuses.","Points are 100 minus the age at death, in whole years.",
-    "$"+b+" bonuses go to the first death, the youngest death and the most deaths.","Each player drafts "+M("rounds")+" living people in a snake draft. Celebrity status needs "+Math.max(1,Math.ceil((n-1)*5/9))+" of the other "+(n-1)+" players to agree.",
-    "One pick per player must be under "+M("youngMax")+", and every pick must be at least "+M("minAge")+" on draft day.","Humans only.","A points tie is broken by exact age at death, down to months and days.",
-    "Second place keeps the spreadsheet next year.","The draft order is drawn from a hat.","A player who scores nothing brings beer to the next poker night.","No killing."];
-  return '<div class="card"><div class="h">Rules</div><ol class="rules">'+R.map(function(r){ return '<li>'+r+'</li>'; }).join('')+'</ol>'+
-    '<div class="note">Only deaths dated in '+M("season")+' score. A death past 100 counts as negative points.</div></div>';
+  var h='<div class="card"><div class="h">Rules &middot; '+x(String(M("season")))+'</div><ol class="rules">'+rulesList().map(function(r){ return '<li>'+x(r)+'</li>'; }).join('')+'</ol></div>';
+  if(!ST.admin) return h;
+  var started=Object.keys(ST.picks).length>0, dis=started?' disabled':'';
+  function num(id,k,w,lock){ return '<input class="in" style="width:'+(w||80)+'px" type="number" inputmode="numeric" data-rule="'+k+'" value="'+x(String(M(k)))+'"'+(lock?dis:'')+'>'; }
+  function seg(k,opts){ return '<div class="seg">'+opts.map(function(o){ return '<button class="'+(String(M(k))===o[0]?'on':'')+'" data-rule-set="'+k+'|'+o[0]+'">'+o[1]+'</button>'; }).join('')+'</div>'; }
+  h+='<div class="card"><div class="h">Change the rules</div><div class="note" style="margin-bottom:8px">Changes save as you make them and apply to everyone in this pool.'+(started?' Draft limits are set once the first pick is in.':'')+'</div>';
+  h+='<div class="h">Money</div><div class="row" style="flex-wrap:wrap;gap:6px 10px"><span class="sub">Buy-in $</span>'+num("","buyIn",80)+'<span class="sub">First death $</span>'+num("","bonusFirst",70)+'<span class="sub">Youngest $</span>'+num("","bonusYoung",70)+'<span class="sub">Most deaths $</span>'+num("","bonusMost",70)+'</div><div class="note" style="margin-top:4px">Set a bonus to 0 to leave it out.</div>';
+  h+='<div class="h">Scoring</div><div class="row" style="flex-wrap:wrap;gap:6px 10px"><span class="sub">Season</span>'+num("","season",90)+'<span class="sub">Points from</span>'+num("","base",80)+'<span class="sub">minus age</span></div>';
+  h+='<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px"><span class="sub">Past '+N("base")+':</span>'+seg("over",[["neg","Negative"],["zero","Zero"]])+'</div>';
+  h+='<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px"><span class="sub">Deaths that count:</span>'+seg("window",[["season","In "+M("season")],["draft","After draft day"]])+'</div>';
+  h+='<div class="h">Draft</div><div class="row" style="flex-wrap:wrap;gap:6px 10px"><span class="sub">Picks each</span>'+num("","rounds",70,1)+'<span class="sub">Youngest age</span>'+num("","minAge",70,1)+'</div>';
+  h+='<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px 10px"><span class="sub">Picks under</span>'+num("","youngMax",70,1)+'<span class="sub">needed</span>'+num("","youngCount",70,1)+'<span class="sub">(0 for none)</span></div>';
+  h+='<div class="h">House rules <span style="text-transform:none;letter-spacing:0">&middot; one per line</span></div><textarea class="in" id="rule-house" style="height:140px;padding:9px 11px;line-height:1.4">'+x(String(M("house")))+'</textarea>';
+  h+='<button class="btn sm" data-rule-reset="1" style="margin-top:10px">Put back the sheet&rsquo;s rules</button></div>';
+  return h;
 }
 function draw(){
   var root=document.getElementById("root"); if(!root) return;
   var h=topbar()+'<div class="wrap">';
   if(!ST.loaded) h+='<div class="lock note">Loading&hellip;</div>';
   else if(!ST.me) h+='<div class="lock"><div style="font-size:34px">&#128274;</div><b>Sign in to open this pool</b><div class="note">This pool is invite only. Sign in on <a href="index.html" style="text-decoration:underline">Scorecery Home</a> with the account your group knows.</div></div>';
+  else if(ST.notAllowedOwner) h+='<div class="lock"><div style="font-size:34px">&#128274;</div><b>This Deathpool isn&rsquo;t open</b><div class="note">Only people the site owner allows can run a Deathpool. Ask them to turn it on for this group&rsquo;s owner.</div></div>';
   else if(!ST.allowed) h+='<div class="lock"><div style="font-size:34px">&#128274;</div><b>This pool is invite only</b><div class="note">Ask the commissioner for an invite to the group, then open it from your Home screen.</div></div>';
   else if(ST.page==="draft") h+=renderDraft();
   else if(ST.page==="scores") h+=renderScores();
@@ -324,6 +360,11 @@ var _dt=null; function scheduleDraw(){ clearTimeout(_dt); _dt=setTimeout(draw,30
 
 // ── Taps ─────────────────────────────────────────────────
 document.addEventListener("click",function(e){
+  var rs=e.target&&e.target.closest?e.target.closest("[data-rule-set],[data-rule-reset]"):null;
+  if(rs&&ST.admin){ if(rs.hasAttribute("data-rule-set")){ var pr=rs.getAttribute("data-rule-set").split("|"); saveMeta(pr[0],pr[1]); }
+    else { if(!confirm("Put back the rules from the sheet? Buy-in, bonuses, scoring, house rules"+(Object.keys(ST.picks).length?"":" and draft limits")+" go back to the defaults.")) return;
+      ["buyIn","bonusFirst","bonusYoung","bonusMost","base","over","window","house","bonus"].concat(Object.keys(ST.picks).length?[]:["rounds","minAge","youngMax","youngCount"]).forEach(function(k){ saveMeta(k,null); }); toast("&#10003; Back to the sheet&rsquo;s rules"); }
+    return; }
   var t=e.target&&e.target.closest?e.target.closest("[data-pg],[data-pick],[data-edit],[data-del],[data-cancel],[data-hat],[data-up],[data-die],[data-died],[data-undie],[data-st],[data-so]"):null; if(!t) return;
   if(t.hasAttribute("data-pg")){ ST.page=t.getAttribute("data-pg"); ST.editN=null; ST.dieN=null; draw(); window.scrollTo(0,0); return; }
   if(t.hasAttribute("data-pick")){ var n=+t.getAttribute("data-pick"), u=t.getAttribute("data-uid");
@@ -346,9 +387,11 @@ document.addEventListener("click",function(e){
 });
 document.addEventListener("change",function(e){
   var t=e.target; if(!t||!ST.admin) return;
+  if(t.hasAttribute&&t.hasAttribute("data-rule")){ var k=t.getAttribute("data-rule"), v=Math.round(Number(t.value));
+    var lim={buyIn:[0,10000],bonusFirst:[0,10000],bonusYoung:[0,10000],bonusMost:[0,10000],season:[2000,2100],base:[1,1000],rounds:[1,30],minAge:[0,120],youngMax:[1,120],youngCount:[0,30]}[k]||[0,99999];
+    if(isNaN(v)){ t.value=M(k); return; } v=Math.max(lim[0],Math.min(lim[1],v)); saveMeta(k,v); return; }
+  if(t.id==="rule-house"){ saveMeta("house",String(t.value||"").slice(0,2000)); return; }
   if(t.id==="m-draft") saveMeta("draftDate",t.value||null);
-  if(t.id==="m-buy"){ var b=Math.max(0,Math.round(Number(t.value)||0)); saveMeta("buyIn",b); }
-  if(t.id==="m-rounds"){ var r=Math.max(1,Math.min(20,Math.round(Number(t.value)||DEF.rounds))); saveMeta("rounds",r); }
 });
 document.addEventListener("input",function(e){
   var t=e.target; if(!t||t.id!=="s-q") return; ST.q=t.value;
@@ -369,12 +412,18 @@ function start(user){
     var adm=g.adminUids||{};
     ST.admin=!!ST.me&&(ST.me===MASTER_UID||g.ownerUid===ST.me||g.createdByUid===ST.me||!!adm[ST.me]);
     ST.allowed=!!ST.me&&(ST.admin||ST.players.indexOf(ST.me)>=0)&&(g.pools||[]).indexOf("deathpool")>=0;
+    if(!ST.allowed){ ST.loaded=true; draw(); return; }
+    // A Deathpool runs only for a group started by the site owner or someone the owner allows.
+    var owner=g.ownerUid||g.createdByUid||"";
+    var ownerOk=owner===MASTER_UID?Promise.resolve(true):DB.ref("globalSettings/poolMakers/"+owner).once("value").then(function(s){ return !!s.val(); }).catch(function(){ return false; });
+    ownerOk.then(function(okOwner){
+    if(!okOwner&&ST.me!==MASTER_UID){ ST.allowed=false; ST.notAllowedOwner=true; ST.loaded=true; draw(); return; }
     ST.loaded=true; draw();
-    if(!ST.allowed) return;
     loadNames();
     DB.ref(BASE+"/meta").on("value",function(s){ ST.meta=s.val()||{}; scheduleDraw(); });
     DB.ref(BASE+"/picks").on("value",function(s){ var v=s.val()||{}; ST.picks={}; Object.keys(v).forEach(function(k){ if(v[k]) ST.picks[+k]=v[k]; }); scheduleDraw(); });
     DB.ref(BASE+"/deaths").on("value",function(s){ ST.deaths=s.val()||{}; scheduleDraw(); });
+    });
   }).catch(function(){ ST.loaded=true; draw(); });
 }
 if(AUTH){ var _started=false; AUTH.onAuthStateChanged(function(u){ if(_started&&u&&ST.me===u.uid) return; _started=true; start(u); }); }
