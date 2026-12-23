@@ -153,7 +153,9 @@ function seasonStart(){ var j=M("season")+"-01-01", d=ST.meta.draftDate||""; ret
 function seasonEnd(){ return M("season")+"-12-31"; }
 function seasonOver(){ return !!PAST||todayStr()>seasonEnd(); }
 // Picks close at the end of draft day. The commissioner can still fix a pick after.
-function draftClosed(){ return !!PAST||!!(ST.meta.draftDate&&todayStr()>ST.meta.draftDate)||seasonOver(); }
+// Picks close when draft day ends, unless the commissioner has started the draft and it's still
+// going: a started draft stays open until the last pick.
+function draftClosed(){ if(PAST||seasonOver()) return true; if(ST.meta.live&&nextPick()>=0) return false; return !!(ST.meta.draftDate&&todayStr()>ST.meta.draftDate); }
 
 // ── Draft order (snake) ──────────────────────────────────
 function order(){ var o=(ST.meta.order||[]).filter(function(u){ return ST.players.indexOf(u)>=0; }); ST.players.forEach(function(u){ if(o.indexOf(u)<0) o.push(u); }); return o; }
@@ -275,9 +277,33 @@ function autoPick(){
   if(byAuto&&!timeUp){ ST._auto[np]="empty"; }
 }
 var _lastNp=null;
+// A big analog pick clock: the red slice is the time left, and the hand sweeps round as it runs.
+function clockState(){ var tot=clockMins()*60e3; if(!tot) return null; var left=clockLeft();
+  if(!ST.meta.live) return {tot:tot, left:tot, label:"Ready", sub:"Starts when the draft starts"};
+  if(ST.meta.paused) return {tot:tot, left:tot, label:"Paused", sub:"The commissioner paused the draft"};
+  if(left==null) return {tot:tot, left:tot, label:fmtLeft(tot), sub:""};
+  return {tot:tot, left:Math.max(0,left), label:left>0?fmtLeft(left):"Time's up", sub:left>0?"left to pick":"The queue picks if it can"}; }
+function wedge(f){ var cx=60, cy=60, r=50; f=Math.max(0,Math.min(1,f)); if(f>=0.9999) return 'M60 10 A50 50 0 1 1 59.99 10 Z'; if(f<=0) return '';
+  var a=f*2*Math.PI, xx=cx+r*Math.sin(a), yy=cy-r*Math.cos(a); return 'M60 60 L60 10 A50 50 0 '+(f>0.5?1:0)+' 1 '+xx.toFixed(2)+' '+yy.toFixed(2)+' Z'; }
+function clockFace(){
+  var c=clockState(); if(!c) return '';
+  var f=c.left/c.tot, ang=(1-f)*360, ticks='';
+  for(var i=0;i<60;i++){ var big=i%5===0, a=i*6*Math.PI/180, r1=big?44:47, r2=54;
+    ticks+='<line x1="'+(60+r1*Math.sin(a)).toFixed(1)+'" y1="'+(60-r1*Math.cos(a)).toFixed(1)+'" x2="'+(60+r2*Math.sin(a)).toFixed(1)+'" y2="'+(60-r2*Math.cos(a)).toFixed(1)+'" stroke="currentColor" stroke-width="'+(big?2.4:1)+'" stroke-linecap="round"/>'; }
+  return '<div id="dp-clockbox" style="display:flex;flex-direction:column;align-items:center;margin:10px 0 4px">'+
+    '<svg viewBox="0 0 120 120" width="190" height="190" style="max-width:62vw;height:auto;color:var(--text)" aria-hidden="true">'+
+      '<circle cx="60" cy="60" r="57" fill="var(--card,#fff)" stroke="currentColor" stroke-width="3"/>'+
+      '<path id="dp-wedge" d="'+wedge(f)+'" fill="'+(f<0.2?'#dc2626':'#f87171')+'" opacity=".85"/>'+ticks+
+      '<line id="dp-hand" x1="60" y1="60" x2="60" y2="14" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" transform="rotate('+ang.toFixed(1)+' 60 60)"/>'+
+      '<circle cx="60" cy="60" r="4.5" fill="currentColor"/></svg>'+
+    '<div id="dp-clock" style="font-size:30px;font-weight:900;font-variant-numeric:tabular-nums;line-height:1.1;margin-top:4px'+(f<0.2&&ST.meta.live&&!ST.meta.paused?';color:#dc2626':'')+'">'+c.label+'</div>'+
+    '<div id="dp-clocksub" class="sub">'+c.sub+'</div></div>';
+}
 setInterval(function(){
-  var el=document.getElementById("dp-clock"), left=clockLeft();
-  if(el){ el.textContent=left==null?"":left>0?fmtLeft(left):"Time's up"; el.style.color=left!=null&&left<30e3?"var(--red)":""; }
+  var el=document.getElementById("dp-clock"), c=clockState();
+  if(el&&c){ var f=c.left/c.tot; el.textContent=c.label; el.style.color=f<0.2&&ST.meta.live&&!ST.meta.paused?"#dc2626":"";
+    var w=document.getElementById("dp-wedge"), hd=document.getElementById("dp-hand"), sb=document.getElementById("dp-clocksub");
+    if(w){ w.setAttribute("d",wedge(f)); w.setAttribute("fill",f<0.2?"#dc2626":"#f87171"); } if(hd) hd.setAttribute("transform","rotate("+((1-f)*360).toFixed(1)+" 60 60)"); if(sb) sb.textContent=c.sub; }
   if(ST.loaded&&ST.allowed&&!PAST) autoPick();
 },1000);
 function noticeTurn(){ var np=nextPick(); if(np===_lastNp) return; var was=_lastNp; _lastNp=np; if(was===null||np<0) return;
@@ -509,8 +535,7 @@ function renderDraft(){
     var nxt=[1,2,3].map(function(d){ var s2=np+d<t?slotOf(np+d):null; return s2?pem(s2.uid)+x(s2.uid===ST.me?'You':nameOf(s2.uid)):null; }).filter(Boolean);
     h+='<div class="card clock"><div class="row"><div class="grow"><div class="sub">Pick '+(np+1)+' of '+t+' &middot; Round '+sl.round+'</div><b>'+(mine?'You&rsquo;re on the clock':pem(sl.uid)+x(nameOf(sl.uid))+' is on the clock')+'</b>'+
       (nxt.length?'<div class="sub" style="margin-top:2px">Up next: '+nxt.join(', ')+'</div>':'')+'</div>'+
-      (left!=null?'<div style="text-align:right"><div id="dp-clock" style="font-size:22px;font-weight:900;font-variant-numeric:tabular-nums">'+(left>0?fmtLeft(left):"Time's up")+'</div><div class="sub">on the clock</div></div>':
-        (ST.meta.paused&&ST.meta.live?'<span class="chip">Paused</span>':''))+'</div>';
+      '</div>'+clockFace()+(clockMins()?'':(ST.admin?'<div class="note" style="text-align:center;margin-top:6px">Set a pick clock in commissioner settings to show the clock here.</div>':''));
     if(can&&!ed) h+=pickForm(np, sl.uid, "", "");
     else if(!can) h+='<div class="note" style="margin-top:6px">'+(draftClosed()&&!PAST?'Picks closed at the end of draft day ('+fmtDate(ST.meta.draftDate)+'). The commissioner can still add or fix one.':PAST?'This season is over.':'You can pick when it&rsquo;s your turn. Line up your picks on the Queue tab below.')+'</div>';
     if(!can||mine) h+=pickSearchOnly(can);
@@ -689,7 +714,7 @@ function renderRulesEditor(){
   h+='<button class="btn sm" data-rule-reset="1" style="margin-top:10px">Put back the sheet&rsquo;s rules</button></div>';
   return h;
 }
-function myTurnNow(){ if(!ST.loaded||!ST.allowed||PAST) return false; var np=nextPick(); if(np<0||draftClosed()) return false; var sl=slotOf(np); return !!(sl&&sl.uid===ST.me); }
+function myTurnNow(){ if(!ST.loaded||!ST.allowed||PAST||seasonOver()) return false; var np=nextPick(); if(np<0||(draftClosed()&&!ST.admin)) return false; var sl=slotOf(np); return !!(sl&&sl.uid===ST.me); }
 function draw(){
   var root=document.getElementById("root"); if(!root) return;
   // While you're on the clock the whole page turns red, on every tab.
