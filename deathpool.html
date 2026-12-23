@@ -113,7 +113,7 @@ var MASTER_UID="SJr0tv9puDcNZLAcNy1ErOUGijg1";
 var BASE=GROUP_ID?"groups/"+GROUP_ID+"/data/deathpool":null;
 // Each pool's rules live at <base>/meta and the commissioner edits them on the Rules tab.
 // These defaults come from the 2027 Ventry Court sheet.
-var DEF={season:2027, rounds:11, buyIn:25, base:100, minAge:21, youngMax:40, youngCount:1, over:"neg", fame:"known",
+var DEF={season:2027, rounds:11, buyIn:25, base:100, minAge:21, youngMax:40, youngCount:1, over:"neg", fame:"known", clock:0,
   bonusFirst:15, bonusYoung:15, bonusMost:15,
   house:"Celebrity status needs 5 of the other 9 players to agree.\nHumans only.\nSecond place keeps the spreadsheet next year.\nThe draft order is drawn from a hat.\nA player who scores nothing brings beer to the next poker night.\nNo killing."};
 var ST={page:"draft", me:null, group:null, players:[], names:{}, meta:{}, picks:{}, deaths:{}, loaded:false, allowed:false, admin:false, q:"", status:"all", sort:"pts", open:{}};
@@ -191,7 +191,7 @@ function syncScores(){
 }
 
 // ── Saving ───────────────────────────────────────────────
-function makePick(n, uid, name, born, qid){
+function checkPick(n, uid, name, born, qid){
   if(PAST) return "Past seasons are view-only.";
   if(draftClosed()&&!ST.admin) return "Picks closed at the end of draft day.";
   name=String(name||"").trim().replace(/\s+/g," ");
@@ -207,10 +207,100 @@ function makePick(n, uid, name, born, qid){
   var need=N("youngCount")-haveYoung, left=N("rounds")-mine.length;
   if(need>0&&a>=N("youngMax")&&need>=left) return (uid===ST.me?"You":nameOf(uid))+" still need"+(uid===ST.me?"":"s")+" "+need+" pick"+(need>1?"s":"")+" under "+N("youngMax")+", and only "+left+" pick"+(left>1?"s are":" is")+" left.";
   if(qid&&ST.pkSug&&ST.pkSug[qid]&&ST.pkSug[qid].dead) return name+" has already died.";
-  var rec={uid:uid, name:name, born:born, at:Date.now(), by:ST.me}; if(qid) rec.qid=qid;
-  ST.picks[n]=rec; draw();
-  DB.ref(BASE+"/picks/"+n).set(rec).catch(function(){ toast("Could not save the pick"); delete ST.picks[n]; draw(); });
   return "";
+}
+// A new pick is written only if that pick number is still empty, so two phones can't both take it.
+function savePick(n, rec){
+  var edit=!!ST.picks[n], ref=DB.ref(BASE+"/picks/"+n);
+  ST.picks[n]=rec; draw();
+  var p=edit?ref.set(rec):ref.transaction(function(cur){ return cur?undefined:rec; });
+  return Promise.resolve(p).then(function(res){ if(res&&res.committed===false){ toast("That pick was just made by someone else"); return false; } return true; })
+    .catch(function(){ toast("Could not save the pick"); delete ST.picks[n]; draw(); return false; });
+}
+function makePick(n, uid, name, born, qid, auto){
+  var err=checkPick(n, uid, name, born, qid); if(err) return err;
+  name=String(name||"").trim().replace(/\s+/g," ");
+  var rec={uid:uid, name:name, born:born, at:Date.now(), by:auto?"auto":ST.me}; if(qid) rec.qid=qid;
+  savePick(n, rec); queueDrop(uid, name);
+  return "";
+}
+
+// ── Live draft room: clock, queues, autopick ─────────────
+// Queues live at <base>/playerparts/<uid>/dpq (players may write there), newest order first.
+ST.queues={}; ST.dtab="board"; ST._auto={};
+function myQueue(){ return (ST.queues[ST.me]||[]).slice(); }
+function saveQueue(q){ ST.queues[ST.me]=q; draw(); DB.ref(BASE+"/playerparts/"+ST.me+"/dpq").set(q.length?q:null).catch(function(){ toast("Could not save your queue"); }); }
+function isTaken(name){ var l=String(name||"").toLowerCase(); return Object.keys(ST.picks).some(function(k){ var p=ST.picks[k]; return p&&p.name.toLowerCase()===l; }); }
+function queueAdd(item){ var q=myQueue(); if(q.some(function(i){ return i.name.toLowerCase()===item.name.toLowerCase(); })){ toast("Already in your queue"); return; }
+  if(isTaken(item.name)){ toast(item.name+" is already drafted"); return; } q.push(item); saveQueue(q); toast("&#10003; Added to your queue"); }
+function queueDrop(uid, name){ if(uid!==ST.me) return; var q=myQueue(), l=String(name).toLowerCase(), q2=q.filter(function(i){ return i.name.toLowerCase()!==l; }); if(q2.length!==q.length) saveQueue(q2); }
+function clockMins(){ return N("clock"); }
+function lastPickAt(){ var m=0; Object.keys(ST.picks).forEach(function(k){ var p=ST.picks[k]; if(p&&p.at>m) m=p.at; }); return m; }
+function draftLive(){ return !!ST.meta.live&&!ST.meta.paused&&nextPick()>=0&&!draftClosed(); }
+function clockLeft(){ if(!clockMins()||!draftLive()) return null; var from=Math.max(Number(ST.meta.live)||0, Number(ST.meta.resumedAt)||0, lastPickAt()); return from+clockMins()*60e3-Date.now(); }
+function fmtLeft(ms){ if(ms<=0) return "0:00"; var s=Math.ceil(ms/1000), h=Math.floor(s/3600), m=Math.floor((s%3600)/60), ss=s%60; return h?h+":"+String(m).padStart(2,"0")+":"+String(ss).padStart(2,"0"):m+":"+String(ss).padStart(2,"0"); }
+// When the clock runs out, the player on the clock gets the first person in their queue who
+// can still be drafted. Any open page can make that pick; the empty-pick check stops doubles.
+function autoPick(){
+  var np=nextPick(), left=clockLeft(); if(np<0||left==null||left>0||ST._auto[np]) return;
+  var sl=slotOf(np); if(!sl) return; ST._auto[np]=true;
+  var q=ST.queues[sl.uid]||[];
+  for(var i=0;i<q.length;i++){ var it=q[i]; if(!checkPick(np, sl.uid, it.name, it.born, it.qid)){
+    var rec={uid:sl.uid, name:it.name, born:it.born, at:Date.now(), by:"auto"}; if(it.qid) rec.qid=it.qid;
+    savePick(np, rec).then(function(ok){ if(ok) toast("&#9200; Time ran out, so "+x(nameOf(sl.uid))+"&rsquo;s queue picked "+x(it.name)); });
+    return; } }
+}
+var _lastNp=null;
+setInterval(function(){
+  var el=document.getElementById("dp-clock"), left=clockLeft();
+  if(el){ el.textContent=left==null?"":left>0?fmtLeft(left):"Time's up"; el.style.color=left!=null&&left<30e3?"var(--red)":""; }
+  if(ST.loaded&&ST.allowed&&!PAST) autoPick();
+},1000);
+function noticeTurn(){ var np=nextPick(); if(np===_lastNp) return; var was=_lastNp; _lastNp=np; if(was===null||np<0) return;
+  var sl=slotOf(np); if(sl&&sl.uid===ST.me){ toast("You&rsquo;re on the clock"); try{ navigator.vibrate&&navigator.vibrate(200); }catch(e){} } }
+// My team: the under-40 slot(s) first, then the rest in the order they were drafted.
+function teamSlots(u){
+  var ps=picksOf(u).sort(function(a,b){ return a.n-b.n; }), yc=Math.max(0,N("youngCount")), R=N("rounds"), young=[], rest=[];
+  ps.forEach(function(p){ var a=ageOn(p.born,draftDay()); if(young.length<yc&&a!=null&&a<N("youngMax")) young.push(p); else rest.push(p); });
+  var out=[]; for(var i=0;i<yc;i++) out.push({label:"Under "+N("youngMax"), p:young[i]||null, u40:true});
+  for(var j=0;j<R-yc;j++) out.push({label:"Pick", p:rest[j]||null});
+  return out;
+}
+function renderTeam(u){
+  return '<div class="list">'+teamSlots(u).map(function(s){ var p=s.p, a=p?ageOn(p.born,draftDay()):null, sl=p?slotOf(p.n):null, d=p?scoreOf(p.n):null;
+    return '<div class="li"'+(p?'':' style="opacity:.6"')+'><span class="num" style="width:58px;text-align:left;'+(s.u40?'color:var(--blue)':'')+'">'+x(s.label)+'</span><div class="grow">'+
+      (p?'<div class="nm">'+x(p.name)+(a!=null?' &middot; '+a:'')+(d?'<span class="chip rip">RIP</span>':'')+'</div><div class="sub">Round '+sl.round+' &middot; pick '+(p.n+1)+'</div>':'<div class="sub" style="border:1.5px dashed var(--border2);border-radius:8px;padding:6px 8px">Empty</div>')+
+      '</div>'+(d?'<div class="pts">'+d.pts+'<small>pts</small></div>':'')+'</div>'; }).join('')+'</div>';
+}
+function renderBoard(){
+  var o=order(), k=o.length, R=N("rounds"), np=nextPick(), cols={};
+  for(var n=0;n<k*R;n++){ var sl=slotOf(n); cols[sl.uid+"|"+sl.round]=n; }
+  var h='<div class="list" style="overflow-x:auto;-webkit-overflow-scrolling:touch"><table style="border-collapse:collapse;min-width:'+(44+k*112)+'px;width:100%;font-size:11px">';
+  h+='<tr><th style="position:sticky;left:0;background:var(--cream);width:40px;padding:6px 4px;border-bottom:2px solid var(--border)">Rd</th>'+o.map(function(u){ return '<th style="padding:6px 4px;border-bottom:2px solid var(--border);background:'+(u===ST.me?'var(--gold-bg)':'var(--cream)')+';white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:112px">'+pem(u)+x(nameOf(u))+'</th>'; }).join('')+'</tr>';
+  for(var r=1;r<=R;r++){
+    h+='<tr><td style="position:sticky;left:0;background:var(--card,#fff);text-align:center;font-weight:900;color:var(--muted);border-bottom:1px solid var(--border2)">'+r+'</td>';
+    o.forEach(function(u){ var n2=cols[u+"|"+r], p=ST.picks[n2], a=p?ageOn(p.born,draftDay()):null, cur=n2===np;
+      var bg=cur?'var(--gold-bg)':p&&a!=null&&a<N("youngMax")?'rgba(37,99,235,.08)':'';
+      h+='<td'+(p&&ST.admin&&!PAST?' data-edit="'+n2+'"':'')+' style="vertical-align:top;padding:6px 5px;border-bottom:1px solid var(--border2);border-left:1px solid var(--border2);background:'+bg+(cur?';outline:2px solid var(--gold-dark);outline-offset:-2px':'')+(p&&ST.admin?';cursor:pointer':'')+'">'+
+        (p?'<div style="font-weight:900;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:104px">'+x(p.name)+'</div><div style="color:var(--muted);font-weight:800">'+(a!=null?a:'')+(p.by==="auto"?' &middot; auto':'')+'</div>'
+          :'<div style="color:var(--muted);font-weight:800">'+(cur?'On the clock':'#'+(n2+1))+'</div>')+'</td>'; });
+    h+='</tr>';
+  }
+  return h+'</table></div>';
+}
+function renderQueue(){
+  var q=myQueue(), np=nextPick(), sl=np>=0?slotOf(np):null, myTurn=sl&&sl.uid===ST.me&&!draftClosed();
+  var h='<div class="note" style="margin:0 2px 8px">Line up who you want. '+(clockMins()?'If your time runs out, the first one who can still be drafted is picked for you.':'When you&rsquo;re on the clock, tap Draft.')+' Add people from the name search with + Queue.</div>';
+  if(!q.length) return h+'<div class="list"><div class="li note">Your queue is empty.</div></div>';
+  return h+'<div class="list">'+q.map(function(it,i){ var a=ageOn(it.born,draftDay()), tk=isTaken(it.name);
+    return '<div class="li"'+(tk?' style="opacity:.5"':'')+'><span class="num">'+(i+1)+'</span><div class="grow"><div class="nm">'+x(it.name)+(a!=null?' &middot; '+a:'')+(tk?'<span class="chip bad">Taken</span>':'')+'</div>'+(it.cat?'<div class="sub">'+x(it.cat)+'</div>':'')+'</div>'+
+      (myTurn&&!tk?'<button class="btn gold sm" data-qd="'+i+'">Draft</button>':'')+
+      '<button class="btn sm" data-qu="'+i+'"'+(i?'':' disabled')+'>&#9650;</button><button class="btn sm" data-qx="'+i+'">&#10005;</button></div>'; }).join('')+'</div>';
+}
+function renderTeams(){
+  var o=order().filter(function(u){ return u!==ST.me; }); if(!o.length) return '<div class="note">No other teams yet.</div>';
+  if(o.indexOf(ST.teamU)<0) ST.teamU=o[0];
+  return '<div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:8px">'+o.map(function(u){ return '<button class="btn sm'+(u===ST.teamU?' gold':'')+'" data-team="'+x(u)+'">'+pem(u)+x(nameOf(u))+'</button>'; }).join('')+'</div>'+renderTeam(ST.teamU);
 }
 function saveMeta(k,v){ ST.meta[k]=v; draw(); DB.ref(BASE+"/meta/"+k).set(v==null||v===""?null:v).catch(function(){ toast("Only the commissioner can change that"); }); }
 
@@ -284,10 +374,12 @@ function wdSuggest(q){
         var age=bo?(bo.exact?ageOn(bo.date,draftDay()):Number(draftDay().slice(0,4))-Number(bo.date.slice(0,4))):null;
         ST.pkSug[e.id]={name:nm, born:bo&&bo.exact?bo.date:"", dead:""};
         // Three lines: name and age, the category, then what they're known for.
+        ST.pkSug[e.id].cat=cat;
         return '<div class="li" data-wd="'+e.id+'" style="cursor:pointer"><div class="grow" style="min-width:0">'+
           '<div class="nm" style="font-weight:900">'+x(nm)+(age!=null?' &middot; '+(bo.exact?'':'about ')+age:'')+'</div>'+
           (cat?'<div class="sub" style="font-weight:900;color:var(--text);opacity:.75">'+x(cat)+'</div>':'')+
-          (ds?'<div class="sub">'+x(ds.charAt(0).toUpperCase()+ds.slice(1))+'</div>':'')+'</div></div>';
+          (ds?'<div class="sub">'+x(ds.charAt(0).toUpperCase()+ds.slice(1))+'</div>':'')+'</div>'+
+          (ST.me&&!PAST?'<button class="btn sm" data-wdq="'+e.id+'" style="flex-shrink:0">+ Queue</button>':'')+'</div>';
       };
       var lo=Lo.length?'<div class="h" style="margin-top:10px">Less well known</div><div class="list" style="margin:4px 0 2px">'+Lo.map(row).join('')+'</div>':'';
       b.innerHTML=(L.length?'<div class="list" style="margin:6px 0 2px">'+L.map(row).join('')+'</div>':'<div class="note" style="margin-top:4px">'+(Lo.length?'No one '+FAME[fl].label.toLowerCase()+' by that name. Closest matches:':'No living match on Wikipedia. Type the birth date to draft them anyway, and the commissioner checks deaths by hand.')+'</div>')+
@@ -357,38 +449,44 @@ function pickLine(p, withWho){
 }
 function renderDraft(){
   var h='', o=order(), np=nextPick(), t=totalPicks();
+  noticeTurn();
   if(ST.admin&&!PAST) h+=renderSetup();
   if(o.length<2) return h+'<div class="card note">The draft opens once the group has at least two players.</div>';
   if(np>=0){
-    var sl=slotOf(np), mine=sl.uid===ST.me, can=(mine&&!draftClosed())||(ST.admin&&!PAST), ed=ST.editN!=null&&ST.editN!==np;
-    h+='<div class="card clock"><div class="row"><div class="grow"><div class="sub">Pick '+(np+1)+' of '+t+' &middot; Round '+sl.round+'</div><b>'+(mine?'You&rsquo;re on the clock':pem(sl.uid)+x(nameOf(sl.uid))+' is on the clock')+'</b></div></div>';
+    var sl=slotOf(np), mine=sl.uid===ST.me, can=(mine&&!draftClosed())||(ST.admin&&!PAST), ed=ST.editN!=null&&ST.editN!==np, left=clockLeft();
+    var nxt=[1,2,3].map(function(d){ var s2=np+d<t?slotOf(np+d):null; return s2?pem(s2.uid)+x(s2.uid===ST.me?'You':nameOf(s2.uid)):null; }).filter(Boolean);
+    h+='<div class="card clock"><div class="row"><div class="grow"><div class="sub">Pick '+(np+1)+' of '+t+' &middot; Round '+sl.round+'</div><b>'+(mine?'You&rsquo;re on the clock':pem(sl.uid)+x(nameOf(sl.uid))+' is on the clock')+'</b>'+
+      (nxt.length?'<div class="sub" style="margin-top:2px">Up next: '+nxt.join(', ')+'</div>':'')+'</div>'+
+      (left!=null?'<div style="text-align:right"><div id="dp-clock" style="font-size:22px;font-weight:900;font-variant-numeric:tabular-nums">'+(left>0?fmtLeft(left):"Time's up")+'</div><div class="sub">on the clock</div></div>':
+        (ST.meta.paused&&ST.meta.live?'<span class="chip">Paused</span>':''))+'</div>';
     if(can&&!ed) h+=pickForm(np, sl.uid, "", "");
-    else if(!can) h+='<div class="note" style="margin-top:6px">'+(draftClosed()&&!PAST?'Picks closed at the end of draft day ('+fmtDate(ST.meta.draftDate)+'). The commissioner can still add or fix one.':PAST?'This season is over.':'You can pick when it&rsquo;s your turn.')+'</div>';
+    else if(!can) h+='<div class="note" style="margin-top:6px">'+(draftClosed()&&!PAST?'Picks closed at the end of draft day ('+fmtDate(ST.meta.draftDate)+'). The commissioner can still add or fix one.':PAST?'This season is over.':'You can pick when it&rsquo;s your turn. Line up your picks on the Queue tab below.')+'</div>';
+    if(!can||mine) h+=pickSearchOnly(can);
     h+='</div>';
   } else {
-    h+='<div class="card"><b>The draft is done.</b><div class="note">All '+t+' picks are in. Deaths are entered on the Scores tab.</div></div>';
+    h+='<div class="card"><b>The draft is done.</b><div class="note">All '+t+' picks are in. Deaths are found on the Scores tab.</div></div>';
   }
   if(ST.editN!=null&&ST.picks[ST.editN]){
     var ep=ST.picks[ST.editN];
     h+='<div class="card"><div class="h">Edit pick '+(ST.editN+1)+' &middot; '+x(nameOf(ep.uid))+'</div>'+pickForm(ST.editN, ep.uid, ep.name, ep.born)+
        '<div class="row" style="margin-top:8px"><button class="btn red sm" data-del="'+ST.editN+'">Remove pick</button><button class="btn sm" data-cancel="1">Cancel</button></div></div>';
   }
-  // Draft check: picks made, an under-40, nobody under 21
-  h+='<div class="h">Draft check</div><div class="list">'+o.map(function(u,i){ var c=draftCheck(u);
-    return '<div class="li'+(u===ST.me?' me':'')+'"><span class="num">'+(i+1)+'</span><div class="grow"><div class="nm">'+pem(u)+x(nameOf(u))+'</div><div class="sub">'+c.n+' of '+N("rounds")+' picks &middot; '+c.u40+' under '+N("youngMax")+(c.u21?' &middot; '+c.u21+' under '+N("minAge"):'')+'</div></div>'+
-      (c.ok?'<span class="chip ok">Done</span>':(c.n===N("rounds")?'<span class="chip bad">Needs a fix</span>':''))+'</div>'; }).join('')+'</div>';
-  // Board by round, newest first
-  var rounds={}; Object.keys(ST.picks).forEach(function(n){ var p=ST.picks[n]; if(!p) return; var r=slotOf(+n); if(!r) return; (rounds[r.round]=rounds[r.round]||[]).push(Object.assign({n:+n},p)); });
-  var rk=Object.keys(rounds).map(Number).sort(function(a,b){return b-a;});
-  if(rk.length){ h+='<div class="h">Draft board</div><div class="list">'+rk.map(function(r){ return '<div class="rd">Round '+r+'</div>'+rounds[r].sort(function(a,b){return a.n-b.n;}).map(function(p){ return pickLine(p,true); }).join(''); }).join('')+'</div>'; }
+  var T=[["board","Board"],["team","My team"],["queue","Queue"+(myQueue().length?" ("+myQueue().length+")":"")],["teams","Teams"]];
+  h+='<div class="seg" style="display:flex;margin:4px 0 10px">'+T.map(function(tb){ return '<button style="flex:1" class="'+(ST.dtab===tb[0]?'on':'')+'" data-dtab="'+tb[0]+'">'+tb[1]+'</button>'; }).join('')+'</div>';
+  if(ST.dtab==="team") h+=renderTeam(ST.me);
+  else if(ST.dtab==="queue") h+=renderQueue();
+  else if(ST.dtab==="teams") h+=renderTeams();
+  else h+=renderBoard();
   return h;
 }
+// Players who aren't on the clock can still search names, to add them to their queue.
+function pickSearchOnly(can){ return can?'':'<div style="margin-top:9px"><input class="in" id="pk-name" placeholder="Search a name to add to your queue" autocomplete="off" autocorrect="off"><div id="pk-sug"></div><input type="hidden" id="pk-born"></div>'; }
 function pickForm(n, uid, name, born){
   var fl=fameLevel();
   return '<div class="note" style="margin-top:9px">Suggestions show '+(fl==="any"?'anyone on Wikipedia':FAME[fl].label.toLowerCase()+' people')+', set by the commissioner on the Rules tab.</div>'+
     '<div style="margin-top:7px"><input class="in" id="pk-name" placeholder="Start typing a famous person&rsquo;s name" autocomplete="off" autocorrect="off" value="'+x(name)+'"><div id="pk-sug"></div>'+
     '<div class="row" style="margin-top:7px"><label class="sub" for="pk-born" style="flex-shrink:0">Born</label><input class="in grow" id="pk-born" type="date" value="'+x(born)+'"></div>'+
-    '<div class="err" id="pk-err"></div><button class="btn gold" style="width:100%;margin-top:4px" data-pick="'+n+'" data-uid="'+x(uid)+'">'+(name?'Save pick':'Draft this person')+'</button></div>';
+    '<div class="err" id="pk-err"></div><div class="row" style="margin-top:4px"><button class="btn gold grow" data-pick="'+n+'" data-uid="'+x(uid)+'">'+(name?'Save pick':'Draft this person')+'</button>'+(name||uid!==ST.me?'':'<button class="btn" data-qadd="1">+ Queue</button>')+'</div></div>';
 }
 function renderSetup(){
   var o=order(), started=Object.keys(ST.picks).length>0;
@@ -400,6 +498,13 @@ function renderSetup(){
   h+='<div class="h">Draft order</div><div class="list">'+o.map(function(u,i){ return '<div class="li"><span class="num">'+(i+1)+'</span><div class="grow nm">'+pem(u)+x(nameOf(u))+'</div>'+(started?'':'<button class="btn sm" data-up="'+i+'"'+(i?'':' disabled')+'>&#9650;</button>')+'</div>'; }).join('')+'</div>';
   if(!started) h+='<button class="btn" data-hat="1">Draw the order from the hat</button>';
   else h+='<div class="note">The order is set once the first pick is in.</div>';
+  // Live draft controls
+  h+='<div class="h">Live draft</div><div class="row" style="flex-wrap:wrap;gap:6px"><span class="sub">Pick clock</span><div class="seg">'+[[0,"Off"],[1,"1 min"],[2,"2 min"],[5,"5 min"],[60,"1 hr"]].map(function(c){ return '<button class="'+(clockMins()===c[0]?'on':'')+'" data-rule-set="clock|'+c[0]+'">'+c[1]+'</button>'; }).join('')+'</div></div>';
+  var np0=nextPick();
+  h+='<div class="row" style="flex-wrap:wrap;gap:6px;margin-top:8px">'+
+    (np0<0?'':!ST.meta.live?'<button class="btn gold sm" data-dl="start">Start the draft</button>':ST.meta.paused?'<button class="btn gold sm" data-dl="resume">Resume</button>':'<button class="btn sm" data-dl="pause">Pause</button>')+
+    (started?'<button class="btn sm" data-dl="undo">Undo last pick</button><button class="btn red sm" data-dl="reset">Reset draft</button>':'')+'</div>';
+  h+='<div class="note" style="margin-top:6px">'+(clockMins()?'The clock starts when you start the draft. When it runs out, the player&rsquo;s queue picks for them.':'With the clock off, players pick at their own pace.')+' Reset clears every pick and death, and keeps players, order, rules and queues.</div>';
   return h+'</div>';
 }
 function renderScores(){
@@ -483,7 +588,7 @@ function renderRules(){
 function draw(){
   var root=document.getElementById("root"); if(!root) return;
   var _pn=document.getElementById("pk-name"), _pb=document.getElementById("pk-born"), _ps=document.getElementById("pk-sug"), _pbtn=document.querySelector("[data-pick]");
-  var keep=_pn&&_pbtn?{n:_pbtn.getAttribute("data-pick"), name:_pn.value, born:_pb?_pb.value:"", sug:_ps?_ps.innerHTML:"", focus:document.activeElement===_pn}:null;
+  var keep=_pn?{n:_pbtn?_pbtn.getAttribute("data-pick"):"s", name:_pn.value, born:_pb?_pb.value:"", sug:_ps?_ps.innerHTML:"", focus:document.activeElement===_pn}:null;
   var h=topbar()+'<div class="wrap">';
   if(!ST.loaded) h+='<div class="lock note">Loading&hellip;</div>';
   else if(!ST.me) h+='<div class="lock"><div style="font-size:34px">&#128274;</div><b>Sign in to open this pool</b><div class="note">This pool is invite only. Sign in on <a href="index.html" style="text-decoration:underline">Scorecery Home</a> with the account your group knows.</div></div>';
@@ -495,7 +600,7 @@ function draw(){
   else if(ST.page==="search") h+=renderSearch();
   else h+=renderRules();
   root.innerHTML=h+'</div>';
-  if(keep){ var b2=document.querySelector("[data-pick]"); if(b2&&b2.getAttribute("data-pick")===keep.n){ var n2=document.getElementById("pk-name"), bb=document.getElementById("pk-born"), sg2=document.getElementById("pk-sug");
+  if(keep){ var b2=document.querySelector("[data-pick]"); if(b2?b2.getAttribute("data-pick")===keep.n:keep.n==="s"){ var n2=document.getElementById("pk-name"), bb=document.getElementById("pk-born"), sg2=document.getElementById("pk-sug");
     if(n2&&keep.name&&!n2.value) n2.value=keep.name; if(bb&&keep.born&&!bb.value) bb.value=keep.born; if(sg2&&keep.sug) sg2.innerHTML=keep.sug; if(n2&&keep.focus) n2.focus(); } }
   if(ST.loaded&&ST.allowed) syncScores();
 }
@@ -503,8 +608,36 @@ var _dt=null; function scheduleDraw(){ clearTimeout(_dt); _dt=setTimeout(draw,30
 
 // ── Taps ─────────────────────────────────────────────────
 document.addEventListener("click",function(e){
+  var dr=e.target&&e.target.closest?e.target.closest("[data-dtab],[data-team],[data-qd],[data-qu],[data-qx],[data-wdq],[data-dl],[data-qadd]"):null;
+  if(dr){
+    if(dr.hasAttribute("data-dtab")){ ST.dtab=dr.getAttribute("data-dtab"); draw(); return; }
+    if(dr.hasAttribute("data-team")){ ST.teamU=dr.getAttribute("data-team"); draw(); return; }
+    if(dr.hasAttribute("data-wdq")){ e.stopPropagation(); var sg0=(ST.pkSug||{})[dr.getAttribute("data-wdq")]; if(!sg0) return;
+      if(!sg0.born){ toast("Wikipedia has only the year for "+x(sg0.name)+", so draft them by typing the date"); return; }
+      queueAdd({name:sg0.name, born:sg0.born, qid:dr.getAttribute("data-wdq"), cat:sg0.cat||""}); return; }
+    if(dr.hasAttribute("data-qadd")){ var qn=(document.getElementById("pk-name")||{}).value, qb=(document.getElementById("pk-born")||{}).value;
+      qn=String(qn||"").trim(); if(qn.length<2||!pd(qb)){ toast("Add a name and birth date first"); return; } queueAdd({name:qn, born:qb, qid:ST.pkQid||null}); return; }
+    if(dr.hasAttribute("data-qu")){ var qi=+dr.getAttribute("data-qu"), q1=myQueue(); if(qi<1) return; var tq=q1[qi]; q1[qi]=q1[qi-1]; q1[qi-1]=tq; saveQueue(q1); return; }
+    if(dr.hasAttribute("data-qx")){ var q2=myQueue(); q2.splice(+dr.getAttribute("data-qx"),1); saveQueue(q2); return; }
+    if(dr.hasAttribute("data-qd")){ var np2=nextPick(), it=myQueue()[+dr.getAttribute("data-qd")]; if(!it||np2<0||slotOf(np2).uid!==ST.me){ toast("It isn&rsquo;t your turn"); return; }
+      var er=makePick(np2, ST.me, it.name, it.born, it.qid); if(er) toast(er); else toast("&#10003; Drafted "+x(it.name)); return; }
+    if(dr.hasAttribute("data-dl")&&ST.admin&&!PAST){ var act=dr.getAttribute("data-dl");
+      if(act==="start"){ saveMeta("live",Date.now()); saveMeta("paused",null); toast("The draft is live"); }
+      else if(act==="pause"){ saveMeta("paused",Date.now()); }
+      else if(act==="resume"){ saveMeta("paused",null); saveMeta("resumedAt",Date.now()); }
+      else if(act==="undo"){ var ks=Object.keys(ST.picks).map(Number).filter(function(k){ return ST.picks[k]; }).sort(function(a,b){ return b-a; }); if(!ks.length) return;
+        var last=ks[0], lp=ST.picks[last]; if(!confirm("Undo pick "+(last+1)+", "+lp.name+"?")) return;
+        delete ST.picks[last]; delete ST.deaths[last]; DB.ref(BASE+"/picks/"+last).remove(); DB.ref(BASE+"/deaths/"+last).remove(); ST._auto={}; saveMeta("resumedAt",Date.now()); toast("Pick "+(last+1)+" undone"); }
+      else if(act==="reset"){ if(!confirm("Reset the draft? Every pick and death is cleared. Players, draft order, rules and queues stay.")) return;
+        if(!confirm("This can't be undone. Reset the draft now?")) return;
+        ST.picks={}; ST.deaths={}; ST._auto={};
+        DB.ref(BASE).update({picks:null, deaths:null, scores:null, "meta/live":null, "meta/paused":null, "meta/resumedAt":null}).then(function(){ toast("The draft was reset"); }).catch(function(){ toast("Only the commissioner can reset the draft"); });
+        ST.meta.live=null; ST.meta.paused=null; ST.meta.resumedAt=null; draw(); }
+      return; }
+  }
   var wd=e.target&&e.target.closest?e.target.closest("[data-wd],[data-wd-ok],[data-wd-skip]"):null;
   if(wd){
+    if(wd.hasAttribute("data-wd")&&!document.querySelector("[data-pick]")){ var sgq=(ST.pkSug||{})[wd.getAttribute("data-wd")]; if(sgq&&sgq.born) queueAdd({name:sgq.name, born:sgq.born, qid:wd.getAttribute("data-wd"), cat:sgq.cat||""}); return; }
     if(wd.hasAttribute("data-wd")){ var q=wd.getAttribute("data-wd"), sg=(ST.pkSug||{})[q]; if(!sg) return; ST.pkQid=q;
       var ni=document.getElementById("pk-name"), bi=document.getElementById("pk-born"); if(ni) ni.value=sg.name; if(bi){ bi.value=sg.born||""; ST.pkAutoBorn=sg.born||null; }
       var bx=document.getElementById("pk-sug"); if(bx) bx.innerHTML='<div class="note" style="margin-top:4px">&#10003; Matched on Wikipedia'+(sg.born?'':'. Add the birth date, since Wikipedia has only the year')+'. Deaths for this pick are found for you.</div>'; return; }
@@ -517,7 +650,7 @@ document.addEventListener("click",function(e){
   var ns=e.target&&e.target.closest?e.target.closest("[data-new-season]"):null;
   if(ns&&ST.admin&&!PAST){ startNewSeason(); return; }
   var rs=e.target&&e.target.closest?e.target.closest("[data-rule-set],[data-rule-reset]"):null;
-  if(rs&&ST.admin){ if(rs.hasAttribute("data-rule-set")){ var pr=rs.getAttribute("data-rule-set").split("|"); saveMeta(pr[0],pr[1]); }
+  if(rs&&ST.admin){ if(rs.hasAttribute("data-rule-set")){ var pr=rs.getAttribute("data-rule-set").split("|"); saveMeta(pr[0],pr[0]==="clock"?Number(pr[1]):pr[1]); }
     else { if(!confirm("Put back the rules from the sheet? Buy-in, bonuses, scoring, house rules"+(Object.keys(ST.picks).length?"":" and draft limits")+" go back to the defaults.")) return;
       ["buyIn","bonusFirst","bonusYoung","bonusMost","base","over","house","bonus","fame"].concat(Object.keys(ST.picks).length?[]:["rounds","minAge","youngMax","youngCount"]).forEach(function(k){ saveMeta(k,null); }); toast("&#10003; Back to the sheet&rsquo;s rules"); }
     return; }
@@ -595,6 +728,7 @@ function start(user){
     DB.ref(BASE+"/meta").on("value",function(s){ ST.meta=s.val()||{}; scheduleDraw(); });
     DB.ref(BASE+"/picks").on("value",function(s){ var v=s.val()||{}; ST.picks={}; Object.keys(v).forEach(function(k){ if(v[k]) ST.picks[+k]=v[k]; }); scheduleDraw(); });
     DB.ref(BASE+"/deaths").on("value",function(s){ ST.deaths=s.val()||{}; scheduleDraw(); });
+    DB.ref(BASE+"/playerparts").on("value",function(s){ var v=s.val()||{}, q={}; Object.keys(v).forEach(function(u){ var a=v[u]&&v[u].dpq; if(a) q[u]=(Array.isArray(a)?a:Object.values(a)).filter(Boolean); }); ST.queues=q; scheduleDraw(); });
     setTimeout(function(){ wdCheckDeaths(true); },1500); setInterval(function(){ wdCheckDeaths(false); },10*60e3);
     });
   }).catch(function(){ ST.loaded=true; draw(); });
