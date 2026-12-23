@@ -91,6 +91,13 @@ input,select{font-size:16px}
 #toast{position:fixed;bottom:calc(90px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%) translateY(20px);background:var(--card,#fff);border:2px solid var(--border);border-radius:10px;padding:7px 16px;font-size:12px;font-weight:800;opacity:0;transition:all .2s;z-index:999;pointer-events:none;box-shadow:3px 3px 0 var(--border)}
 #toast.show{opacity:1;transform:translateX(-50%)}
 .adm-wrap .adm-card{padding:12px!important;margin:0 0 12px!important}
+html.dp-myturn body{background:#fecaca!important}
+html.dp-myturn .topbar{background:#dc2626!important;border-bottom-color:#7f1d1d!important}
+html.dp-myturn .topbar .app-sub,html.dp-myturn .topbar .scorecery-logo{color:#fff!important}
+html.dp-myturn .card.clock{background:#fee2e2!important;border-color:#b91c1c!important;box-shadow:3px 3px 0 #b91c1c!important}
+html.dp-myturn .card.clock b{color:#b91c1c}
+#dp-turn{display:none}
+html.dp-myturn #dp-turn{display:block;position:sticky;top:0;z-index:50;background:#b91c1c;color:#fff;text-align:center;font-weight:900;font-size:13px;padding:7px 10px;letter-spacing:.02em}
 .adm-wrap .adm-card .adm-game-title{margin-bottom:2px}
 .rules li{margin:0 0 8px 18px;font-size:13px;font-weight:700;line-height:1.4}
 </style>
@@ -200,7 +207,7 @@ function checkPick(n, uid, name, born, qid){
   name=String(name||"").trim().replace(/\s+/g," ");
   if(name.length<2) return "Type the person's full name.";
   if(!pd(born)) return "Add their birth date.";
-  var taken=Object.keys(ST.picks).some(function(k){ var p=ST.picks[k]; return p&&+k!==n&&p.name.toLowerCase()===name.toLowerCase(); });
+  var taken=takenBy(name, qid, n);
   if(taken) return name+" is already drafted.";
   var a=ageOn(born, draftDay());
   if(a<0) return "That birth date is after the draft.";
@@ -233,9 +240,16 @@ function makePick(n, uid, name, born, qid, auto){
 ST.queues={}; ST.dtab="board"; ST._auto={};
 function myQueue(){ return (ST.queues[ST.me]||[]).slice(); }
 function saveQueue(q){ ST.queues[ST.me]=q; draw(); DB.ref(BASE+"/playerparts/"+ST.me+"/dpq").set(q.length?q:null).catch(function(){ toast("Could not save your queue"); }); }
-function isTaken(name){ var l=String(name||"").toLowerCase(); return Object.keys(ST.picks).some(function(k){ var p=ST.picks[k]; return p&&p.name.toLowerCase()===l; }); }
-function queueAdd(item){ var q=myQueue(); if(q.some(function(i){ return i.name.toLowerCase()===item.name.toLowerCase(); })){ toast("Already in your queue"); return; }
-  if(isTaken(item.name)){ toast(item.name+" is already drafted"); return; } q.push(item); saveQueue(q); toast("&#10003; Added to your queue"); }
+// One person can be drafted once: the same Wikidata person, or the same name with accents,
+// dots, dashes and case ignored ("Kim Jong-un" and "kim jong un" are one pick).
+function normName(s){ return String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim(); }
+function takenBy(name, qid, skipN){ var l=normName(name), hit=null; Object.keys(ST.picks).some(function(k){ var p=ST.picks[k]; if(!p||+k===skipN) return false;
+  if((qid&&p.qid&&p.qid===qid)||normName(p.name)===l){ hit=p; return true; } return false; }); return hit; }
+function isTaken(name, qid){ return !!takenBy(name, qid); }
+// People already drafted leave your queue by themselves.
+function tidyQueue(){ if(!ST.me||PAST) return; var q=ST.queues[ST.me]||[], q2=q.filter(function(i){ return !isTaken(i.name, i.qid); }); if(q2.length!==q.length) saveQueue(q2); }
+function queueAdd(item){ var q=myQueue(); if(q.some(function(i){ return normName(i.name)===normName(item.name)||(item.qid&&i.qid===item.qid); })){ toast("Already in your queue"); return; }
+  if(isTaken(item.name, item.qid)){ toast(item.name+" is already drafted"); return; } q.push(item); saveQueue(q); toast("&#10003; Added to your queue"); }
 function queueDrop(uid, name){ if(uid!==ST.me) return; var q=myQueue(), l=String(name).toLowerCase(), q2=q.filter(function(i){ return i.name.toLowerCase()!==l; }); if(q2.length!==q.length) saveQueue(q2); }
 function clockMins(){ return N("clock"); }
 function lastPickAt(){ var m=0; Object.keys(ST.picks).forEach(function(k){ var p=ST.picks[k]; if(p&&p.at>m) m=p.at; }); return m; }
@@ -244,14 +258,21 @@ function clockLeft(){ if(!clockMins()||!draftLive()) return null; var from=Math.
 function fmtLeft(ms){ if(ms<=0) return "0:00"; var s=Math.ceil(ms/1000), h=Math.floor(s/3600), m=Math.floor((s%3600)/60), ss=s%60; return h?h+":"+String(m).padStart(2,"0")+":"+String(ss).padStart(2,"0"):m+":"+String(ss).padStart(2,"0"); }
 // When the clock runs out, the player on the clock gets the first person in their queue who
 // can still be drafted. Any open page can make that pick; the empty-pick check stops doubles.
+// Auto draft: a player can turn it on, and then their queue picks the moment their turn comes.
+ST.autoOn={};
 function autoPick(){
-  var np=nextPick(), left=clockLeft(); if(np<0||left==null||left>0||ST._auto[np]) return;
-  var sl=slotOf(np); if(!sl) return; ST._auto[np]=true;
+  var np=nextPick(); if(np<0||(ST._auto[np]&&!(ST._auto[np]==="empty"&&clockLeft()!=null&&clockLeft()<=0))||!ST.meta.live||ST.meta.paused||draftClosed()) return;
+  var sl=slotOf(np); if(!sl) return;
+  var left=clockLeft(), byAuto=!!ST.autoOn[sl.uid], timeUp=left!=null&&left<=0;
+  if(!byAuto&&!timeUp) return;
+  ST._auto[np]=true;
   var q=ST.queues[sl.uid]||[];
   for(var i=0;i<q.length;i++){ var it=q[i]; if(!checkPick(np, sl.uid, it.name, it.born, it.qid)){
     var rec={uid:sl.uid, name:it.name, born:it.born, at:Date.now(), by:"auto"}; if(it.qid) rec.qid=it.qid;
-    savePick(np, rec).then(function(ok){ if(ok) toast("&#9200; Time ran out, so "+x(nameOf(sl.uid))+"&rsquo;s queue picked "+x(it.name)); });
+    savePick(np, rec).then(function(ok){ if(ok) tidyQueue(); if(ok) toast((byAuto?"Auto draft picked ":"&#9200; Time ran out, so "+x(nameOf(sl.uid))+"&rsquo;s queue picked ")+x(it.name)+(byAuto?" for "+x(nameOf(sl.uid)):"")); });
     return; } }
+  // Nothing in the queue could be picked: leave it to the player (or the clock) and try again on the next turn.
+  if(byAuto&&!timeUp){ ST._auto[np]="empty"; }
 }
 var _lastNp=null;
 setInterval(function(){
@@ -293,9 +314,12 @@ function renderBoard(){
 }
 function renderQueue(){
   var q=myQueue(), np=nextPick(), sl=np>=0?slotOf(np):null, myTurn=sl&&sl.uid===ST.me&&!draftClosed();
-  var h='<div class="note" style="margin:0 2px 8px">Line up who you want. '+(clockMins()?'If your time runs out, the first one who can still be drafted is picked for you.':'When you&rsquo;re on the clock, tap Draft.')+' Add people from the name search with + Queue.</div>';
+  var on=!!ST.autoOn[ST.me];
+  var h='<div class="card" style="padding:10px 12px"><div class="row"><div class="grow"><b style="font-size:14px">Auto draft</b><div class="sub">'+(on?'On: when your turn comes, the first person here who can still be drafted is picked for you right away.':'Off: you pick yourself. Turn it on if you&rsquo;ll be away during the draft.')+'</div></div>'+
+    '<button class="btn sm'+(on?' gold':'')+'" data-auto="'+(on?'0':'1')+'" aria-pressed="'+on+'">'+(on?'On':'Off')+'</button></div></div>';
+  h+='<div class="note" style="margin:0 2px 8px">Line up who you want. '+(clockMins()?'If your time runs out, the first one who can still be drafted is picked for you.':'When you&rsquo;re on the clock, tap Draft.')+' Add people from the name search with + Queue.</div>';
   if(!q.length) return h+'<div class="list"><div class="li note">Your queue is empty.</div></div>';
-  return h+'<div class="list">'+q.map(function(it,i){ var a=ageOn(it.born,draftDay()), tk=isTaken(it.name);
+  return h+'<div class="list">'+q.map(function(it,i){ var a=ageOn(it.born,draftDay()), tk=isTaken(it.name, it.qid);
     return '<div class="li"'+(tk?' style="opacity:.5"':'')+'><span class="num">'+(i+1)+'</span><div class="grow"><div class="nm">'+x(it.name)+(a!=null?' &middot; '+a:'')+(tk?'<span class="chip bad">Taken</span>':'')+'</div>'+(it.cat?'<div class="sub">'+x(it.cat)+'</div>':'')+'</div>'+
       (myTurn&&!tk?'<button class="btn gold sm" data-qd="'+i+'">Draft</button>':'')+
       '<button class="btn sm" data-qu="'+i+'"'+(i?'':' disabled')+'>&#9650;</button><button class="btn sm" data-qx="'+i+'">&#10005;</button></div>'; }).join('')+'</div>';
@@ -392,7 +416,8 @@ function paintSug(q,H){
       var row=function(e){
         var nm=((e.labels||{}).en||{}).value||e.id, ds=((e.descriptions||{}).en||{}).value||"", bo=wdDate(e,"P569"), cat=catOf(e);
         var age=bo?(bo.exact?ageOn(bo.date,draftDay()):Number(draftDay().slice(0,4))-Number(bo.date.slice(0,4))):null;
-        ST.pkSug[e.id]={name:nm, born:bo&&bo.exact?bo.date:"", dead:""};
+        ST.pkSug[e.id]={name:nm, born:bo&&bo.exact?bo.date:"", dead:""}; var tk=takenBy(nm, e.id);
+        if(tk) return '<div class="li" style="opacity:.5"><div class="grow" style="min-width:0"><div class="nm" style="font-weight:900">'+x(nm)+(age!=null?' &middot; '+age:'')+'</div><div class="sub">Already drafted by '+x(nameOf(tk.uid))+'</div></div><span class="chip bad">Taken</span></div>';
         // Three lines: name and age, the category, then what they're known for.
         ST.pkSug[e.id].cat=cat;
         return '<div class="li" data-wd="'+e.id+'" style="cursor:pointer"><div class="grow" style="min-width:0">'+
@@ -458,6 +483,7 @@ function topbar(){
   // Admins open the commissioner tools from a gear, like the other pools.
   var gear=ST.allowed&&ST.admin&&!PAST?'<button id="b-gear" data-gear="1" aria-label="Commissioner settings" title="Commissioner settings" style="display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:10px;border:2px solid var(--border);box-shadow:2px 2px 0 var(--border);background:'+(ST.page==="admin"?'var(--gold)':'var(--card,#fff)')+';color:var(--text);flex-shrink:0"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></button>':'';
   h+='<div class="topbar-right" style="display:flex;align-items:center;gap:6px">'+gear+(ST.me?'<span class="tag" id="b-profile" title="Your profile">'+pem(ST.me)+x(nameOf(ST.me))+'</span>':'')+'</div></div>';
+  if(ST.allowed&&myTurnNow()) h+='<div id="dp-turn" data-pg="draft" style="cursor:pointer">You&rsquo;re on the clock'+(ST.page!=="draft"?' &middot; tap to draft':'')+'</div>';
   if(ST.allowed){
     var T=[["standings","Standings"],["scores","Scores"],["obits","Obituaries"],["draft","Draft"],["rules","Rules"]];
     h+='<div class="page-bar">'+T.map(function(t){ return '<button class="ptab'+(ST.page===t[0]?' active':'')+'" data-pg="'+t[0]+'">'+t[1]+'</button>'; }).join('')+'</div>';
@@ -663,8 +689,11 @@ function renderRulesEditor(){
   h+='<button class="btn sm" data-rule-reset="1" style="margin-top:10px">Put back the sheet&rsquo;s rules</button></div>';
   return h;
 }
+function myTurnNow(){ if(!ST.loaded||!ST.allowed||PAST) return false; var np=nextPick(); if(np<0||draftClosed()) return false; var sl=slotOf(np); return !!(sl&&sl.uid===ST.me); }
 function draw(){
   var root=document.getElementById("root"); if(!root) return;
+  // While you're on the clock the whole page turns red, on every tab.
+  document.documentElement.classList.toggle("dp-myturn", myTurnNow());
   var _pn=document.getElementById("pk-name"), _pb=document.getElementById("pk-born"), _ps=document.getElementById("pk-sug"), _pbtn=document.querySelector("[data-pick]");
   var keep=_pn?{n:_pbtn?_pbtn.getAttribute("data-pick"):"s", name:_pn.value, born:_pb?_pb.value:"", sug:_ps?_ps.innerHTML:"", focus:document.activeElement===_pn}:null;
   var h=topbar()+'<div class="wrap">';
@@ -691,6 +720,11 @@ document.addEventListener("click",function(e){
   if(sm){ ST.pkMore=true; var nq=(document.getElementById("pk-name")||{}).value||""; var hc=_qCache[String(nq).trim().toLowerCase()]; if(hc) paintSug(nq,hc); return; }
   var gr=e.target&&e.target.closest?e.target.closest("[data-gear]"):null;
   if(gr){ if(ST.page==="admin"){ ST.page=ST._before||"standings"; } else { ST._before=ST.page; ST.page="admin"; } ST.editN=null; ST.dieN=null; draw(); window.scrollTo(0,0); return; }
+  var au=e.target&&e.target.closest?e.target.closest("[data-auto]"):null;
+  if(au&&ST.me&&!PAST){ var onA=au.getAttribute("data-auto")==="1"; if(onA&&!myQueue().length){ toast("Add people to your queue first"); return; }
+    if(onA) ST.autoOn[ST.me]=true; else delete ST.autoOn[ST.me]; delete ST._auto[nextPick()]; draw();
+    DB.ref(BASE+"/playerparts/"+ST.me+"/dpAuto").set(onA?true:null).catch(function(){ toast("Could not save auto draft"); });
+    toast(onA?"Auto draft is on":"Auto draft is off"); return; }
   var dr=e.target&&e.target.closest?e.target.closest("[data-dtab],[data-team],[data-qd],[data-qu],[data-qx],[data-wdq],[data-dl],[data-qadd]"):null;
   if(dr){
     if(dr.hasAttribute("data-dtab")){ ST.dtab=dr.getAttribute("data-dtab"); draw(); return; }
@@ -810,9 +844,11 @@ function start(user){
     }
     DB.ref(BASE+"/meta").on("value",function(s){ ST.meta=s.val()||{}; scheduleDraw(); });
     DB.ref(BASE+"/picks").on("value",function(s){ var v=s.val()||{}; ST.picks={}; Object.keys(v).forEach(function(k){ if(v[k]) ST.picks[+k]=v[k]; });
+      tidyQueue();
       if(!ST._pageSet){ ST._pageSet=true; ST.page=(ST.meta.live&&nextPick()>=0&&!seasonOver())?"draft":"standings"; } scheduleDraw(); });
     DB.ref(BASE+"/deaths").on("value",function(s){ ST.deaths=s.val()||{}; scheduleDraw(); });
-    DB.ref(BASE+"/playerparts").on("value",function(s){ var v=s.val()||{}, q={}; Object.keys(v).forEach(function(u){ var a=v[u]&&v[u].dpq; if(a) q[u]=(Array.isArray(a)?a:Object.values(a)).filter(Boolean); }); ST.queues=q; scheduleDraw(); });
+    DB.ref(BASE+"/playerparts").on("value",function(s){ var v=s.val()||{}, q={}, au={}; Object.keys(v).forEach(function(u){ var a=v[u]&&v[u].dpq; if(a) q[u]=(Array.isArray(a)?a:Object.values(a)).filter(Boolean); if(v[u]&&v[u].dpAuto) au[u]=true; });
+      ST.queues=q; ST.autoOn=au; Object.keys(ST._auto).forEach(function(k){ if(ST._auto[k]==="empty") delete ST._auto[k]; }); scheduleDraw(); });
     setTimeout(function(){ wdCheckDeaths(true); },1500); setInterval(function(){ wdCheckDeaths(false); },10*60e3);
     });
   }).catch(function(){ ST.loaded=true; draw(); });
