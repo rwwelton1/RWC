@@ -230,6 +230,25 @@ function wdHuman(ent){ return (((ent&&ent.claims)||{}).P31||[]).some(function(c)
 var FAME={any:{min:0,label:"Any"}, known:{min:300,label:"Well known"}, famous:{min:2000,label:"Very famous"}};
 function fameLevel(){ var f=M("fame"); return FAME[f]?f:"known"; }
 var _pv={};
+// A short category for each suggestion, from the person's occupations on Wikidata.
+var OCC={Q33999:"Actor",Q10800557:"Actor",Q10798782:"Actor",Q2405480:"Actor",Q177220:"Singer",Q488205:"Singer",Q639669:"Musician",Q2252262:"Rapper",Q36834:"Musician",Q753110:"Songwriter",
+  Q82955:"Politician",Q372436:"Politician",Q30461:"Politician",Q116:"Royalty",Q2304859:"Royalty",
+  Q19204627:"Football player",Q3665646:"Basketball player",Q10871364:"Baseball player",Q937857:"Soccer player",Q11774891:"Hockey player",Q11338576:"Boxer",Q11303721:"Golfer",Q10833314:"Tennis player",
+  Q13474373:"Wrestler",Q11607585:"MMA fighter",Q378622:"Racing driver",Q10843402:"Swimmer",Q11513337:"Track athlete",Q2066131:"Athlete",Q41583:"Coach",Q628099:"Coach",Q18515558:"Coach",
+  Q245068:"Comedian",Q18545066:"Comedian",Q947873:"TV host",Q13590141:"TV host",Q1930187:"Journalist",Q1371925:"Announcer",Q2722764:"Radio host",
+  Q43845:"Business",Q131524:"Business",Q484876:"Business",Q2526255:"Director",Q3282637:"Producer",Q28389:"Screenwriter",Q36180:"Writer",Q482980:"Writer",Q6625963:"Writer",
+  Q4610556:"Model",Q3499072:"Chef",Q17125263:"YouTuber",Q15077007:"Podcaster",Q2045208:"Influencer",Q189290:"Military",Q47064:"Military",Q11631:"Astronaut",Q901:"Scientist",Q169470:"Scientist",
+  Q40348:"Lawyer",Q16533:"Judge",Q250867:"Religious leader",Q1234713:"Religious leader",Q1028181:"Artist",Q483501:"Artist",Q130857:"DJ",Q183945:"Producer"};
+var _occL={};
+function occIds(e){ return (((e&&e.claims)||{}).P106||[]).filter(function(c){ return c.rank!=="deprecated"&&c.mainsnak&&c.mainsnak.datavalue; }).map(function(c){ return c.mainsnak.datavalue.value.id; }); }
+function catOf(e){ var ids=occIds(e); for(var i=0;i<ids.length;i++) if(OCC[ids[i]]) return OCC[ids[i]]; for(var j=0;j<ids.length;j++) if(_occL[ids[j]]) return _occL[ids[j]]; return ""; }
+function loadOccLabels(H){
+  var need={}; H.forEach(function(e){ var ids=occIds(e); if(!ids.some(function(i){ return OCC[i]; })&&ids[0]&&_occL[ids[0]]==null) need[ids[0]]=1; });
+  var ids=Object.keys(need); if(!ids.length) return Promise.resolve();
+  return fetch(WD+"action=wbgetentities&props=labels&languages=en&ids="+ids.slice(0,50).join("|")).then(function(r){ return r.json(); }).then(function(j){
+    Object.keys(j.entities||{}).forEach(function(id){ var l=((((j.entities[id]||{}).labels||{}).en)||{}).value||""; _occL[id]=l?l.charAt(0).toUpperCase()+l.slice(1):""; });
+  }).catch(function(){});
+}
 function pvDaily(title){
   if(!title) return Promise.resolve(0); if(_pv[title]!=null) return Promise.resolve(_pv[title]);
   var d=new Date(), end=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),0)), st=new Date(Date.UTC(end.getUTCFullYear()-1,end.getUTCMonth()+1,1));
@@ -252,7 +271,7 @@ function wdSuggest(q){
         // Only living people: no death date, and under 100 on draft day (that leaves out historical figures).
         var H=ids.map(function(id){ return ents[id]; }).filter(function(e){ if(!e||!wdHuman(e)||wdDate(e,"P570")) return false; var b=wdDate(e,"P569"); if(!b) return false;
           var a=b.exact?ageOn(b.date,draftDay()):Number(draftDay().slice(0,4))-Number(b.date.slice(0,4)); return a!=null&&a<100; }).slice(0,10);
-        return Promise.all(H.map(function(e){ var t=((e.sitelinks||{}).enwiki||{}).title; return pvDaily(t).then(function(v){ e._views=v; }); })).then(function(){ return {ids:ids, ents:ents, H:H}; });
+        return Promise.all(H.map(function(e){ var t=((e.sitelinks||{}).enwiki||{}).title; return pvDaily(t).then(function(v){ e._views=v; }); }).concat([loadOccLabels(H)])).then(function(){ return {ids:ids, ents:ents, H:H}; });
       });
     }).then(function(res){
       var b=document.getElementById("pk-sug"); if(!b||_wdQ!==q||!res||!res.ids) return;
@@ -261,10 +280,14 @@ function wdSuggest(q){
       var L=H.filter(pass).sort(byViews).slice(0,6), Lo=H.filter(function(e){ return !pass(e); }).sort(byViews).slice(0,4), hidden=Lo.length;
       ST.pkSug={}; 
       var row=function(e){
-        var nm=((e.labels||{}).en||{}).value||e.id, ds=((e.descriptions||{}).en||{}).value||"", bo=wdDate(e,"P569"), de=wdDate(e,"P570"), wiki=!!((e.sitelinks||{}).enwiki), nv=e._views||0;
-        var age=bo&&!de?(bo.exact?ageOn(bo.date,draftDay()):Number(draftDay().slice(0,4))-Number(bo.date.slice(0,4))):null;
-        ST.pkSug[e.id]={name:nm, born:bo&&bo.exact?bo.date:"", dead:de?de.date:""};
-        return '<div class="li" '+(de?'style="opacity:.55"':'data-wd="'+e.id+'" style="cursor:pointer"')+'><div class="grow"><div class="nm">'+x(nm)+(age!=null?'<span style="font-weight:800;color:var(--muted)"> &middot; '+(bo.exact?'':'about ')+age+' years old</span>':'')+(wiki?'<span class="chip" style="color:#2563eb">Wikipedia</span>':'')+'</div><div class="sub">'+(e._views==null?'views not loaded &middot; ':nv?fmtViews(nv)+' views a day &middot; ':'')+x(ds)+(bo?' &middot; born '+(bo.exact?fmtDate(bo.date):bo.date.slice(0,4)+' (year only)'):'')+(de?' &middot; died '+(de.exact?fmtDate(de.date):de.date.slice(0,4)):'')+'</div></div></div>';
+        var nm=((e.labels||{}).en||{}).value||e.id, ds=((e.descriptions||{}).en||{}).value||"", bo=wdDate(e,"P569"), cat=catOf(e);
+        var age=bo?(bo.exact?ageOn(bo.date,draftDay()):Number(draftDay().slice(0,4))-Number(bo.date.slice(0,4))):null;
+        ST.pkSug[e.id]={name:nm, born:bo&&bo.exact?bo.date:"", dead:""};
+        // Three lines: name and age, the category, then what they're known for.
+        return '<div class="li" data-wd="'+e.id+'" style="cursor:pointer"><div class="grow" style="min-width:0">'+
+          '<div class="nm" style="font-weight:900">'+x(nm)+(age!=null?' &middot; '+(bo.exact?'':'about ')+age:'')+'</div>'+
+          (cat?'<div class="sub" style="font-weight:900;color:var(--text);opacity:.75">'+x(cat)+'</div>':'')+
+          (ds?'<div class="sub">'+x(ds.charAt(0).toUpperCase()+ds.slice(1))+'</div>':'')+'</div></div>';
       };
       var lo=Lo.length?'<div class="h" style="margin-top:10px">Less well known</div><div class="list" style="margin:4px 0 2px">'+Lo.map(row).join('')+'</div>':'';
       b.innerHTML=(L.length?'<div class="list" style="margin:6px 0 2px">'+L.map(row).join('')+'</div>':'<div class="note" style="margin-top:4px">'+(Lo.length?'No one '+FAME[fl].label.toLowerCase()+' by that name. Closest matches:':'No living match on Wikipedia. Type the birth date to draft them anyway, and the commissioner checks deaths by hand.')+'</div>')+
