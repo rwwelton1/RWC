@@ -349,11 +349,11 @@ function checkPick(n, uid, name, born, qid){
   return "";
 }
 // A new pick is written only if that pick number is still empty, so two phones can't both take it.
-function savePick(n, rec){
+function savePick(n, rec, quiet){
   var edit=!!ST.picks[n], ref=DB.ref(BASE+"/picks/"+n);
   ST.picks[n]=rec; draw();
   var p=edit?ref.set(rec):ref.transaction(function(cur){ return cur?undefined:rec; });
-  return Promise.resolve(p).then(function(res){ if(res&&res.committed===false){ toast("That pick was just made by someone else"); return false; } return true; })
+  return Promise.resolve(p).then(function(res){ if(res&&res.committed===false){ if(!quiet) toast("That pick was just made by someone else"); return false; } return true; })
     .catch(function(){ toast("Could not save the pick"); delete ST.picks[n]; draw(); return false; });
 }
 function realQid(q){ return q&&/^Q\d+$/.test(q)?q:null; }
@@ -386,6 +386,11 @@ function queueAdd(item){ item.qid=realQid(item.qid); var q=myQueue(); if(q.some(
 function queueDrop(uid, name){ if(uid!==ST.me) return; var q=myQueue(), l=String(name).toLowerCase(), q2=q.filter(function(i){ return i.name.toLowerCase()!==l; }); if(q2.length!==q.length) saveQueue(q2); }
 function clockMins(){ return N("clock"); }
 function lastPickAt(){ var m=0; Object.keys(ST.picks).forEach(function(k){ var p=ST.picks[k]; if(p&&p.at>m) m=p.at; }); return m; }
+// Draft picks, the one entered most recently first (keepers left out). Undo takes back the first one and the
+// Last line shows it. Not simply the highest pick number: keepers are numbered after the draft, and a struck
+// pick is picked again at its old number.
+function madeOrder(){ return Object.keys(ST.picks).map(Number).filter(function(n){ var p=ST.picks[n]; return p&&!p.keeper&&!isKeeperPick(n); }).sort(function(a,b){ return (Number(ST.picks[b].at)||0)-(Number(ST.picks[a].at)||0)||b-a; }); }
+function lastMadeN(){ var L=madeOrder(); return L.length?L[0]:-1; }
 function draftLive(){ return !!ST.meta.live&&!ST.meta.paused&&nextPick()>=0&&!draftClosed(); }
 function clockLeft(){ if(!clockMins()||!draftLive()||reopenAfter(nextPick())) return null; var from=Math.max(Number(ST.meta.live)||0, Number(ST.meta.resumedAt)||0, lastPickAt(), lastStrikeAt()); return from+clockMins()*60e3-Date.now(); }
 function fmtLeft(ms){ if(ms<=0) return "0:00"; var s=Math.ceil(ms/1000), h=Math.floor(s/3600), m=Math.floor((s%3600)/60), ss=s%60; return h?h+":"+String(m).padStart(2,"0")+":"+String(ss).padStart(2,"0"):m+":"+String(ss).padStart(2,"0"); }
@@ -408,11 +413,11 @@ function autoPick(){
   var q=ST.queues[sl.uid]||[];
   for(var i=0;i<q.length;i++){ var it=q[i]; if(!checkPick(np, sl.uid, it.name, it.born, it.qid)){
     var rec={uid:sl.uid, name:it.name, born:it.born, at:Date.now(), by:"auto"}; if(it.qid) rec.qid=it.qid;
-    savePick(np, rec).then(function(ok){ if(ok) tidyQueue(); if(ok) toast((byAuto?"Auto draft picked ":"&#9200; Time ran out, so "+x(nameOf(sl.uid))+"&rsquo;s queue picked ")+x(it.name)+(byAuto?" for "+x(nameOf(sl.uid)):"")); });
+    savePick(np, rec, true).then(function(ok){ if(ok) tidyQueue(); if(ok) toast((byAuto?"Auto draft picked ":"&#9200; Time ran out, so "+x(nameOf(sl.uid))+"&rsquo;s queue picked ")+x(it.name)+(byAuto?" for "+x(nameOf(sl.uid)):"")); });
     return; } }
   if(timeUp){ var L=boardList(); for(var b=0;b<L.length;b++){ var it2=L[b]; if(!checkPick(np, sl.uid, it2.name, it2.born, it2.qid)){
       var rec2={uid:sl.uid, name:it2.name, born:it2.born, at:Date.now(), by:"auto", src:"board"}; if(it2.qid) rec2.qid=it2.qid; if(it2.cat&&it2.cat!=="Other") rec2.kind=it2.cat;
-      savePick(np, rec2).then(function(ok){ if(ok) toast("&#9200; Time ran out, so "+x(it2.name)+" was picked for "+x(nameOf(sl.uid))+" from the Big board"); });
+      savePick(np, rec2, true).then(function(ok){ if(ok) toast("&#9200; Time ran out, so "+x(it2.name)+" was picked for "+x(nameOf(sl.uid))+" from the Big board"); });
       return; } } }
   // Nothing in the queue or on the Big board could be picked: leave it to the player (or the commissioner), and try again if the queue changes.
   if(byAuto&&!timeUp){ ST._auto[np]="empty"; }
@@ -880,7 +885,7 @@ function draftRoomTop(np, t, sl){
      '<div style="text-align:center;flex-shrink:0"><div class="sub" style="font-size:11px">Pick</div><b style="font-size:17px">'+ordinal(np+1)+'</b></div>'+
      avatar(sl.uid,40,sl.uid===ST.me?'#b91c1c':null)+
      '<div class="grow" style="min-width:0"><div class="sub" style="font-size:11px">Drafting now</div><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+x(sl.uid===ST.me?'You':nameOf(sl.uid))+'</b></div>'+pill+'</div>';
-  var lastN=-1; Object.keys(ST.picks).forEach(function(kk){ var nn=Number(kk); if(nn>lastN) lastN=nn; });
+  var lastN=lastMadeN();
   var lp=lastN>=0?ST.picks[lastN]:null, la=lp?ageOn(lp.born,draftDay()):null;
   h+='<div style="margin:9px -12px -10px;padding:8px 12px;background:var(--cream,#f6f3ea);border-top:1px solid var(--border2,#ddd);font-size:13px;display:flex;gap:8px;align-items:center">'+
      (lp?'<span class="sub" style="flex-shrink:0">Last:</span><b class="grow" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+x(lp.name)+(la!=null?' <span class="sub">&middot; '+la+'</span>':'')+(lp.by==="auto"?' <span class="chip" title="Picked when the clock ran out">auto</span>':'')+'</b><span class="sub" style="flex-shrink:0">'+x(lp.uid===ST.me?'You':nameOf(lp.uid))+'</span>'+(lp.by==="auto"&&ST.admin&&!PAST?'<button class="btn sm" data-dl="undo" style="flex-shrink:0">Undo</button>':'')+(canChallenge(lastN)?'<button class="btn sm" data-chal="'+lastN+'" style="flex-shrink:0">Challenge</button>':'')
@@ -917,7 +922,7 @@ function renderTV(){
   } else h+='<div id="dp-tvname">The draft is done</div><div class="sub">All '+t+' picks are in.</div>';
   h+='</div>';
   if(ST.admin&&sl&&!PAST) h+='<div class="card">'+pickForm(np, sl.uid, "", "")+'</div>';
-  var last=Object.keys(ST.picks).map(Number).sort(function(a,b){ return b-a; }).slice(0,5);
+  var last=madeOrder().slice(0,5);
   if(last.length) h+='<div class="card"><div class="h">Latest picks</div><div class="list">'+last.map(function(n){ var p=ST.picks[n], a=ageOn(p.born,draftDay());
     return '<div class="li"><span class="num">'+(n+1)+'</span><div class="grow"><div class="nm" style="font-size:clamp(14px,1.6vw,22px)">'+x(p.name)+(a!=null?' &middot; '+a:'')+'</div><div class="sub">'+pem(p.uid)+x(nameOf(p.uid))+'</div></div></div>'; }).join('')+'</div></div>';
   h+='<div class="tvgrid">'+renderBoard()+'</div>';
@@ -947,13 +952,13 @@ function renderSetup(){
   else h+='<div class="note">The order is set once the first pick is in.</div>';
   // Live draft controls
   h+='<div class="h">Live draft</div><div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:8px"><span class="sub">Draft mode</span><div class="seg"><button class="'+(inPerson()?'':'on')+'" data-inperson="0">Online</button><button class="'+(inPerson()?'on':'')+'" data-inperson="1">In person</button></div></div>'+
-    '<div class="note" style="margin:-2px 0 8px">'+(inPerson()?'In person: everyone is in one room. You enter each pick on this phone, nothing picks automatically, and Big screen on the Draft page shows the clock and board on a TV or laptop.':'Online: each player picks on their own phone.')+'</div>';
+    '<div class="note" style="margin:-2px 0 8px">'+(inPerson()?'In person: everyone is in one room. You enter each pick on this phone, players&rsquo; auto draft is off, and Big screen on the Draft page shows the clock and board on a TV or laptop.':'Online: each player picks on their own phone.')+'</div>';
   h+='<div class="row" style="flex-wrap:wrap;gap:6px"><span class="sub">Pick clock</span><div class="seg">'+[[0,"Off"],[1,"1 min"],[2,"2 min"],[5,"5 min"],[60,"1 hr"]].map(function(c){ return '<button class="'+(clockMins()===c[0]?'on':'')+'" data-rule-set="clock|'+c[0]+'">'+c[1]+'</button>'; }).join('')+'</div></div>';
   var np0=nextPick();
   h+='<div class="row" style="flex-wrap:wrap;gap:6px;margin-top:8px">'+
     (np0<0?'':!ST.meta.live?'<button class="btn gold sm" data-dl="start">Start the draft</button>':ST.meta.paused?'<button class="btn gold sm" data-dl="resume">Resume</button>':'<button class="btn sm" data-dl="pause">Pause</button>')+
     (started?'<button class="btn sm" data-dl="undo">Undo last pick</button><button class="btn red sm" data-dl="reset">Reset draft</button>':'')+'</div>';
-  h+='<div class="note" style="margin-top:6px">'+(clockMins()?'The clock starts when you start the draft. '+(inPerson()?'When it runs out, it shows Time&rsquo;s up and waits for the pick.':'When it runs out, the player&rsquo;s queue picks for them.'):'With the clock off, players pick at their own pace.')+' Reset clears every pick and death, and keeps players, order, rules and queues.</div>';
+  h+='<div class="note" style="margin-top:6px">'+(clockMins()?'The clock starts when you start the draft. '+'When it runs out, the player&rsquo;s queue picks for them, or the top of the Big board if no one in their queue can be picked.':'With the clock off, players pick at their own pace.')+' Reset clears every pick and death, and keeps players, order, rules and queues.</div>';
   return h+'</div>';
 }
 function renderScores(){
@@ -1180,7 +1185,7 @@ document.addEventListener("click",function(e){
       else if(act==="resume"){ var pl=ST.meta.pausedLeft, tot=clockMins()*60e3, pAt=Number(ST.meta.paused)||0;
         var from=(pl!=null&&tot&&lastPickAt()<pAt)?Date.now()-Math.max(0,tot-Number(pl)):Date.now();
         saveMeta("paused",null); saveMeta("pausedLeft",null); saveMeta("resumedAt",from); }
-      else if(act==="undo"){ var ks=Object.keys(ST.picks).map(Number).filter(function(k){ return ST.picks[k]; }).sort(function(a,b){ return b-a; }); if(!ks.length) return;
+      else if(act==="undo"){ var ks=madeOrder(); if(!ks.length) return;
         var last=ks[0], lp=ST.picks[last]; if(!confirm("Undo pick "+(last+1)+", "+lp.name+"?")) return;
         delete ST.picks[last]; delete ST.deaths[last]; DB.ref(BASE+"/picks/"+last).remove(); DB.ref(BASE+"/deaths/"+last).remove(); if(ST.promos&&ST.promos[last]){ delete ST.promos[last]; DB.ref(BASE+"/promos/"+last).remove(); } ST._auto={}; saveMeta("resumedAt",Date.now()); toast("Pick "+(last+1)+" undone"); }
       else if(act==="reset"){ if(!confirm("Reset the draft? Every pick and death is cleared. Players, draft order, rules and queues stay.")) return;
