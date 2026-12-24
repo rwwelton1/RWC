@@ -77,9 +77,11 @@ function scoPaint(){
   }
   function rarity(p){ return p>500?"legendary":p>300?"epic":p>150?"rare":"common"; }
   function rar(it){ var r=rarity(it.p); return '<i class="sco-rar r-'+r+'">'+r+'</i>'; }
+  function ownFirst(a,b){ return (SCO.own[b]?1:0)-(SCO.own[a]?1:0); }
   var h='', T=SCO.tab||"themes";
   if(T==="themes"){
-  var th=ids.filter(function(id){ return IT[id].k==="theme"&&IT[id].pv; }).sort(function(a,b){ return IT[b].p-IT[a].p; });
+  // Owned items come first in every tab, then the rest.
+  var th=ids.filter(function(id){ return IT[id].k==="theme"&&IT[id].pv; }).sort(function(a,b){ return ownFirst(a,b)||IT[b].p-IT[a].p; });
   function mock(pv,name){ var f=pv.f||"inherit";
     return '<div class="sco-mock" style="background:'+pv.bg+'"><div class="sm-bar" style="background:'+pv.card+';border-bottom:3px solid '+pv.acc+'"><span style="font-family:'+f.replace(/"/g,"'")+';color:'+pv.ink+(pv.it?';font-style:italic':'')+'">SCORECERY</span></div>'+
       '<div class="sm-card" style="background:'+pv.card+';color:'+pv.ink+'"><b style="font-family:'+f.replace(/"/g,"'")+(pv.it?';font-style:italic':'')+'">'+x(name)+'</b><i style="background:'+pv.acc+'"></i><i style="background:'+pv.acc+';opacity:.45;width:55%"></i></div></div>'; }
@@ -91,7 +93,7 @@ function scoPaint(){
   }
   var mine=USER_DIR[ME()]||{}, myName=x((SC.currentUser||{}).username||"You");
   if(T==="fonts"){
-  var fs=ids.filter(function(id){ return IT[id].k==="font"; }).sort(function(a,b){ return IT[a].p-IT[b].p; });
+  var fs=ids.filter(function(id){ return IT[id].k==="font"; }).sort(function(a,b){ return ownFirst(a,b)||IT[a].p-IT[b].p; });
   function fprev(cls){ var c=cls?'tf tf-'+cls:''; return '<div class="sco-fp"><div class="fp-row"><span class="fp-av">'+myAvatar()+'</span><span class="'+c+' fp-nm">'+myName+'</span><span class="fp-pts">21 pts</span></div><div class="fp-bub"><span class="'+c+'">Let&rsquo;s go, lock it in!</span></div></div>'; }
   h+='<div class="sco-intro">Your name everywhere, and every comment you post, in team-style lettering.</div><div class="sco-tlist">';
   h+='<div class="sco-tl sco-tlf'+(!mine.font?' on':'')+'" data-sn="standard default">'+fprev("")+'<div class="sco-tx"><b>Standard</b><span>The Scorecery default</span></div>'+(!mine.font?'<button class="sco-buy eq" disabled>&#10003; On</button>':'<button class="sco-buy own" data-sco-eq="nofont">Use</button>')+'</div>';
@@ -100,7 +102,7 @@ function scoPaint(){
   h+='</div>';
   }
   if(T==="cards"){
-  var cs=ids.filter(function(id){ return IT[id].k==="card"; }).sort(function(a,b){ return IT[a].p-IT[b].p; });
+  var cs=ids.filter(function(id){ return IT[id].k==="card"; }).sort(function(a,b){ return ownFirst(a,b)||IT[a].p-IT[b].p; });
   function pprev(v){ var nm=mine.font?'<span class="tf tf-'+mine.font+'">'+myName+'</span>':myName;
     return '<div class="sco-pp"><span class="rk-chip r1">1</span><span class="fp-av">'+myAvatar()+'</span><span class="pp-nm">'+(v?'<span class="nc nc-'+v+'">'+nm+'</span>':nm)+'</span><span class="fp-pts">21 pts</span></div>'; }
   h+='<div class="sco-intro">A plate behind your name in standings, groups and Prophescore. Here&rsquo;s how it looks on the board.</div><div class="sco-plist">';
@@ -115,9 +117,11 @@ function scoPaint(){
   var ERAS=[["Retro","Classic marks from back in the day"],["2000s","Turn-of-the-century looks"],["Current","Today's logos"]];
   h+='<div class="sco-intro">Rep your school as your profile picture.</div>';
   var LN={}; ls.forEach(function(id){ LN[id]=scoLogoName(IT[id]); });
-  ERAS.forEach(function(E){ var L=ls.filter(function(id){ return (IT[id].era||"Current")===E[0]; }).sort(function(a,b){ return (IT[b].p-IT[a].p)||LN[a].n.localeCompare(LN[b].n)||String(LN[a].y).localeCompare(LN[b].y); });
+  var LO=ls.filter(function(id){ return SCO.own[id]; });
+  if(LO.length) ERAS=[["Owned","Yours to use any time",1]].concat(ERAS);
+  ERAS.forEach(function(E){ var L=ls.filter(function(id){ return E[2]?SCO.own[id]:!SCO.own[id]&&(IT[id].era||"Current")===E[0]; }).sort(function(a,b){ return (IT[b].p-IT[a].p)||LN[a].n.localeCompare(LN[b].n)||String(LN[a].y).localeCompare(LN[b].y); });
     // Two logos for one school in the same era show their year, so they can be told apart.
-    var cnt={}; L.forEach(function(id){ cnt[LN[id].n]=(cnt[LN[id].n]||0)+1; });
+    var cnt={}; (E[2]?L:ls.filter(function(id){ return (IT[id].era||"Current")===E[0]; })).forEach(function(id){ cnt[LN[id].n]=(cnt[LN[id].n]||0)+1; });
     if(!L.length) return;
     h+='<div class="sco-h">'+E[0]+' <span style="text-transform:none;letter-spacing:0;font-weight:700">&middot; '+E[1]+'</span></div><div class="sco-ems">'+L.map(function(id){ var it=IT[id], on=String(mine.logo)===String(it.v), owned=!!SCO.own[id];
       var ln=LN[id], lbl=ln.n+(cnt[ln.n]>1&&ln.y?" \u2019"+ln.y.slice(2):"");
@@ -126,8 +130,10 @@ function scoPaint(){
   if(T==="emojis"){
   var es=ids.filter(function(id){ return IT[id].k==="emoji"; });
   h+='<div class="sco-intro">Emoji packs for your profile picture. The free set always stays free.</div>';
-  [["Mascots","Rep the animal on the helmet"],["Gear","Equipment for every sport"],["Hype","Talk your talk"],["Legends","For the greats only"]].forEach(function(G){
-    var L=es.filter(function(id){ return (IT[id].g||"Mascots")===G[0]; }).sort(function(a,b){ return IT[a].p-IT[b].p; }); if(!L.length) return;
+  var EG=[["Mascots","Rep the animal on the helmet"],["Gear","Equipment for every sport"],["Hype","Talk your talk"],["Legends","For the greats only"]];
+  if(es.some(function(id){ return SCO.own[id]; })) EG=[["Owned","Yours to use any time",1]].concat(EG);
+  EG.forEach(function(G){
+    var L=es.filter(function(id){ return G[2]?SCO.own[id]:!SCO.own[id]&&(IT[id].g||"Mascots")===G[0]; }).sort(function(a,b){ return IT[a].p-IT[b].p; }); if(!L.length) return;
     h+='<div class="sco-h">'+G[0]+' <span style="text-transform:none;letter-spacing:0;font-weight:700">&middot; '+G[1]+'</span></div><div class="sco-ems">'+L.map(function(id){ var it=IT[id], on=!mine.logo&&em===it.v, owned=!!SCO.own[id];
       return '<div class="sco-em r-'+rarity(it.p)+(on?' on':'')+'" data-sn="'+x((String(it.n||'')+' '+G[0]).toLowerCase())+'"><span>'+it.v+'</span><small class="sco-tn">'+x(it.n||"")+'</small>'+btn(id,it,owned,on)+'</div>'; }).join("")+'</div>'; });
   }

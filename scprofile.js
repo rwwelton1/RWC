@@ -59,8 +59,8 @@
   ".scp-li{display:flex;align-items:center;gap:9px;border:0;border-bottom:1px solid var(--border2,#ddd);background:none;padding:9px 6px;font-family:inherit;font-size:13px;font-weight:800;color:var(--text,#111);text-align:left;cursor:pointer}"+
   ".scp-li.on{background:var(--gold-bg,#fffbe8)}.scp-li[hidden]{display:none}"+
   ".scp-ft{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:16px}"+
-  ".scp-ft a{display:block;text-align:center;text-decoration:none;border:2px solid var(--border,#111);border-radius:12px;padding:10px 6px;font-size:13px;font-weight:900;color:var(--text,#111);background:var(--card,#fff);box-shadow:2px 2px 0 var(--border,#111)}"+
-  ".scp-ft a.gold{background:var(--gold,#e8c840);color:#111}"+
+  ".scp-ft a,.scp-ft button{font-family:inherit;cursor:pointer;display:block;width:100%;text-align:center;text-decoration:none;border:2px solid var(--border,#111);border-radius:12px;padding:10px 6px;font-size:13px;font-weight:900;color:var(--text,#111);background:var(--card,#fff);box-shadow:2px 2px 0 var(--border,#111)}"+
+  ".scp-ft a.gold,.scp-ft button.gold{background:var(--gold,#e8c840);color:#111}"+
   "html.scp-lock,html.scp-lock body{overflow:hidden}";
   function addCss(){ if(document.getElementById("scp-css")) return; var s=document.createElement("style"); s.id="scp-css"; s.textContent=css; (document.head||document.documentElement).appendChild(s); }
 
@@ -78,7 +78,7 @@
   }
   function html(){
     var h='<div class="scp-top"><div class="scp-tt"><div class="scp-av">'+avatar()+'</div><div class="scp-nm"><b>'+esc(S.name||"Your profile")+'</b><small>Your profile &middot; the same on every page</small></div>'+
-      '<span class="scp-co">&#129689; '+(S.bal||0).toLocaleString()+'</span><button class="scp-x" data-scp="close" aria-label="Close">&#10005;</button></div>'+
+      '<span class="scp-co">'+(typeof SCO_ICON!=="undefined"?SCO_ICON:'&#129689;')+' '+((typeof SCO!=="undefined"&&SCO.bal!=null)?SCO.bal:(S.bal||0)).toLocaleString()+'</span><button class="scp-x" data-scp="close" aria-label="Close">&#10005;</button></div>'+
       '<div class="scp-tabs"><button class="'+(TAB==="me"?"on":"")+'" data-scp-tab="me">Profile</button><button class="'+(TAB==="look"?"on":"")+'" data-scp-tab="look">Look</button></div></div><div class="scp-body">';
     if(TAB==="me"){
       h+='<div class="scp-h">Display name <span>&middot; seen by your groups</span></div><input class="scp-in" id="scp-name" maxlength="30" value="'+esc(S.name)+'" autocomplete="off" enterkeyhint="done">';
@@ -103,7 +103,7 @@
           Object.keys(k[2]).sort().map(function(n){ return '<button class="scp-li'+(cur===n?' on':'')+'" data-scp-team="'+k[0]+'|'+esc(n)+'" data-tn="'+esc(n.toLowerCase())+'"><i class="scp-t" style="background:'+k[2][n]+'"></i>'+esc(n)+'</button>'; }).join('')+'</div></div>';
       });
     }
-    h+='<div class="scp-ft"><a href="index.html?go=profile">Full profile</a><a class="gold" href="index.html?go=store">Store</a></div></div>';
+    h+='<div class="scp-ft"><a href="index.html?go=profile">Full profile</a>'+(typeof window.scoOpen==="function"?'<button class="gold" data-scp="store">Store</button>':'<a class="gold" href="index.html?go=store">Store</a>')+'</div></div>';
     return h;
   }
   function paint(){ var sh=document.querySelector(".scp-sh"); if(!sh||!S) return; var b=sh.querySelector(".scp-body"), st=b?b.scrollTop:0; sh.innerHTML=html(); var nb=sh.querySelector(".scp-body"); if(nb) nb.scrollTop=st; }
@@ -139,17 +139,21 @@
     S.name=v; set("username",v); refresh();
     var b=document.querySelector(".scp-nm b"); if(b) b.textContent=v;
   }
+  // Your name at the top of the page opens the Store, the same as on Home (when the page has it).
+  var PILL_STORE=true;
   document.addEventListener("click",function(e){
     var t=e.target&&e.target.closest?e.target.closest("#b-team-pick,#b-profile,[data-act=\"_profile\"],[data-sc-profile]"):null;
     if(t&&!document.getElementById("scp-ov")){
       if(window.PUBLIC_VIEW===true) return;
       e.preventDefault(); e.stopPropagation(); if(e.stopImmediatePropagation) e.stopImmediatePropagation();
       try{ if(window.ST){ window.ST.menuOpen=false; } }catch(_){}
+      if(PILL_STORE&&(t.id==="b-profile"||t.id==="b-team-pick")&&typeof window.scoOpen==="function"){ window.scoOpen(); return; }
       open(); return;
     }
     var a=e.target&&e.target.closest?e.target.closest("[data-scp],[data-scp-tab],[data-scp-badge],[data-scp-skin],[data-scp-era],[data-scp-open],[data-scp-team]"):null;
     if(!a){ if(e.target&&e.target.id==="scp-ov") close(); return; }
     if(a.getAttribute("data-scp")==="close"){ close(); return; }
+    if(a.getAttribute("data-scp")==="store"){ close(); if(typeof window.scoOpen==="function") setTimeout(function(){ window.scoOpen(); },60); return; }
     if(!S) return;
     if(a.hasAttribute("data-scp-tab")){ saveName(); TAB=a.getAttribute("data-scp-tab"); OPEN_TEAM=""; paint(); return; }
     if(a.hasAttribute("data-scp-badge")){ S.emoji=a.getAttribute("data-scp-badge"); set("emoji",S.emoji); if(S.logo){ S.logo=""; set("logo",null); } refresh(); paint(); return; }
