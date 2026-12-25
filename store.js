@@ -17,13 +17,50 @@ function scoWatch(){
   DB.ref("coins/"+uid).on("value",function(sn){ var v=sn.val()||{};
     SCO.earned=Number(v.earned)||0; SCO.spent=Number(v.spent)||0; SCO.bal=SCO.earned+(Number(v.pend)||0)-(Number(v.done)||0)-SCO.spent; SCO.own=v.own||{}; SCO.log=v.log||{};
     SCO.skin=v.skin||""; if(window.scSkin&&(scSkin()||"")!==SCO.skin&&(!SCO.skin||SCO.own["th_"+SCO.skin])) scSkin(SCO.skin);
-    scoPaint(); });
+    scoPaint(); scoStartNote(uid,v); });
   Promise.all(["logo","card","font"].map(function(k){ return DB.ref("users/"+uid+"/"+k).once("value").then(function(sn){ return sn.val(); }).catch(function(){ return null; }); })).then(function(v){
     var me=USER_DIR[uid]=USER_DIR[uid]||{username:(SC.currentUser||{}).username||"",emoji:(SC.currentUser||{}).emoji||"🎯"};
     if(me.logo!==v[0]||me.card!==v[1]||me.font!==v[2]){ me.logo=v[0]; me.card=v[1]; me.font=v[2]; if(SC.currentUser) SC.currentUser.logo=v[0]; _udSave(); if(typeof scheduleDraw==="function") scheduleDraw(); } });
   if(!SCO.items) DB.ref("store/items").once("value").then(function(sn){ var v=sn.val(); SCO.items=v&&Object.keys(v).length?v:SCO_CATALOG; scoPaint(); }).catch(function(){ SCO.items=SCO_CATALOG; scoPaint(); });
 }
-setInterval(function(){ try{ if(ME()&&DB&&scoWatch._u!==ME()) scoWatch(); }catch(e){} },3000);   // keeps the bought theme on every device
+setInterval(function(){ try{ if(ME()&&DB&&scoWatch._u!==ME()) scoWatch(); }catch(e){} },3000);
+// The one-time note about the 500 starter Scoins (grant.mjs pays them). It shows once the 500 has landed, once per
+// player: the seen mark is kept on the player's own record, so a second phone doesn't show it again.
+function scoStartNote(uid,v){
+  if(scoStartNote._d||!v||!v.led||!v.led.start_logos) return; scoStartNote._d=1;
+  var K="sc_seen_start500_"+uid; try{ if(localStorage.getItem(K)) return; }catch(e){}
+  DB.ref("users/"+uid+"/seen/start500").once("value").then(function(sn){
+    if(sn.val()){ try{ localStorage.setItem(K,"1"); }catch(e){} return; }
+    setTimeout(function(){ if(ME()===uid) scoStartShow(uid,K); },1200);
+  }).catch(function(){});
+}
+function scoStartShow(uid,K){
+  if(document.getElementById("sco-start")) return;
+  if(!document.getElementById("sco-start-css")){ var st=document.createElement("style"); st.id="sco-start-css";
+    st.textContent='#sco-start{position:fixed;inset:0;z-index:9600;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(0,0,0,0);transition:background .2s}'
+     +'#sco-start.in{background:rgba(0,0,0,.45)}'
+     +'#sco-start .ss-card{width:100%;max-width:340px;background:var(--card,#fff);color:var(--text,#111);border:3px solid var(--border,#111);border-radius:18px;box-shadow:4px 4px 0 var(--border,#111);padding:20px 18px 16px;text-align:center;transform:scale(.9);opacity:0;transition:transform .22s cubic-bezier(.2,.8,.2,1),opacity .2s}'
+     +'#sco-start.in .ss-card{transform:none;opacity:1}'
+     +'#sco-start .ss-coin{display:inline-flex;align-items:center;gap:6px;font-size:30px;font-weight:900;padding:6px 16px 6px 12px;border:2px solid var(--border,#111);border-radius:999px;background:var(--gold-bg,#fff4c2)}'
+     +'#sco-start .ss-coin .sco-ic{width:1em;height:1em;vertical-align:-.12em}'
+     +'#sco-start h3{font-size:19px;font-weight:900;margin:14px 0 6px}'
+     +'#sco-start p{font-size:13.5px;font-weight:700;color:var(--muted,#666);margin:0 0 16px;line-height:1.4}'
+     +'#sco-start button{font-family:inherit;font-weight:900;cursor:pointer;border:2px solid var(--border,#111);border-radius:10px}'
+     +'#sco-start .ss-go{display:block;width:100%;font-size:15px;padding:11px;background:var(--gold,#f5c518);color:#111;box-shadow:2px 2px 0 var(--border,#111)}'
+     +'#sco-start .ss-later{margin-top:10px;font-size:13px;padding:6px 14px;background:transparent;border-color:transparent;color:var(--muted,#666)}';
+    document.head.appendChild(st); }
+  var ov=document.createElement("div"); ov.id="sco-start";
+  ov.innerHTML='<div class="ss-card" role="dialog" aria-label="Starter Scoins"><div class="ss-coin">'+SCO_ICON+'+500</div>'
+    +'<h3>500 Scoins to get you started</h3><p>Profile pictures are school logos now. Spend these Scoins on yours in the Store.</p>'
+    +'<button class="ss-go" type="button">Pick a logo</button><button class="ss-later" type="button">Later</button></div>';
+  document.body.appendChild(ov); requestAnimationFrame(function(){ ov.classList.add("in"); });
+  try{ localStorage.setItem(K,"1"); }catch(e){}
+  try{ DB.ref("users/"+uid+"/seen/start500").set(Date.now()); }catch(e){}
+  function shut(then){ ov.classList.remove("in"); setTimeout(function(){ ov.remove(); if(then) then(); },200); }
+  ov.addEventListener("click",function(e){ var t=e.target;
+    if(t.closest&&t.closest(".ss-go")) shut(function(){ scoOpen("logos"); });
+    else if(t===ov||(t.closest&&t.closest(".ss-later"))) shut(); });
+}   // keeps the bought theme on every device
 // ── Logo names: the same team matching the CFB pool uses for its logo files ──
 // A downloaded file name ("floridastate.gif", "georgia_bulldogs_logo_primary_1945...")
 // is flattened, stripped of filler words, and matched against every FBS school and
