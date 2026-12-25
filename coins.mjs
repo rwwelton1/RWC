@@ -486,10 +486,11 @@ async function ladder(uid, stock, mode = "old") {
   const CL = PV ? JSON.parse(JSON.stringify(await ledgerOf(uid))) : null;
   const PAY = PV ? async (u, key, total, why) => { const k2 = safe(key), had = Number(CL[k2]) || 0; if (total > had) { CL[k2] = total; pv.coins += total - had; pv.lines.push(`${why} +${total - had}`); } } : pay;
   const GRANT = PV ? async (u, key, tier, why) => { const k2 = safe(key); if (!L[k2]) { L[k2] = NOW; pv.packs++; pv.lines.push(`${tier} pack (${why})`); } } : grantPack;
-  Object.values(packs).forEach((p) => Object.values((p && p.cards) || {}).forEach((x) => { if (x) own[x.id] = x; }));
-  Object.values(stock || {}).forEach((sh) => Object.values(sh || {}).forEach((p) => { if (p && p.own) Object.values(p.cards || {}).forEach((x) => { own[x.id] = x; }); }));
+  const packT = {};   // when each card's pack arrived: a card can't have been fed before it was owned
+  Object.values(packs).forEach((p) => Object.values((p && p.cards) || {}).forEach((x) => { if (x) { own[x.id] = x; packT[x.id] = Number(p.t) || 0; } }));
+  Object.values(stock || {}).forEach((sh) => Object.values(sh || {}).forEach((p) => { if (p && p.own) Object.values(p.cards || {}).forEach((x) => { own[x.id] = x; packT[x.id] = typeof p.own === "number" ? p.own : Number(p.t) || 0; }); }));
   const okG = new Set(), plus = BOWL8.trained(feed), ver = {}, day = new Date(NOW).toISOString().slice(0, 10);
-  const pick = (ids, side, noPlus) => String(ids || "").split(",").map((id, i) => { const x = own[id]; return x && (FIX || !feed[id]) && x.pos === BOWL8.SLOTS[side][i] ? BOWL8.boosted(x, noPlus ? 0 : plus[id]) : null; });
+  const pick = (ids, side, pl) => String(ids || "").split(",").map((id, i) => { const x = own[id]; return x && (FIX || !feed[id]) && x.pos === BOWL8.SLOTS[side][i] ? BOWL8.boosted(x, pl ? pl(id) : plus[id]) : null; });
 
   for (const [gid, gm] of Object.entries(games).sort((a, b) => (a[1].t || 0) - (b[1].t || 0))) {
     const k = safe(`g~${gid}`); if (L[k]) continue;
@@ -501,12 +502,20 @@ async function ladder(uid, stock, mode = "old") {
     const AS = BOWL8.CPU[idx].as;
     const won = (tid) => L[safe(`beat~${tid}`)] || (FIX && packs[`ladder~${tid}`]);   // fix: the week's reward pack shows the page saw that win
     if (AS ? !won(BOWL8.CPU[AS.gate].id) && !L[safe(`beat~${gm.cpu}`)] : idx > 0 && !won(BOWL8.CPU[idx - 1].id) && !L[safe(`beat~${gm.cpu}`)]) continue;
-    const run1 = (noPlus) => { const me = { n: "me", kit: gm.kit || 0, off: pick(gm.off, "off", noPlus), def: pick(gm.def, "def", noPlus), st: gm.st && BOWL8.SLOTS.st ? pick(gm.st, "st", noPlus) : null };
+    const run1 = (pl) => { const me = { n: "me", kit: gm.kit || 0, off: pick(gm.off, "off", pl), def: pick(gm.def, "def", pl), st: gm.st && BOWL8.SLOTS.st ? pick(gm.st, "st", pl) : null };
       return gm.v >= 2 ? BOWL8.replayArcade(gm.seed, me, BOWL8.cpuTeam(idx), gm.log || "", gm.v) : BOWL8.replay(gm.seed, me, BOWL8.cpuTeam(idx), String(gm.calls).split(",")); };
     const same = (g2) => g2 && g2.over && g2.score.me === gm.me && g2.score.cpu === gm.them;
     let g = null;
     if (!FIX) g = run1(false);
-    else for (const np of [false, true]) { try { g = run1(np); } catch (e) { g = null; console.warn(`8-Bit Bowl ${uid}/${gid}: replay error (${e.message})`); } if (same(g)) break; }
+    else {
+      // a card trained after the game played at a lower rating then, and the rating changes how the logged plays come out.
+      // Try today's training, then none, then each level it could have had that day (only feeds of cards owned by then count).
+      const tries = [null, () => 0], ids = [gm.off, gm.def, gm.st].join(",").split(",").filter((id) => id && plus[id]);
+      const ub = {}; ids.forEach((id) => { ub[id] = Math.min(plus[id], Object.keys(feed).filter((f) => feed[f] === id && !(packT[f] > (Number(gm.t) || Infinity))).length); });
+      let combos = [{}]; for (const id of ids) { const nx = []; for (const c of combos) for (let k = ub[id]; k >= 0; k--) nx.push(Object.assign({}, c, { [id]: k })); combos = nx; if (combos.length > 3000) break; }
+      if (combos.length <= 3000) combos.forEach((c) => tries.push((id) => (id in c ? c[id] : plus[id] || 0)));
+      for (const t of tries) { try { g = run1(t); } catch (e) { g = null; } if (same(g)) break; }
+    }
     if (PV) pv.games++;
 
     if (!g || !g.over || g.score.me !== gm.me || g.score.cpu !== gm.them) {
