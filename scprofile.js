@@ -17,7 +17,7 @@
   function uid(){ try{ var u=firebase.auth().currentUser; if(u&&u.uid) return u.uid; }catch(e){} return null; }
   function say(t){ try{ if(typeof window.toast==="function"){ window.toast(t); return; } }catch(e){} }
   function logoSrc(v){ v=String(v||""); return v.indexOf("/")>=0?encodeURI(v):"https://a.espncdn.com/i/teamlogos/ncaa/500/"+encodeURIComponent(v)+".png"; }
-  function avatar(){ if(S.logo) return '<img src="'+esc(logoSrc(S.logo))+'" alt="">'; return '<span>'+esc(S.emoji||"🎯")+'</span>'; }
+  function avatar(){ if(S.logo) return '<img src="'+esc(logoSrc(S.logo))+'" alt="">'; return '<img src="'+(window.SC_DEF_PIC||"")+'" alt="" style="border-radius:50%">'; }
   function isNflPage(){ try{ return !!(window.TEAM_COLORS&&TEAM_COLORS["Chicago Bears"]); }catch(e){ return false; } }
 
   var css=
@@ -82,11 +82,8 @@
       '<div class="scp-tabs"><button class="'+(TAB==="me"?"on":"")+'" data-scp-tab="me">Profile</button><button class="'+(TAB==="look"?"on":"")+'" data-scp-tab="look">Look</button></div></div><div class="scp-body">';
     if(TAB==="me"){
       h+='<div class="scp-h">Display name <span>&middot; seen by your groups</span></div><input class="scp-in" id="scp-name" maxlength="30" value="'+esc(S.name)+'" autocomplete="off" enterkeyhint="done">';
-      var earned=BADGES.filter(function(b){ return S.badges[b.id]; });
-      if(S.emoji&&!earned.some(function(b){ return b.i===S.emoji; })) earned.unshift({id:"_cur",i:S.emoji,n:"Current",r:"common"});
-      h+='<div class="scp-h">Badge <span>&middot; earned on Home'+(S.logo?', and it replaces your school logo':'')+'</span></div>';
-      if(!earned.length) h+='<div class="scp-note">No badges yet. You earn them by playing.</div>';
-      else h+='<div class="scp-bd">'+earned.map(function(b){ var r=RARE[b.r]||RARE.common; return '<button class="scp-b'+(!S.logo&&b.i===S.emoji?' on':'')+'" data-scp-badge="'+esc(b.i)+'" title="'+esc(b.n)+'" style="border-color:'+r[0]+';background:'+r[1]+'">'+b.i+'</button>'; }).join('')+'</div>';
+      // Badges are no longer profile pictures: your picture is a school logo from the Store, or the default picture.
+      h+='<div class="scp-h">Picture <span>&middot; a school logo from the Store</span></div><div class="scp-note">'+(S.logo?'Change your logo in the Store.':'You have the default picture. Get a school logo in the Store.')+'</div>';
     } else {
       h+='<div class="scp-h">Theme <span>&middot; buy more in the Store</span></div><div class="scp-th">';
       var th=[["","Classic","#f5f0e8","#e8c840"]];

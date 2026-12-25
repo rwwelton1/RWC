@@ -14,19 +14,21 @@
     logo:function(u){ var r=rec(u); return r&&r.l||""; },
     // The profile sheet calls this when a player changes their own picture.
     set:function(u,l){ if(!u) return; if(l){ var r={l:l}; MAP[u]=r; MAP[String(u).toLowerCase()]=r; } else { delete MAP[u]; delete MAP[String(u).toLowerCase()]; } try{ localStorage.setItem(KEY,JSON.stringify(MAP)); }catch(e){} },
-    // A round avatar box (podium, board, member chip) shows the logo filling it, else the fallback (the badge emoji).
-    pic:function(u, fallback){ var l=this.logo(u); if(!l) return fallback==null?"":fallback;
-      return '<img class="sc-pic" src="'+src(l).replace(/"/g,"&quot;")+'" alt="" loading="lazy" style="width:82%;height:82%;object-fit:contain;vertical-align:middle">'; },
+    // A player's picture at the size an emoji was (1.25em of the text around it), so a logo
+    // never towers over the rest: their Store logo, else the default picture. Emoji badges
+    // are no longer used as pictures, so the fallback a page passes in is ignored.
+    pic:function(u){ var l=this.logo(u), s2=l?src(l).replace(/"/g,"&quot;"):(window.SC_DEF_PIC||"");
+      return '<img class="sc-pic'+(l?'':' sc-def')+'" src="'+s2+'" alt="" loading="lazy" style="width:1.25em;height:1.25em;object-fit:contain;vertical-align:middle'+(l?'':';border-radius:50%')+'">'; },
     avatar:function(u){
-      var l=this.logo(u); if(!l) return "";
-      return '<span class="pem pem-logo" style="display:inline-flex;align-items:center;justify-content:center;width:1.25em;height:1.25em;vertical-align:-.25em;margin-right:3px">'+
-             '<img src="'+src(l).replace(/"/g,"&quot;")+'" alt="" loading="lazy" style="width:100%;height:100%;object-fit:contain"></span>';
+      var l=this.logo(u), s2=l?src(l).replace(/"/g,"&quot;"):(window.SC_DEF_PIC||"");
+      return '<span class="pem pem-logo'+(l?'':' pem-def')+'" style="display:inline-flex;align-items:center;justify-content:center;width:1.25em;height:1.25em;vertical-align:-.25em;margin-right:3px">'+
+             '<img src="'+s2+'" alt="" loading="lazy" style="width:100%;height:100%;object-fit:contain'+(l?'':';border-radius:50%')+'"></span>';
     }
   };
   function wrap(){
     if(typeof window.pem!=="function"||window.pem.__sc) return false;
     var orig=window.pem;
-    var w=function(u){ var a=window.scId.avatar(u); return a||orig.apply(this,arguments); };
+    var w=function(u){ return window.scId.avatar(u); };   // every name shows a logo or the default picture, never an emoji
     w.__sc=1; window.pem=w; return true;
   }
   function redraw(){ try{ if(typeof window.scheduleDraw==="function") window.scheduleDraw(); else if(typeof window.draw==="function") window.draw(); }catch(e){} }

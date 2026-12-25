@@ -78,6 +78,7 @@ function scoPaint(){
   function rarity(p){ return p>500?"legendary":p>300?"epic":p>150?"rare":"common"; }
   function rar(it){ var r=rarity(it.p); return '<i class="sco-rar r-'+r+'">'+r+'</i>'; }
   function ownFirst(a,b){ return (SCO.own[b]?1:0)-(SCO.own[a]?1:0); }
+  if(SCO.tab==="emojis") SCO.tab="logos";
   var h='', T=SCO.tab||"themes";
   if(T==="themes"){
   // Owned items come first in every tab, then the rest.
@@ -116,6 +117,8 @@ function scoPaint(){
   var ls=ids.filter(function(id){ return IT[id].k==="logo"; });
   var ERAS=[["Retro","Classic marks from back in the day"],["2000s","Turn-of-the-century looks"],["Current","Today's logos"]];
   h+='<div class="sco-intro">Rep your school as your profile picture.</div>';
+  // The default picture is free and always there to switch back to.
+  h+='<div class="sco-ems" style="margin-bottom:4px"><div class="sco-em'+(!mine.logo?' on':'')+'" data-sn="default picture"><img src="'+(window.SC_DEF_PIC||"")+'" alt="" style="width:42px;height:42px;border-radius:50%"><small class="sco-tn">Default</small>'+(!mine.logo?'<button class="sco-buy eq" disabled>&#10003; On</button>':'<button class="sco-buy own" data-sco-eq="nologo">Use</button>')+'</div></div>';
   var LN={}; ls.forEach(function(id){ LN[id]=scoLogoName(IT[id]); });
   var LO=ls.filter(function(id){ return SCO.own[id]; });
   if(LO.length) ERAS=[["Owned","Yours to use any time",1]].concat(ERAS);
@@ -144,7 +147,8 @@ function scoPaint(){
   h+='<div class="sco-h">Recent Scoins</div><div class="sco-log">'+(L.length?L.map(function(k){ var e=SCO.log[k]||{}, d=new Date(+k);
     return '<div><span style="margin:0;color:var(--text)">'+x(e.why||"")+'<span>'+d.toLocaleDateString(undefined,{month:"short",day:"numeric"})+'</span></span><b>+'+scoFmt(e.n)+'</b></div>'; }).join(""):'<div><span style="margin:0">Make picks to start earning. Scoins update about every 30 minutes.</span></div>')+'</div>';
   }
-  var TABS=[["themes","Themes"],["logos","Logos"],["fonts","Fonts"],["cards","Name cards"],["emojis","Emojis"],["earn","Earn"]];
+  // Emoji pictures are retired (profile pictures are school logos or the default picture), so no Emojis tab.
+  var TABS=[["themes","Themes"],["logos","Logos"],["fonts","Fonts"],["cards","Name cards"],["earn","Earn"]];
   var own=function(k){ return ids.filter(function(id){ return IT[id].k===k&&SCO.own[id]; }).length; }, KIND={themes:"theme",logos:"logo",fonts:"font",cards:"card",emojis:"emoji"};
   var body=document.getElementById("sco-body"), keep=body&&body.getAttribute("data-t")===T?body.scrollTop:0;
   var qEl=document.getElementById("sco-q"), qFocus=qEl&&document.activeElement===qEl, qPos=qFocus?qEl.selectionStart:0;
@@ -184,6 +188,8 @@ function scoEquip(id){
   var uid=ME(); if(!uid) return;
   if(id==="nofont"){ var m5=USER_DIR[uid]; if(m5) m5.font=null; if(DB) DB.ref("users/"+uid+"/font").set(null).catch(function(){}); scoHeroName(); scoTopName(); _udSave(); scoPaint(); return; }
   if(id==="nocard"){ var m3=USER_DIR[uid]; if(m3) m3.card=null; if(DB) DB.ref("users/"+uid+"/card").set(null).catch(function(){}); scoHeroName(); scoTopName(); _udSave(); scoPaint(); return; }
+  if(id==="nologo"){ var m6=USER_DIR[uid]; if(m6) m6.logo=null; if(SC.currentUser) SC.currentUser.logo=null; if(DB) DB.ref("users/"+uid+"/logo").set(null).catch(function(){});
+    var hi2=document.querySelector(".trophy-hero-icon"); if(hi2) hi2.innerHTML=myAvatar(); _udSave(); scoPaint(); return; }
   if(id==="classic"){ try{ localStorage.removeItem("sc_look"); }catch(_){} SCO.skin=""; if(window.scSkin) scSkin(""); if(DB) DB.ref("coins/"+uid+"/skin").set(null).catch(function(){}); scoPaint(); return; }
   var it=SCO.items&&SCO.items[id]; if(!it) return;
   if(it.k==="theme"){ try{ localStorage.removeItem("sc_look"); }catch(_){} SCO.skin=it.v; if(window.scSkin) scSkin(it.v); if(DB) DB.ref("coins/"+uid+"/skin").set(it.v).catch(function(){}); }

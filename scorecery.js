@@ -1,5 +1,10 @@
 /* scorecery.js — shared by every Scorecery page. Loaded in <head>. Edit here, not in the pages. */
 
+// The default profile picture: everyone shows a school logo bought in the Store, or this.
+// (Emoji badges are no longer used as profile pictures.)
+window.SC_DEF_PIC="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3CclipPath id='c'%3E%3Ccircle cx='32' cy='32' r='29'/%3E%3C/clipPath%3E%3Ccircle cx='32' cy='32' r='29' fill='%23e8c840'/%3E%3Cg clip-path='url(%23c)' fill='%23111'%3E%3Ccircle cx='32' cy='25' r='10.5'/%3E%3Cellipse cx='32' cy='58' rx='21' ry='17'/%3E%3C/g%3E%3Ccircle cx='32' cy='32' r='29' fill='none' stroke='%23111' stroke-width='3.5'/%3E%3C/svg%3E";
+window.scDefPic=function(){ return '<span class="pem pem-logo pem-def"><img src="'+window.SC_DEF_PIC+'" alt=""></span>'; };
+
 (function(){
   var KEY="sc_theme", mq=window.matchMedia?matchMedia("(prefers-color-scheme: dark)"):null;
   function want(){ var m="auto"; try{ m=localStorage.getItem(KEY)||"auto"; }catch(e){} return m==="dark"||(m==="auto"&&mq&&mq.matches); }

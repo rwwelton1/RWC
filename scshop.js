@@ -15,7 +15,7 @@
   if(typeof W.logoSrc!=="function") W.logoSrc=function(v){ v=String(v||""); return v.indexOf("/")>=0?encodeURI(v):"https://a.espncdn.com/i/teamlogos/ncaa/500/"+encodeURIComponent(v)+".png"; };
   function logoHtml(id){ return '<span class="pem pem-logo"><img src="'+esc(logoSrc(id))+'" alt="" loading="lazy"></span>'; }
   function mine(){ var u=ME(); return (u&&USER_DIR[u])||{}; }
-  if(typeof W.myAvatar!=="function") W.myAvatar=function(){ var u=SC.currentUser||{}, e=mine(), lg=e.logo||u.logo; return lg?logoHtml(lg):'<span class="pem">'+esc(u.emoji||e.emoji||"\uD83C\uDFAF")+'</span>'; };
+  if(typeof W.myAvatar!=="function") W.myAvatar=function(){ var u=SC.currentUser||{}, e=mine(), lg=e.logo||u.logo; return lg?logoHtml(lg):(W.scDefPic?W.scDefPic():''); };
   if(typeof W.ncName!=="function") W.ncName=function(uid, html){ var e=USER_DIR[uid]; if(!e) return html;
     if(e.font) html='<span class="tf tf-'+String(e.font).replace(/[^a-z]/g,"")+'">'+html+'</span>';
     return e.card?'<span class="nc nc-'+String(e.card).replace(/[^a-z]/g,"")+'">'+html+'</span>':html; };
