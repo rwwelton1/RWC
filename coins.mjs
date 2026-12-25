@@ -512,6 +512,12 @@ async function ladder(uid, stock, mode = "old") {
     if (!g || !g.over || g.score.me !== gm.me || g.score.cpu !== gm.them) {
       console.warn(`8-Bit Bowl ${uid}/${gid}: replay inconclusive (v${gm.v || 1}, saved ${gm.me}-${gm.them}, replayed ${g && g.score ? g.score.me + "-" + g.score.cpu : "none"}); deferred without clawback`);
       if (PV) pv.deferred++;
+      if (FIX && !PV) {   // which lineup cards the job couldn't match, so the next fix is aimed (read-only)
+        const why = [];
+        for (const side of ["off", "def", "st"]) String(gm[side] || "").split(",").forEach((id, i) => { if (side === "st" && !(gm.st && BOWL8.SLOTS.st)) return; const x = own[id], slot = (BOWL8.SLOTS[side] || [])[i];
+          if (!id) why.push(`${side}${i} ${slot}: empty`); else if (!x) why.push(`${side}${i} ${slot}: card ${id} not owned`); else if (x.pos !== slot) why.push(`${side}${i} ${slot}: ${x.n} is ${x.pos}`); });
+        console.warn(`8-Bit Bowl ${uid}/${gid}: lineup check ${why.length ? why.join("; ") : "all cards found"}; log ${String(gm.log || "").split(";").length} entries, starts ${String(gm.log || "").split(";").slice(0, 3).join(";").slice(0, 80)}`);
+      }
       continue;
     }
 
