@@ -815,7 +815,7 @@
     var g = { seed: String(seed), plays: 0, log: [], calls: [], score: { me: 0, cpu: 0 }, drive: 0, drives: 8, ot: 0,
       teams: { me: me, cpu: cpu }, R: { me: me.R || teamRatings(me.off, me.def), cpu: cpu.R || teamRatings(cpu.off, cpu.def) },
       pos: "me", yd: 25, down: 1, togo: 10, over: false, need4th: false, st: {} };
-    if (v >= 3) { g.v = v >= POS_V ? POS_V : v >= PLAYS_V ? PLAYS_V : v >= IMPROV_V ? IMPROV_V : v >= OPEN_V ? OPEN_V : v >= COVER_V ? COVER_V : v >= DEEP2_V ? DEEP2_V : v >= DEEP_V ? DEEP_V : v >= OPPCHEM_V ? OPPCHEM_V : v >= ICON_V ? ICON_V : v >= PERF_V ? PERF_V : v >= FORM_V ? FORM_V : v >= LAYOUT_V ? LAYOUT_V : v >= PBAL_V ? PBAL_V : v >= CHEMFIX_V ? CHEMFIX_V : v >= LINKPT_V ? LINKPT_V : v >= FOLD_V ? FOLD_V : v >= FIFA_V ? FIFA_V : v >= BAL_V ? BAL_V : v >= CLOCK_V ? CLOCK_V : v >= DEF_V ? DEF_V : v >= CPUR_V ? CPUR_V : v >= RATE_V ? RATE_V : v >= KICK_V ? KICK_V : v >= LINK_V ? LINK_V : v >= FIRE_V ? FIRE_V : v >= PURSUIT_V ? PURSUIT_V : v >= PASS_V ? PASS_V : v >= AI_V ? AI_V : v >= 18 ? 18 : v >= 17 ? 17 : v >= 16 ? 16 : v >= 15 ? 15 : v >= 14 ? 14 : v >= 13 ? 13 : v >= 12 ? 12 : v >= 11 ? 11 : v >= 10 ? 10 : v >= 9 ? 9 : v >= 8 ? 8 : v >= 7 ? 7 : v >= 6 ? 6 : v >= 5 ? 5 : v >= 4 ? 4 : 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
+    if (v >= 3) { g.v = v >= ICE_V ? ICE_V : v >= POS_V ? POS_V : v >= PLAYS_V ? PLAYS_V : v >= IMPROV_V ? IMPROV_V : v >= OPEN_V ? OPEN_V : v >= COVER_V ? COVER_V : v >= DEEP2_V ? DEEP2_V : v >= DEEP_V ? DEEP_V : v >= OPPCHEM_V ? OPPCHEM_V : v >= ICON_V ? ICON_V : v >= PERF_V ? PERF_V : v >= FORM_V ? FORM_V : v >= LAYOUT_V ? LAYOUT_V : v >= PBAL_V ? PBAL_V : v >= CHEMFIX_V ? CHEMFIX_V : v >= LINKPT_V ? LINKPT_V : v >= FOLD_V ? FOLD_V : v >= FIFA_V ? FIFA_V : v >= BAL_V ? BAL_V : v >= CLOCK_V ? CLOCK_V : v >= DEF_V ? DEF_V : v >= CPUR_V ? CPUR_V : v >= RATE_V ? RATE_V : v >= KICK_V ? KICK_V : v >= LINK_V ? LINK_V : v >= FIRE_V ? FIRE_V : v >= PURSUIT_V ? PURSUIT_V : v >= PASS_V ? PASS_V : v >= AI_V ? AI_V : v >= 18 ? 18 : v >= 17 ? 17 : v >= 16 ? 16 : v >= 15 ? 15 : v >= 14 ? 14 : v >= 13 ? 13 : v >= 12 ? 12 : v >= 11 ? 11 : v >= 10 ? 10 : v >= 9 ? 9 : v >= 8 ? 8 : v >= 7 ? 7 : v >= 6 ? 6 : v >= 5 ? 5 : v >= 4 ? 4 : 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
     if (g.v >= MYTHIC_V && cpu && (!cpu.mv || (g.v >= CPUR_V) !== !!cpu.rv || (g.v >= POS_V) !== !!cpu.pv) && cpu.id) { for (var ci = 0; ci < CPU.length; ci++) if (CPU[ci].id === cpu.id) break;   // v18: their Mythic, not a named Legend
       if (ci < CPU.length) { var T2 = cpuTeam(ci, g.v); cpu = Object.assign({}, cpu, { off: T2.off, def: T2.def, R: T2.R, mv: true, pv: g.v >= POS_V }); if (g.v >= CPUR_V) { cpu.rv = true; if (T2.st) cpu.st = T2.st; } g.teams.cpu = cpu; g.R.cpu = cpu.R; } }
     if (g.v >= OPPCHEM_V && cpu && cpu.off) { cpu = g.teams.cpu = oppChem(cpu, g.v); g.R.cpu = cpu.R; g.cpuChem = cpu.chem; }   // v39: the opponent's chemistry
@@ -1132,7 +1132,21 @@
   var V27_LAG = 1, V27_RUSH = 1.5, V27_PUSH = .05;
   var FIRE_V = 22, V22_PURSUIT = 5.45, V22_RUNREAD = 5.05, FIELD_BACK = 109.7, FIELD_FRONT = -9.7;
   var FIRE_O = { carSpd: .03, rteSpd: .03, hands: .04, acc: .12, pocket: .04, brk: .02 }, FIRE_D = { passRush: 4, sackHit: .04, tackle: .04, pick: .03 }, FIRE_D_PLAYS = 3;
-  function fireUp(g, o, d) { if (g.v < FIRE_V || !g.fire) return;   // whoever is on fire gets his boost and a flag for the page's flames
+  // ── VERSION 47 (ICE_V): the cold side of fire. One of your players goes cold after a run of plays that go nowhere and plays
+  // a little worse (about two thirds of fire's boost, the other way) until one good play, or catching fire, warms him up:
+  // a QB after 3 straight throws that go nowhere (incomplete or sacked) or a pick; a receiver after 2 straight targets he
+  // doesn't catch; a runner after 2 straight carries of a yard or less, or a fumble. Your offense only, like fire's streaks.
+  var ICE_V = 47, ICE_O = { carSpd: -.02, rteSpd: -.02, hands: -.03, acc: -.08, pocket: -.03, brk: -.015 };
+  function iceAfter(g, st, out) { var C = g.ice = g.ice || {}, N = g.iceN = g.iceN || {}, F = g.fire || {}, y = out.yards | 0, res = out.res, k;
+    var bad = function (c, lim, now) { if (!c || c.id == null) return; N[c.id] = (N[c.id] || 0) + 1; if ((N[c.id] >= lim || now) && !F[c.id]) C[c.id] = 1; },
+        good = function (c) { if (!c || c.id == null) return; N[c.id] = 0; delete C[c.id]; }, o = st.o, qb = o[0].c;
+    if (!st.run && st.threw) { if (st.caught > 0 && res !== "int") { if (y >= 5) good(qb); good(o[st.caught].c); } else { bad(qb, 3, res === "int"); if (st.threw > 0) bad(o[st.threw].c, 2); } }
+    else if (res === "sack") bad(qb, 3);
+    else if (res !== "safety") { var ru = o[st.car > 0 ? st.car : st.run ? 1 : 0].c; if (res === "fum" || y <= 1) bad(ru, 2, res === "fum"); else if (y >= 4) good(ru); }
+    for (k in F) { delete C[k]; N[k] = 0; } }
+  function fireUp(g, o, d) {
+    if (g.v >= ICE_V && g.ice) o.forEach(function (p) { if (!p.c || !g.ice[p.c.id] || (g.fire && g.fire[p.c.id])) return; var fx = {}, k; for (k in p.fx || {}) fx[k] = p.fx[k]; for (k in ICE_O) fx[k] = (fx[k] || 0) + ICE_O[k]; p.fx = fx; p.ice = 1; });
+    if (g.v < FIRE_V || !g.fire) return;   // whoever is on fire gets his boost and a flag for the page's flames
     o.concat(d).forEach(function (p) { if (!p.c || !g.fire[p.c.id]) return; var add = o.indexOf(p) >= 0 ? FIRE_O : FIRE_D, fx = {}, k; for (k in p.fx || {}) fx[k] = p.fx[k]; for (k in add) fx[k] = (fx[k] || 0) + add[k]; p.fx = fx; p.fire = 1; }); }
   function fireAfter(g, st, out) {   // who heats up or cools off after one of your live plays
     var F = g.fire = g.fire || {}, S = g.fireS = g.fireS || {}, nw = [], o = st.o, y = out.yards | 0, k;
@@ -1531,6 +1545,7 @@
     if (g.v >= PASS_V && out.res === "inc" && st.msg) out.text = st.msg.replace(/!$/, "");   // v20: why it fell incomplete
     if (!st.run && !st.threw && st.car === 0 && out.res === "gain" && out.text) { out.text = out.text.replace(/^.*? for /, "Scramble for "); out.scr = true; }   // the QB tucked it and ran (wording only)
     if (g.v >= FIRE_V) fireAfter(g, st, out);
+    if (g.v >= ICE_V) iceAfter(g, st, out);
     if (!st.run && st.threw) {
       stat(g, qb, "pa", 1);
       if (out.res === "int") stat(g, qb, "int", 1);
@@ -1814,7 +1829,7 @@
   var FIFA_V = 30, FOLD_V = 31, LINKPT_V = 32, CHEMFIX_V = 33;
   // v34: passing balance (Dec 21, 2026). Coverage keeps pace with routes, defenders break on the throw sooner and hustle to it,
   // pursuit closes faster after a catch, and a lob has to be closer to the man to be caught.
-  var LAYOUT_V = 35, FORM_V = 36, PERF_V = 37, ICON_V = 38, OPPCHEM_V = 39, DEEP_V = 40, DEEP2_V = 41, COVER_V = 42, OPEN_V = 43, IMPROV_V = 44, PLAYS_V = 45, POS_V = 46;   // v45: Counter and the left-side runs fixed (ARC45), more plays in the book   // v44: covered receivers keep working after their route   // v43: a wide-open catch is near-automatic, only his hands decide a drop   // v40: long throws are harder to complete
+  var LAYOUT_V = 35, FORM_V = 36, PERF_V = 37, ICON_V = 38, OPPCHEM_V = 39, DEEP_V = 40, DEEP2_V = 41, COVER_V = 42, OPEN_V = 43, IMPROV_V = 44, PLAYS_V = 45, POS_V = 46;   // ICE_V = 47 sits with fire (VERSION 47 above)   // v45: Counter and the left-side runs fixed (ARC45), more plays in the book   // v44: covered receivers keep working after their route   // v43: a wide-open catch is near-automatic, only his hands decide a drop   // v40: long throws are harder to complete
   var PB40 = { from: 20, pen: .012 };
   var PB41 = { from: 20, pen: .02, yacT: 15, yacK: .8 };
   // v42: deep balls are won or lost by coverage, not by a distance penalty (v40-41's penalty and slowdown are off from here).
@@ -1964,7 +1979,7 @@
     MYTHIC_V: MYTHIC_V, MY_PACK: MY_PACK, MY_DROP: MY_DROP, MY_ALLSTAR: MY_ALLSTAR, CONVERT_LEGENDS: CONVERT_LEGENDS, convertLegend: convertLegend, CRAFT_TOP: CRAFT_TOP, REPEAT_WIN: REPEAT_WIN, REPEAT_PER_DAY: REPEAT_PER_DAY, TRAIN_MAX: TRAIN_MAX, trained: trained, boosted: boosted,
     chemistry: chemistry, chemRatings: chemRatings, chemKey: chemKey, confOf: confOf, CONF: CONF, CHEM_V: CHEM_V, CHEM_TEAM: CHEM_TEAM, CHEM_CONF: CHEM_CONF, CHEM_DECADE: CHEM_DECADE, CHEM_MAX: CHEM_MAX, CHEM_BOOST: CHEM_BOOST, CHEM_INDY: CHEM_INDY,
     PLAYSTYLES: PLAYSTYLES, PS_V: PS_V, PS_PLUS: PS_PLUS, PS_SIM: PS_SIM, PS_LIVE: PS_LIVE, PS_RAR: PS_RAR, PS_ARCH: PS_ARCH, PS_CPU: PS_CPU, playStyles: playStyles, psLive: psLive, psSim: psSim,
-    krApply: krApply, PLAY_NAMES: PLAY_NAMES, pat: pat, patSetup2: patSetup2, patApply: patApply, settle: settle, fgNeed: fgNeed, kickNeed: kickNeed, RATE_V: RATE_V, CPUR_V: CPUR_V, DEF_V: DEF_V, CLOCK_V: CLOCK_V, PLAYCLK: PLAYCLK, BAL_V: BAL_V, BAL29: BAL29, FIFA_V: FIFA_V, FOLD_V: FOLD_V, LINKPT_V: LINKPT_V, CHEMFIX_V: CHEMFIX_V, PBAL_V: PBAL_V, PB33: PB33, LAYOUT_V: LAYOUT_V, LINKS35: LINKS35, FORM_V: FORM_V, LINKS36: LINKS36, PERF_V: PERF_V, ICON_V: ICON_V, OPPCHEM_V: OPPCHEM_V, oppChem: oppChem, DEEP_V: DEEP_V, PB40: PB40, DEEP2_V: DEEP2_V, PB41: PB41, COVER_V: COVER_V, PB42: PB42, OPEN_V: OPEN_V, IMPROV_V: IMPROV_V, PLAYS_V: PLAYS_V, POS_V: POS_V, ARC45: ARC45, LINKS30: LINKS30, chemFifa: chemFifa, chemKey30: chemKey30, chemDelta: chemDelta, chemCards: chemCards, RATE_W: RATE_W, RATE: RATE, rateOf: rateOf, ratedPick: ratedPick, PSTAT: PSTAT, ownStats: ownStats, PLAYSTYLES: PLAYSTYLES, PS_BY_POS: PS_BY_POS, bandOf: bandOf, rateFit: rateFit, starterStars: starterStars, starterKP: starterKP, STAR_POS: STAR_POS, buildPool: buildPool, kickers: kickers, WALKON: WALKON, KICK_V: KICK_V, ST_PACK: ST_PACK, specPool: specPool, SPEC: SPEC, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl, AI_V: AI_V, LINK_V: LINK_V, LINKS: LINKS, chemLinks: chemLinks, AI_LOOKS: AI_LOOKS, PASS_V: PASS_V, PASS_K: PASS_K, PURSUIT_V: PURSUIT_V, FIRE_V: FIRE_V };
+    krApply: krApply, PLAY_NAMES: PLAY_NAMES, pat: pat, patSetup2: patSetup2, patApply: patApply, settle: settle, fgNeed: fgNeed, kickNeed: kickNeed, RATE_V: RATE_V, CPUR_V: CPUR_V, DEF_V: DEF_V, CLOCK_V: CLOCK_V, PLAYCLK: PLAYCLK, BAL_V: BAL_V, BAL29: BAL29, FIFA_V: FIFA_V, FOLD_V: FOLD_V, LINKPT_V: LINKPT_V, CHEMFIX_V: CHEMFIX_V, PBAL_V: PBAL_V, PB33: PB33, LAYOUT_V: LAYOUT_V, LINKS35: LINKS35, FORM_V: FORM_V, LINKS36: LINKS36, PERF_V: PERF_V, ICON_V: ICON_V, OPPCHEM_V: OPPCHEM_V, oppChem: oppChem, DEEP_V: DEEP_V, PB40: PB40, DEEP2_V: DEEP2_V, PB41: PB41, COVER_V: COVER_V, PB42: PB42, OPEN_V: OPEN_V, IMPROV_V: IMPROV_V, PLAYS_V: PLAYS_V, POS_V: POS_V, ICE_V: ICE_V, ICE_O: ICE_O, ARC45: ARC45, LINKS30: LINKS30, chemFifa: chemFifa, chemKey30: chemKey30, chemDelta: chemDelta, chemCards: chemCards, RATE_W: RATE_W, RATE: RATE, rateOf: rateOf, ratedPick: ratedPick, PSTAT: PSTAT, ownStats: ownStats, PLAYSTYLES: PLAYSTYLES, PS_BY_POS: PS_BY_POS, bandOf: bandOf, rateFit: rateFit, starterStars: starterStars, starterKP: starterKP, STAR_POS: STAR_POS, buildPool: buildPool, kickers: kickers, WALKON: WALKON, KICK_V: KICK_V, ST_PACK: ST_PACK, specPool: specPool, SPEC: SPEC, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl, AI_V: AI_V, LINK_V: LINK_V, LINKS: LINKS, chemLinks: chemLinks, AI_LOOKS: AI_LOOKS, PASS_V: PASS_V, PASS_K: PASS_K, PURSUIT_V: PURSUIT_V, FIRE_V: FIRE_V };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   root.BOWL8 = API;
 })(typeof window !== "undefined" ? window : globalThis);
