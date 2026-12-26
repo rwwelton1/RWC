@@ -1172,10 +1172,12 @@
   var COACH_V = 50, NH_SECS = 6;
   var FORMS = {
     off: { pro: { n: "Pro Set", s: ["QB", "RB", "WR", "WR", "TE", "OL", "OL"] }, spread: { n: "Spread", s: ["QB", "RB", "WR", "WR", "WR", "OL", "OL"] }, heavy: { n: "Heavy", s: ["QB", "RB", "WR", "TE", "TE", "OL", "OL"] } },
-    def: { base: { n: "Base", s: ["DL", "DL", "LB", "LB", "CB", "CB", "S"] }, nickel: { n: "Nickel", s: ["DL", "DL", "LB", "CB", "CB", "CB", "S"] }, goal: { n: "Goal Line", s: ["DL", "DL", "LB", "DL", "CB", "CB", "S"] } } };
+    def: { base: { n: "Base", s: ["DL", "DL", "LB", "LB", "CB", "CB", "S"] }, nickel: { n: "Nickel", s: ["DL", "DL", "LB", "CB", "CB", "CB", "S"] }, goal: { n: "Goal Line", hide: 1, s: ["DL", "DL", "LB", "DL", "CB", "CB", "S"] },   // no longer offered (kept so games played in it still check)
+           twohigh: { n: "Two-High", s: ["DL", "DL", "LB", "S", "CB", "CB", "S"] }, threefour: { n: "3-4", s: ["DL", "LB", "LB", "LB", "CB", "CB", "S"] } } };
   function formSlots(side, f) { var F = FORMS[side] && FORMS[side][f]; return F ? F.s : SLOTS[side]; }
   var CROSS = { "WR>TE": { block: ["ovr", -22], pow: ["ovr", -15] }, "TE>WR": { route: ["hands", -8], jump: ["pow", -5] },
-                "CB>LB": { tackle: ["ovr", -15], rush: ["ovr", -22] }, "DL>LB": { tackle: ["pow", 0], cov: ["ovr", -25] } };
+                "CB>LB": { tackle: ["ovr", -15], rush: ["ovr", -22] }, "DL>LB": { tackle: ["pow", 0], cov: ["ovr", -25] },
+                "S>LB": { rush: ["ovr", -20] }, "LB>DL": { pow: ["tackle", -6] } };
   function crossFit(c, slotPos) { if (!c || !slotPos || c.pos === slotPos || !POS[slotPos]) return c;
     var x = JSON.parse(JSON.stringify(c)), m = CROSS[c.pos + ">" + slotPos] || {}; x.at = x.at || {};
     POS[slotPos].at.forEach(function (k) { if (c.at && c.at[k] != null) return; var src = m[k], base = src ? (src[0] === "ovr" ? c.ovr : A(c, src[0])) + src[1] : c.ovr - 18; x.at[k] = Math.max(30, Math.min(99, Math.round(base))); });
