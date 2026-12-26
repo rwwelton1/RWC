@@ -832,12 +832,12 @@
     var g = { seed: String(seed), plays: 0, log: [], calls: [], score: { me: 0, cpu: 0 }, drive: 0, drives: 8, ot: 0,
       teams: { me: me, cpu: cpu }, R: { me: me.R || teamRatings(me.off, me.def), cpu: cpu.R || teamRatings(cpu.off, cpu.def) },
       pos: "me", yd: 25, down: 1, togo: 10, over: false, need4th: false, st: {} };
-    if (v >= 3) { g.v = v >= COACH_V ? COACH_V : v >= FILL_V ? FILL_V : v >= STREAK_V ? STREAK_V : v >= ICE_V ? ICE_V : v >= POS_V ? POS_V : v >= PLAYS_V ? PLAYS_V : v >= IMPROV_V ? IMPROV_V : v >= OPEN_V ? OPEN_V : v >= COVER_V ? COVER_V : v >= DEEP2_V ? DEEP2_V : v >= DEEP_V ? DEEP_V : v >= OPPCHEM_V ? OPPCHEM_V : v >= ICON_V ? ICON_V : v >= PERF_V ? PERF_V : v >= FORM_V ? FORM_V : v >= LAYOUT_V ? LAYOUT_V : v >= PBAL_V ? PBAL_V : v >= CHEMFIX_V ? CHEMFIX_V : v >= LINKPT_V ? LINKPT_V : v >= FOLD_V ? FOLD_V : v >= FIFA_V ? FIFA_V : v >= BAL_V ? BAL_V : v >= CLOCK_V ? CLOCK_V : v >= DEF_V ? DEF_V : v >= CPUR_V ? CPUR_V : v >= RATE_V ? RATE_V : v >= KICK_V ? KICK_V : v >= LINK_V ? LINK_V : v >= FIRE_V ? FIRE_V : v >= PURSUIT_V ? PURSUIT_V : v >= PASS_V ? PASS_V : v >= AI_V ? AI_V : v >= 18 ? 18 : v >= 17 ? 17 : v >= 16 ? 16 : v >= 15 ? 15 : v >= 14 ? 14 : v >= 13 ? 13 : v >= 12 ? 12 : v >= 11 ? 11 : v >= 10 ? 10 : v >= 9 ? 9 : v >= 8 ? 8 : v >= 7 ? 7 : v >= 6 ? 6 : v >= 5 ? 5 : v >= 4 ? 4 : 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
+    if (v >= 3) { g.v = v >= FLINK_V ? FLINK_V : v >= COACH_V ? COACH_V : v >= FILL_V ? FILL_V : v >= STREAK_V ? STREAK_V : v >= ICE_V ? ICE_V : v >= POS_V ? POS_V : v >= PLAYS_V ? PLAYS_V : v >= IMPROV_V ? IMPROV_V : v >= OPEN_V ? OPEN_V : v >= COVER_V ? COVER_V : v >= DEEP2_V ? DEEP2_V : v >= DEEP_V ? DEEP_V : v >= OPPCHEM_V ? OPPCHEM_V : v >= ICON_V ? ICON_V : v >= PERF_V ? PERF_V : v >= FORM_V ? FORM_V : v >= LAYOUT_V ? LAYOUT_V : v >= PBAL_V ? PBAL_V : v >= CHEMFIX_V ? CHEMFIX_V : v >= LINKPT_V ? LINKPT_V : v >= FOLD_V ? FOLD_V : v >= FIFA_V ? FIFA_V : v >= BAL_V ? BAL_V : v >= CLOCK_V ? CLOCK_V : v >= DEF_V ? DEF_V : v >= CPUR_V ? CPUR_V : v >= RATE_V ? RATE_V : v >= KICK_V ? KICK_V : v >= LINK_V ? LINK_V : v >= FIRE_V ? FIRE_V : v >= PURSUIT_V ? PURSUIT_V : v >= PASS_V ? PASS_V : v >= AI_V ? AI_V : v >= 18 ? 18 : v >= 17 ? 17 : v >= 16 ? 16 : v >= 15 ? 15 : v >= 14 ? 14 : v >= 13 ? 13 : v >= 12 ? 12 : v >= 11 ? 11 : v >= 10 ? 10 : v >= 9 ? 9 : v >= 8 ? 8 : v >= 7 ? 7 : v >= 6 ? 6 : v >= 5 ? 5 : v >= 4 ? 4 : 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
     if (g.v >= MYTHIC_V && cpu && (!cpu.mv || (g.v >= CPUR_V) !== !!cpu.rv || (g.v >= POS_V) !== !!cpu.pv || (g.v >= FILL_V) !== !!cpu.fv) && cpu.id) { for (var ci = 0; ci < CPU.length; ci++) if (CPU[ci].id === cpu.id) break;   // v18: their Mythic, not a named Legend
       if (ci < CPU.length) { var T2 = cpuTeam(ci, g.v); cpu = Object.assign({}, cpu, { off: T2.off, def: T2.def, R: T2.R, mv: true, pv: g.v >= POS_V }); if (g.v >= CPUR_V) { cpu.rv = true; if (T2.st) cpu.st = T2.st; } g.teams.cpu = cpu; g.R.cpu = cpu.R; } }
     if (g.v >= OPPCHEM_V && cpu && cpu.off) { cpu = g.teams.cpu = oppChem(cpu, g.v); g.R.cpu = cpu.R; g.cpuChem = cpu.chem; }   // v39: the opponent's chemistry
     if (g.v >= COACH_V) { me = g.teams.me = Object.assign({}, me, { off: (me.off || []).map(function (c, j) { return crossFit(c, SLOTS.off[j]); }), def: (me.def || []).map(function (c, j) { return crossFit(c, SLOTS.def[j]); }) }); g.R.me = teamRatings(me.off, me.def); g.tempo = null; g.dmode = "b"; }   // v50: formations
-    if (g.v >= FIFA_V) { g.chem = chemFifa(me.off, me.def, g.v); var cdl = g.v === LINKPT_V ? { off: [], def: [] } : g.chem.delta; me = g.teams.me = Object.assign({}, me, { off: chemCards(me.off, cdl.off), def: chemCards(me.def, cdl.def) }); g.R.me = teamRatings(me.off, me.def); }   // v30: each player's own chem moves his ratings
+    if (g.v >= FIFA_V) { g.chem = chemFifa(me.off, me.def, g.v, g.v >= FLINK_V ? me.fo : null, g.v >= FLINK_V ? me.fd : null); var cdl = g.v === LINKPT_V ? { off: [], def: [] } : g.chem.delta; me = g.teams.me = Object.assign({}, me, { off: chemCards(me.off, cdl.off), def: chemCards(me.def, cdl.def) }); g.R.me = teamRatings(me.off, me.def); }   // v30: each player's own chem moves his ratings
     else if (g.v >= CHEM_V) { g.chem = g.v >= LINK_V ? chemLinks(me.off, me.def) : chemistry(me.off, me.def); g.R.me = chemRatings(g.R.me, g.chem); }   // v16: your squad's chemistry (v23: link chemistry)
     if (g.v >= PS_V) g.ps = { me: psSim((me.off || []).concat(me.def || [])), cpu: PS_CPU ? psSim((cpu.off || []).concat(cpu.def || [])) : {} };   // v17: play styles
     if (g.v >= KICK_V) g.kk = { me: kickers(me.st, WALKON), cpu: kickers(cpu.st, 70) };   // v24: kickers and punters
@@ -1171,13 +1171,21 @@
   //  Your defense on their drives: Base, Blitz or Prevent, logged as "Db" / "Dz" / "Dp".
   var COACH_V = 50, NH_SECS = 6;
   var FORMS = {
-    off: { pro: { n: "Pro Set", s: ["QB", "RB", "WR", "WR", "TE", "OL", "OL"] }, spread: { n: "Spread", s: ["QB", "RB", "WR", "WR", "WR", "OL", "OL"] }, heavy: { n: "Heavy", s: ["QB", "RB", "WR", "TE", "TE", "OL", "OL"] } },
+    off: { pro: { n: "Pro Set", s: ["QB", "RB", "WR", "WR", "TE", "OL", "OL"] }, spread: { n: "Spread", s: ["QB", "RB", "WR", "WR", "WR", "OL", "OL"] }, heavy: { n: "Heavy", s: ["QB", "RB", "WR", "TE", "TE", "OL", "OL"] }, empty: { n: "Empty", s: ["QB", "WR", "WR", "WR", "TE", "OL", "OL"] } },
     def: { base: { n: "Base", s: ["DL", "DL", "LB", "LB", "CB", "CB", "S"] }, nickel: { n: "Nickel", s: ["DL", "DL", "LB", "CB", "CB", "CB", "S"] }, goal: { n: "Goal Line", hide: 1, s: ["DL", "DL", "LB", "DL", "CB", "CB", "S"] },   // no longer offered (kept so games played in it still check)
            twohigh: { n: "Two-High", s: ["DL", "DL", "LB", "S", "CB", "CB", "S"] }, threefour: { n: "3-4", s: ["DL", "LB", "LB", "LB", "CB", "CB", "S"] } } };
   function formSlots(side, f) { var F = FORMS[side] && FORMS[side][f]; return F ? F.s : SLOTS[side]; }
   var CROSS = { "WR>TE": { block: ["ovr", -22], pow: ["ovr", -15] }, "TE>WR": { route: ["hands", -8], jump: ["pow", -5] },
                 "CB>LB": { tackle: ["ovr", -15], rush: ["ovr", -22] }, "DL>LB": { tackle: ["pow", 0], cov: ["ovr", -25] },
-                "S>LB": { rush: ["ovr", -20] }, "LB>DL": { pow: ["tackle", -6] } };
+                "S>LB": { rush: ["ovr", -20] }, "LB>DL": { pow: ["tackle", -6] }, "WR>RB": { pow: ["ovr", -20], elu: ["route", -6] } };
+  // v51: chemistry links follow who lines up next to whom in each formation (Pro Set, Heavy and Base keep the v36 links)
+  var FLINK_V = 51;
+  var LINKS51 = {
+    off: { spread: [[2, 4], [4, 5], [5, 6], [6, 3], [2, 0], [4, 0], [5, 0], [6, 1], [3, 1], [0, 1]],    // WR - slot WR - OL - OL - WR, QB and RB below
+           empty:  [[2, 3], [3, 5], [5, 6], [6, 4], [3, 0], [5, 0], [6, 0], [4, 1], [0, 1]] },          // WR WR OL OL TE, the QB alone with the 5th receiver beside him
+    def: { nickel:    [[6, 4], [6, 5], [6, 3], [6, 2], [4, 2], [5, 3], [2, 3], [2, 0], [2, 1], [0, 1]],   // the nickel CB in the slot between his CB, the S and the LB
+           twohigh:   [[6, 3], [6, 4], [3, 5], [6, 2], [3, 2], [2, 0], [2, 1], [0, 1], [4, 0], [5, 1]],   // two safeties over their CBs, one LB over two DL
+           threefour: [[6, 4], [6, 5], [6, 1], [4, 2], [5, 3], [2, 1], [1, 3], [2, 0], [3, 0], [1, 0]] } }; // three LBs in a row over one DL
   function crossFit(c, slotPos) { if (!c || !slotPos || c.pos === slotPos || !POS[slotPos]) return c;
     var x = JSON.parse(JSON.stringify(c)), m = CROSS[c.pos + ">" + slotPos] || {}; x.at = x.at || {};
     POS[slotPos].at.forEach(function (k) { if (c.at && c.at[k] != null) return; var src = m[k], base = src ? (src[0] === "ovr" ? c.ovr : A(c, src[0])) + src[1] : c.ovr - 18; x.at[k] = Math.max(30, Math.min(99, Math.round(base))); });
@@ -1194,7 +1202,7 @@
         good = function (c) { if (!c || c.id == null) return; N[c.id] = 0; delete C[c.id]; }, o = st.o, qb = o[0].c;
     if (!st.run && st.threw) { if (st.caught > 0 && res !== "int") { if (y >= 5) good(qb); good(o[st.caught].c); } else { bad(qb, 3, res === "int"); if (st.threw > 0) bad(o[st.threw].c, 2); } }
     else if (res === "sack") bad(qb, 3);
-    else if (res !== "safety") { var ru = o[st.car > 0 ? st.car : st.run ? 1 : 0].c; if (res === "fum" || y <= 1) bad(ru, 2, res === "fum"); else if (y >= 4) good(ru); }
+    else if (res !== "safety") { var ru = o[st.car > 0 ? st.car : st.run && !st.qb ? 1 : 0].c; if (res === "fum" || y <= 1) bad(ru, 2, res === "fum"); else if (y >= 4) good(ru); }
     for (k in F) { delete C[k]; N[k] = 0; } }
   function fireUp(g, o, d) {
     if (g.v >= ICE_V && g.ice) o.forEach(function (p) { if (!p.c || !g.ice[p.c.id] || (g.fire && g.fire[p.c.id])) return; var fx = {}, k; for (k in p.fx || {}) fx[k] = p.fx[k]; for (k in ICE_O) fx[k] = (fx[k] || 0) + ICE_O[k]; p.fx = fx; p.ice = 1; });
@@ -1209,7 +1217,7 @@
       if (st.caught > 0 && out.res !== "int") { if (!v27 || y >= 5) S.qb = (S.qb || 0) + 1; if (S.qb >= nQ) on(qb); var rc = o[st.caught].c, kr = "r" + rc.id; S[kr] = (S[kr] || 0) + 1; if (S[kr] >= nR || y >= big) on(rc); }
       else { S.qb = 0; off(qb); if (st.threw > 0) { var tg = o[st.threw].c; S["r" + tg.id] = 0; off(tg); } }
     } else if (out.res === "sack") { S.qb = 0; off(qb); }
-    else if (out.res !== "safety") { var ru = o[st.car > 0 ? st.car : st.run ? 1 : 0].c, ku = "u" + ru.id;
+    else if (out.res !== "safety") { var ru = o[st.car > 0 ? st.car : st.run && !st.qb ? 1 : 0].c, ku = "u" + ru.id;
       if (out.res === "fum" || y <= 1) { S[ku] = 0; off(ru); } else if (y >= 8) { S[ku] = (S[ku] || 0) + 1; if (S[ku] >= nR || y >= big) on(ru); } else if (v27) S[ku] = 0; }
     if (st.by >= 0 && (out.res === "sack" || out.res === "int" || (!v27 && st.run && y < 0))) on(st.d[st.by].c, FIRE_D_PLAYS);
     g.fireNew = nw; }
@@ -1271,7 +1279,11 @@
     yopt:    { fm: "spread", r: { 4: [[0, 7], [-4, 9], "stop"], 3: [[0, 18], [-6, 30]], 2: [[0, 5], [10, 6]], 1: [[-6, 2], "stop"] } },
     boot:    { fm: "heavy", fake: 1, r: { 3: [[0, 3], [14, 6]], 4: [[0, 4], [-12, 8]], 2: [[0, 18]], 1: [[-4, 2], "stop"] } },
     hvyLead: { fm: "heavy", run: 1, rb: [[1, 3], [2, 8], [2, 40]], blk: { 4: "d3", 3: "d2", 2: "d4" } },
-    hvyPwr:  { fm: "heavy", run: 1, teL: 1, rb: [[-2, 2], [-6, 6], [-6, 40]], blk: { 4: "d2", 3: "d3", 2: "d6" } }
+    hvyPwr:  { fm: "heavy", run: 1, teL: 1, rb: [[-2, 2], [-6, 6], [-6, 40]], blk: { 4: "d2", 3: "d3", 2: "d6" } },
+    // QB runs (qb: the quarterback keeps it on the rb path; the second spot leads on lead): any formation, the only runs in Empty
+    qbDraw:  { run: 1, qb: 1, rb: [[0, -1], [0, 2], [-1, 6], [-1, 40]], lead: [[-1, 3], [-2, 8], "stop"], blk: { 4: "d3", 3: "d5", 2: "d2" } },
+    qbPower: { run: 1, qb: 1, rb: [[3, -1], [6, 2], [7, 40]], lead: [[4, 1], [6, 4], "stop"], blk: { 4: "d3", 3: "d5", 2: "d2" } },
+    qbSneak: { run: 1, qb: 1, rb: [[0, 1], [0, 40]], lead: [[0, 2], "stop"], blk: { 4: "d2", 3: "d3", 2: "d4" } }
   };
   // v45: fixes for runs that were near-automatic losses. The TE lines up on the left for the left-side runs (teL), so the
   // edge has a blocker; Counter steps right, then bends wide left behind the TE, who takes the linebacker who used to make every stop.
@@ -1287,7 +1299,7 @@
     tossL: "Toss Left", stretch: "Stretch", iso: "Iso", trap: "Trap", verts: "Four Verts", drags: "Shallow Cross", smash: "Smash", dig: "Dig",
     comeback: "Comebacks", seams: "Seams", flood: "Flood", bubble: "Bubble Screen", teSeam: "TE Seam",
     tossR: "Toss Right", zone: "Inside Zone", powerL: "Power Left", hitch: "Hitches", fades: "Fades", corners: "Corners", sluggo: "Slant and Go", levels: "Levels",
-    trips: "Trips Corner", stick: "Stick", yopt: "Y Option", boot: "Bootleg", hvyLead: "Heavy Lead", hvyPwr: "Heavy Power Left" };
+    trips: "Trips Corner", stick: "Stick", yopt: "Y Option", boot: "Bootleg", hvyLead: "Heavy Lead", hvyPwr: "Heavy Power Left", qbDraw: "QB Draw", qbPower: "QB Power", qbSneak: "QB Sneak" };
   // v10 defenses: each call (man / zone / blitz / run stuff) comes in several looks
   var DEF_LOOKS = {
     man:   [{ n: "MAN" }, { n: "PRESS MAN", press: 1 }, { n: "COVER 1 ROBBER", robber: 1 }],
@@ -1327,14 +1339,16 @@
     var defCall = g.v >= COACH_V && g.tempo === "nh" ? Object.keys(DEF_PLAYS)[Math.floor(rd() * 4)] : cpuCall(g, "def", rd);   // v50: No Huddle, their defense guesses
     var mk = function (c, x, y) { return { c: c, x: x, y: y, vx: 0, vy: 0, sx: x, sy: y, hist: [], stun: 0, tcd: 0, slow: 1, juke: 0 }; };
     var me = T.me, cp = T.cpu, run = !!P.run;
-    var fo = g.v >= COACH_V ? me.fo : null;   // v50: Spread's slot receiver and Heavy's second TE line up in their own spots
-    var o = [mk(me.off[0], 26.5, y0 - (run ? 1.5 : 3)), mk(me.off[1], 26.5, y0 - 6), mk(me.off[2], 6, y0 - .5), fo === "heavy" ? mk(me.off[3], P.teL ? 33.5 : 19.5, y0 - .8) : mk(me.off[3], 47, y0 - .5),
+    var fo = g.v >= COACH_V ? me.fo : null;   // v50: Spread's slot receiver and Heavy's second TE line up in their own spots (v51: Empty's 5th receiver in the left slot)
+    var o = [mk(me.off[0], 26.5, y0 - (run ? 1.5 : 3)), fo === "empty" && g.v >= FLINK_V ? mk(me.off[1], 15, y0 - .5) : mk(me.off[1], 26.5, y0 - 6), mk(me.off[2], 6, y0 - .5), fo === "heavy" ? mk(me.off[3], P.teL ? 33.5 : 19.5, y0 - .8) : mk(me.off[3], 47, y0 - .5),
              fo === "spread" ? mk(me.off[4], P.teL ? 13 : 40, y0 - .5) : mk(me.off[4], P.teL ? 19.5 : 33.5, y0 - .8), mk(me.off[5], 24.5, y0 - .8), mk(me.off[6], 28.5, y0 - .8)];
     var d = [mk(cp.def[0], 24.5, y0 + 1), mk(cp.def[1], 28.5, y0 + 1), mk(cp.def[2], 21, y0 + 5), mk(cp.def[3], 32, y0 + 5),
              mk(cp.def[4], 6, y0 + 6), mk(cp.def[5], 47, y0 + 6), mk(cp.def[6], 26.5, y0 + 14)];
-    o.forEach(function (p, i) { var rt = i === 1 && run ? P.rb : (P.r || {})[i]; p.route = rt ? rt.filter(function (w) { return w !== "stop"; }).map(function (w) { return [p.x + w[0], p.y + w[1]]; }) : null; p.stop = rt && rt[rt.length - 1] === "stop"; p.ri = 0; });
+    o.forEach(function (p, i) { var rt = P.qb ? (i === 0 ? P.rb : i === 1 ? P.lead : (P.r || {})[i]) : i === 1 && run ? P.rb : (P.r || {})[i]; p.route = rt ? rt.filter(function (w) { return w !== "stop"; }).map(function (w) { return [p.x + w[0], p.y + w[1]]; }) : null; p.stop = rt && rt[rt.length - 1] === "stop"; p.ri = 0; });
     if (g.v >= PS_V) (PS_CPU ? o.concat(d) : o).forEach(function (p) { p.fx = psLive(p.c); });   // v17: each player's play styles (o = your squad)
-    var st = { y0: y0, call: call, def: defCall, run: run, fake: !!P.fake, o: o, d: d, car: run ? 0 : 0, side: "o", t: 0, ball: null, r: rng(g.seed + "~a" + g.plays),
+    if (P.qb && o[0].c) { var qc = o[0].c, qa = qc.at || {}; if (qa.pow == null || qa.elu == null) { var q2 = JSON.parse(JSON.stringify(qc)); q2.at = q2.at || {};   // a QB carrying on a designed run: power and elusiveness well below his rating unless he has them
+        if (qa.pow == null) q2.at.pow = Math.max(30, qc.ovr - 22); if (qa.elu == null) q2.at.elu = Math.max(30, A(qc, "spd") - 10); o[0].c = q2; } }
+    var st = { y0: y0, call: call, def: defCall, run: run, qb: !!P.qb, fake: !!P.fake, o: o, d: d, car: run ? 0 : 0, side: "o", t: 0, ball: null, r: rng(g.seed + "~a" + g.plays),
                pairs: [], done: false, res: null, lastDir: 0, events: [], caught: -1, msg: "" };
     var pair = function (oi, di) { st.pairs.push({ b: oi, d: di, on: true }); };
     pair(5, 0); pair(6, 1);
@@ -1475,8 +1489,8 @@
       st.car = -1; car = null;
     }
     // handoff on runs
-    if (st.run && st.car === 0 && (dst(o[0], o[1]) < 1.2 || t >= 10)) { st.car = 1; car = o[1]; st.hand = t; }
-    var inAir = !!st.ball, live = car && !(st.side === "o" && st.car === 0 && car.y <= y0);   // live = a runner past the pocket
+    if (st.run && !st.qb && st.car === 0 && (dst(o[0], o[1]) < 1.2 || t >= 10)) { st.car = 1; car = o[1]; st.hand = t; }   // QB runs keep it
+    var inAir = !!st.ball, live = car && !(st.side === "o" && st.car === 0 && !st.qb && car.y <= y0);   // live = a runner past the pocket
     // blocks: a blocked defender moves slower until he sheds
     d.forEach(function (p) { p.slow = 1; });
     st.pairs.forEach(function (pr) {
@@ -1583,14 +1597,14 @@
     if (car.y >= 100) return endPlay(st, "td", "TOUCHDOWN!");
     // tackles
     for (var i3 = 0; i3 < d.length; i3++) { var p3 = d[i3]; if (p3.stun > 0 || p3.tcd > 0 || dst(p3, car) > (st.v29 ? BAL29.reach : st.v9 ? V9_REACH : .85)) continue;
-      var pocket = st.car === 0 && car.y <= y0, pt;
+      var pocket = st.car === 0 && !st.qb && car.y <= y0, pt;
       if (pocket) pt = clamp(.8 + (A(p3.c, "rush") - A(car.c, "spd")) / 150 + pfx(p3, "sackHit") - pfx(car, "pocket"), .4, .97);
       else pt = clamp(.6 + (A(p3.c, "tackle") - (A(car.c, "pow") + A(car.c, "elu")) / 2) / 110 - (car.juke > 0 ? (st.v29 ? BAL29.juke : .18) + pfx(car, "juke") : 0) + pfx(p3, "tackle") - pfx(car, "brk"), .2, .93);
       if (r() < pt) { st.by = i3; if (st.v12 && st.run && !pocket && car.vy > 0 && car.y < 99) car.y = Math.min(99.5, car.y + 1);   // falls forward
         return endPlay(st, car.y <= 0 ? "safety" : pocket ? "sack" : "tackle", car.y <= 0 ? "SAFETY!" : pocket ? "SACKED!" : ""); }
       p3.stun = st.v29 ? BAL29.stun : 18; p3.tcd = st.v29 ? BAL29.tcd : 25; st.broke = (st.broke || 0) + 1;
     }
-    if (st.t >= ARC_MAX) endPlay(st, st.car === 0 && car.y <= y0 ? "sack" : "tackle", "");
+    if (st.t >= ARC_MAX) endPlay(st, st.car === 0 && !st.qb && car.y <= y0 ? "sack" : "tackle", "");
   }
   // turn a finished live play into a normal play result and apply it to the game
   function arcApply(g, st) {
@@ -1614,7 +1628,7 @@
       if (out.res === "int") stat(g, qb, "int", 1);
       else if (st.caught > 0) { var rc = st.o[st.caught].c; stat(g, qb, "pc", 1); stat(g, qb, "py", y); stat(g, qb, "ptd", td); stat(g, rc, "rc", 1); stat(g, rc, "rcy", y); stat(g, rc, "rctd", td); }
     } else if (out.res !== "sack" && out.res !== "safety") {
-      var ru = st.o[st.car > 0 ? st.car : st.run ? 1 : 0].c; stat(g, ru, "ru", 1); stat(g, ru, "ry", y); stat(g, ru, "rtd", td);
+      var ru = st.o[st.car > 0 ? st.car : st.run && !st.qb ? 1 : 0].c; stat(g, ru, "ru", 1); stat(g, ru, "ry", y); stat(g, ru, "rtd", td);
     }
     return out;
   }
@@ -1917,11 +1931,11 @@
   function linksFor(v) { return v == null || v >= FORM_V ? LINKS36 : v >= LAYOUT_V ? LINKS35 : LINKS30; }
   var CHEM_D30 = [-2, -1, -1, 0, 0, 0, 1, 1, 2, 2, 3];   // ratings change by a player's chem, 0 to 10
   function chemDelta(ch) { return CHEM_D30[clamp(Math.round(ch) || 0, 0, 10)]; }
-  function chemFifa(off, def, v) { var vv = v;
+  function chemFifa(off, def, v, fo, fd) { var vv = v, fl = v == null || v >= FLINK_V ? { off: LINKS51.off[fo], def: LINKS51.def[fd] } : {};
     off = off || []; def = def || []; var out = { off: [], def: [], who: [], links: { off: [], def: [] }, delta: { off: [], def: [] }, fifa: true };
     ["off", "def"].forEach(function (side) { var cs = side === "off" ? off : def, ks = SLOTS[side].map(function (p, i) { return chemKey30(cs[i], v); }), sum = [], deg = [], lines = [];
       for (var i = 0; i < 7; i++) { sum[i] = 0; deg[i] = 0; lines[i] = []; }
-      linksFor(v)[side].forEach(function (L) { var a = L[0], b = L[1]; if (!cs[a] || !cs[b]) { out.links[side].push({ a: a, b: b, v: -1 }); return; }
+      (fl[side] || linksFor(v)[side]).forEach(function (L) { var a = L[0], b = L[1]; if (!cs[a] || !cs[b]) { out.links[side].push({ a: a, b: b, v: -1 }); return; }
         var v = linkVal(ks[a], ks[b], vv), ic = !(vv < ICON_V) && (cs[a].my || cs[b].my); if (ic && v < 1) v = 1;   // v38: a Mythic is an Icon, orange with anyone, green with his own school
         out.links[side].push({ a: a, b: b, v: v, icon: ic ? 1 : 0 });
         sum[a] += v; sum[b] += v; deg[a]++; deg[b]++; lines[a].push({ to: b, v: v }); lines[b].push({ to: a, v: v }); });
@@ -2044,7 +2058,7 @@
     MYTHIC_V: MYTHIC_V, MY_PACK: MY_PACK, MY_DROP: MY_DROP, MY_ALLSTAR: MY_ALLSTAR, CONVERT_LEGENDS: CONVERT_LEGENDS, convertLegend: convertLegend, CRAFT_TOP: CRAFT_TOP, REPEAT_WIN: REPEAT_WIN, REPEAT_PER_DAY: REPEAT_PER_DAY, TRAIN_MAX: TRAIN_MAX, trained: trained, boosted: boosted,
     chemistry: chemistry, chemRatings: chemRatings, chemKey: chemKey, confOf: confOf, CONF: CONF, CHEM_V: CHEM_V, CHEM_TEAM: CHEM_TEAM, CHEM_CONF: CHEM_CONF, CHEM_DECADE: CHEM_DECADE, CHEM_MAX: CHEM_MAX, CHEM_BOOST: CHEM_BOOST, CHEM_INDY: CHEM_INDY,
     PLAYSTYLES: PLAYSTYLES, PS_V: PS_V, PS_PLUS: PS_PLUS, PS_SIM: PS_SIM, PS_LIVE: PS_LIVE, PS_RAR: PS_RAR, PS_ARCH: PS_ARCH, PS_CPU: PS_CPU, playStyles: playStyles, psLive: psLive, psSim: psSim,
-    krApply: krApply, PLAY_NAMES: PLAY_NAMES, pat: pat, patSetup2: patSetup2, patApply: patApply, settle: settle, fgNeed: fgNeed, kickNeed: kickNeed, RATE_V: RATE_V, CPUR_V: CPUR_V, DEF_V: DEF_V, CLOCK_V: CLOCK_V, PLAYCLK: PLAYCLK, BAL_V: BAL_V, BAL29: BAL29, FIFA_V: FIFA_V, FOLD_V: FOLD_V, LINKPT_V: LINKPT_V, CHEMFIX_V: CHEMFIX_V, PBAL_V: PBAL_V, PB33: PB33, LAYOUT_V: LAYOUT_V, LINKS35: LINKS35, FORM_V: FORM_V, LINKS36: LINKS36, PERF_V: PERF_V, ICON_V: ICON_V, OPPCHEM_V: OPPCHEM_V, oppChem: oppChem, DEEP_V: DEEP_V, PB40: PB40, DEEP2_V: DEEP2_V, PB41: PB41, COVER_V: COVER_V, PB42: PB42, OPEN_V: OPEN_V, IMPROV_V: IMPROV_V, PLAYS_V: PLAYS_V, POS_V: POS_V, ICE_V: ICE_V, STREAK_V: STREAK_V, FILL_V: FILL_V, COACH_V: COACH_V, FORMS: FORMS, formSlots: formSlots, crossFit: crossFit, NH_SECS: NH_SECS, ROSTERS49: ROSTERS49, STK48: STK48, ICE_O: ICE_O, ARC45: ARC45, LINKS30: LINKS30, chemFifa: chemFifa, chemKey30: chemKey30, chemDelta: chemDelta, chemCards: chemCards, RATE_W: RATE_W, RATE: RATE, rateOf: rateOf, ratedPick: ratedPick, PSTAT: PSTAT, ownStats: ownStats, PLAYSTYLES: PLAYSTYLES, PS_BY_POS: PS_BY_POS, bandOf: bandOf, rateFit: rateFit, starterStars: starterStars, starterKP: starterKP, STAR_POS: STAR_POS, buildPool: buildPool, kickers: kickers, WALKON: WALKON, KICK_V: KICK_V, ST_PACK: ST_PACK, specPool: specPool, SPEC: SPEC, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl, AI_V: AI_V, LINK_V: LINK_V, LINKS: LINKS, chemLinks: chemLinks, AI_LOOKS: AI_LOOKS, PASS_V: PASS_V, PASS_K: PASS_K, PURSUIT_V: PURSUIT_V, FIRE_V: FIRE_V };
+    krApply: krApply, PLAY_NAMES: PLAY_NAMES, pat: pat, patSetup2: patSetup2, patApply: patApply, settle: settle, fgNeed: fgNeed, kickNeed: kickNeed, RATE_V: RATE_V, CPUR_V: CPUR_V, DEF_V: DEF_V, CLOCK_V: CLOCK_V, PLAYCLK: PLAYCLK, BAL_V: BAL_V, BAL29: BAL29, FIFA_V: FIFA_V, FOLD_V: FOLD_V, LINKPT_V: LINKPT_V, CHEMFIX_V: CHEMFIX_V, PBAL_V: PBAL_V, PB33: PB33, LAYOUT_V: LAYOUT_V, LINKS35: LINKS35, FORM_V: FORM_V, LINKS36: LINKS36, PERF_V: PERF_V, ICON_V: ICON_V, OPPCHEM_V: OPPCHEM_V, oppChem: oppChem, DEEP_V: DEEP_V, PB40: PB40, DEEP2_V: DEEP2_V, PB41: PB41, COVER_V: COVER_V, PB42: PB42, OPEN_V: OPEN_V, IMPROV_V: IMPROV_V, PLAYS_V: PLAYS_V, POS_V: POS_V, ICE_V: ICE_V, STREAK_V: STREAK_V, FILL_V: FILL_V, COACH_V: COACH_V, FLINK_V: FLINK_V, LINKS51: LINKS51, FORMS: FORMS, formSlots: formSlots, crossFit: crossFit, NH_SECS: NH_SECS, ROSTERS49: ROSTERS49, STK48: STK48, ICE_O: ICE_O, ARC45: ARC45, LINKS30: LINKS30, chemFifa: chemFifa, chemKey30: chemKey30, chemDelta: chemDelta, chemCards: chemCards, RATE_W: RATE_W, RATE: RATE, rateOf: rateOf, ratedPick: ratedPick, PSTAT: PSTAT, ownStats: ownStats, PLAYSTYLES: PLAYSTYLES, PS_BY_POS: PS_BY_POS, bandOf: bandOf, rateFit: rateFit, starterStars: starterStars, starterKP: starterKP, STAR_POS: STAR_POS, buildPool: buildPool, kickers: kickers, WALKON: WALKON, KICK_V: KICK_V, ST_PACK: ST_PACK, specPool: specPool, SPEC: SPEC, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl, AI_V: AI_V, LINK_V: LINK_V, LINKS: LINKS, chemLinks: chemLinks, AI_LOOKS: AI_LOOKS, PASS_V: PASS_V, PASS_K: PASS_K, PURSUIT_V: PURSUIT_V, FIRE_V: FIRE_V };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   root.BOWL8 = API;
 })(typeof window !== "undefined" ? window : globalThis);
