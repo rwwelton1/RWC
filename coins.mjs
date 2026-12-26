@@ -490,7 +490,9 @@ async function ladder(uid, stock, mode = "old") {
   Object.values(packs).forEach((p) => Object.values((p && p.cards) || {}).forEach((x) => { if (x) { own[x.id] = x; packT[x.id] = Number(p.t) || 0; } }));
   Object.values(stock || {}).forEach((sh) => Object.values(sh || {}).forEach((p) => { if (p && p.own) Object.values(p.cards || {}).forEach((x) => { own[x.id] = x; packT[x.id] = typeof p.own === "number" ? p.own : Number(p.t) || 0; }); }));
   const okG = new Set(), plus = BOWL8.trained(feed), ver = {}, day = new Date(NOW).toISOString().slice(0, 10);
-  const pick = (ids, side, pl) => String(ids || "").split(",").map((id, i) => { const x = own[id]; return x && (FIX || !feed[id]) && x.pos === BOWL8.SLOTS[side][i] ? BOWL8.boosted(x, pl ? pl(id) : plus[id]) : null; });
+  let FM = null;   // v50: the game's formations decide which position each spot takes
+  const slotsOf = (side) => (FM && FM[side] && BOWL8.formSlots ? BOWL8.formSlots(side, FM[side]) : BOWL8.SLOTS[side]);
+  const pick = (ids, side, pl) => String(ids || "").split(",").map((id, i) => { const x = own[id]; return x && (FIX || !feed[id]) && x.pos === slotsOf(side)[i] ? BOWL8.boosted(x, pl ? pl(id) : plus[id]) : null; });
 
   for (const [gid, gm] of Object.entries(games).sort((a, b) => (a[1].t || 0) - (b[1].t || 0))) {
     const k = safe(`g~${gid}`); if (L[k]) continue;
@@ -502,7 +504,8 @@ async function ladder(uid, stock, mode = "old") {
     const AS = BOWL8.CPU[idx].as;
     const won = (tid) => L[safe(`beat~${tid}`)] || (FIX && packs[`ladder~${tid}`]);   // fix: the week's reward pack shows the page saw that win
     if (AS ? !won(BOWL8.CPU[AS.gate].id) && !L[safe(`beat~${gm.cpu}`)] : idx > 0 && !won(BOWL8.CPU[idx - 1].id) && !L[safe(`beat~${gm.cpu}`)]) continue;
-    const run1 = (pl) => { const me = { n: "me", kit: gm.kit || 0, off: pick(gm.off, "off", pl), def: pick(gm.def, "def", pl), st: gm.st && BOWL8.SLOTS.st ? pick(gm.st, "st", pl) : null };
+    FM = BOWL8.COACH_V && gm.v >= BOWL8.COACH_V ? { off: gm.fo || "pro", def: gm.fd || "base" } : null;
+    const run1 = (pl) => { const me = { n: "me", kit: gm.kit || 0, fo: FM ? FM.off : undefined, fd: FM ? FM.def : undefined, off: pick(gm.off, "off", pl), def: pick(gm.def, "def", pl), st: gm.st && BOWL8.SLOTS.st ? pick(gm.st, "st", pl) : null };
       return gm.v >= 2 ? BOWL8.replayArcade(gm.seed, me, BOWL8.cpuTeam(idx), gm.log || "", gm.v) : BOWL8.replay(gm.seed, me, BOWL8.cpuTeam(idx), String(gm.calls).split(",")); };
     const same = (g2) => g2 && g2.over && g2.score.me === gm.me && g2.score.cpu === gm.them;
     let g = null;
@@ -523,7 +526,7 @@ async function ladder(uid, stock, mode = "old") {
       if (PV) pv.deferred++;
       if (FIX && !PV) {   // which lineup cards the job couldn't match, so the next fix is aimed (read-only)
         const why = [];
-        for (const side of ["off", "def", "st"]) String(gm[side] || "").split(",").forEach((id, i) => { if (side === "st" && !(gm.st && BOWL8.SLOTS.st)) return; const x = own[id], slot = (BOWL8.SLOTS[side] || [])[i];
+        for (const side of ["off", "def", "st"]) String(gm[side] || "").split(",").forEach((id, i) => { if (side === "st" && !(gm.st && BOWL8.SLOTS.st)) return; const x = own[id], slot = (slotsOf(side) || [])[i];
           if (!id) why.push(`${side}${i} ${slot}: empty`); else if (!x) why.push(`${side}${i} ${slot}: card ${id} not owned`); else if (x.pos !== slot) why.push(`${side}${i} ${slot}: ${x.n} is ${x.pos}`); });
         console.warn(`8-Bit Bowl ${uid}/${gid}: lineup check ${why.length ? why.join("; ") : "all cards found"}; log ${String(gm.log || "").split(";").length} entries, starts ${String(gm.log || "").split(";").slice(0, 3).join(";").slice(0, 80)}`);
       }
