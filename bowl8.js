@@ -852,7 +852,7 @@
     var g = { seed: String(seed), plays: 0, log: [], calls: [], score: { me: 0, cpu: 0 }, drive: 0, drives: 8, ot: 0,
       teams: { me: me, cpu: cpu }, R: { me: me.R || teamRatings(me.off, me.def), cpu: cpu.R || teamRatings(cpu.off, cpu.def) },
       pos: "me", yd: 25, down: 1, togo: 10, over: false, need4th: false, st: {} };
-    if (v >= 3) { g.v = v >= TOUCH_V ? TOUCH_V : v >= DOG_V ? DOG_V : v >= FBAL_V ? FBAL_V : v >= CCOACH_V ? CCOACH_V : v >= CFORM_V ? CFORM_V : v >= LINK55_V ? LINK55_V : v >= LINK54_V ? LINK54_V : v >= LINK53_V ? LINK53_V : v >= LINK52_V ? LINK52_V : v >= FLINK_V ? FLINK_V : v >= COACH_V ? COACH_V : v >= FILL_V ? FILL_V : v >= STREAK_V ? STREAK_V : v >= ICE_V ? ICE_V : v >= POS_V ? POS_V : v >= PLAYS_V ? PLAYS_V : v >= IMPROV_V ? IMPROV_V : v >= OPEN_V ? OPEN_V : v >= COVER_V ? COVER_V : v >= DEEP2_V ? DEEP2_V : v >= DEEP_V ? DEEP_V : v >= OPPCHEM_V ? OPPCHEM_V : v >= ICON_V ? ICON_V : v >= PERF_V ? PERF_V : v >= FORM_V ? FORM_V : v >= LAYOUT_V ? LAYOUT_V : v >= PBAL_V ? PBAL_V : v >= CHEMFIX_V ? CHEMFIX_V : v >= LINKPT_V ? LINKPT_V : v >= FOLD_V ? FOLD_V : v >= FIFA_V ? FIFA_V : v >= BAL_V ? BAL_V : v >= CLOCK_V ? CLOCK_V : v >= DEF_V ? DEF_V : v >= CPUR_V ? CPUR_V : v >= RATE_V ? RATE_V : v >= KICK_V ? KICK_V : v >= LINK_V ? LINK_V : v >= FIRE_V ? FIRE_V : v >= PURSUIT_V ? PURSUIT_V : v >= PASS_V ? PASS_V : v >= AI_V ? AI_V : v >= 18 ? 18 : v >= 17 ? 17 : v >= 16 ? 16 : v >= 15 ? 15 : v >= 14 ? 14 : v >= 13 ? 13 : v >= 12 ? 12 : v >= 11 ? 11 : v >= 10 ? 10 : v >= 9 ? 9 : v >= 8 ? 8 : v >= 7 ? 7 : v >= 6 ? 6 : v >= 5 ? 5 : v >= 4 ? 4 : 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
+    if (v >= 3) { g.v = v >= ONSIDE_V ? ONSIDE_V : v >= TOUCH_V ? TOUCH_V : v >= DOG_V ? DOG_V : v >= FBAL_V ? FBAL_V : v >= CCOACH_V ? CCOACH_V : v >= CFORM_V ? CFORM_V : v >= LINK55_V ? LINK55_V : v >= LINK54_V ? LINK54_V : v >= LINK53_V ? LINK53_V : v >= LINK52_V ? LINK52_V : v >= FLINK_V ? FLINK_V : v >= COACH_V ? COACH_V : v >= FILL_V ? FILL_V : v >= STREAK_V ? STREAK_V : v >= ICE_V ? ICE_V : v >= POS_V ? POS_V : v >= PLAYS_V ? PLAYS_V : v >= IMPROV_V ? IMPROV_V : v >= OPEN_V ? OPEN_V : v >= COVER_V ? COVER_V : v >= DEEP2_V ? DEEP2_V : v >= DEEP_V ? DEEP_V : v >= OPPCHEM_V ? OPPCHEM_V : v >= ICON_V ? ICON_V : v >= PERF_V ? PERF_V : v >= FORM_V ? FORM_V : v >= LAYOUT_V ? LAYOUT_V : v >= PBAL_V ? PBAL_V : v >= CHEMFIX_V ? CHEMFIX_V : v >= LINKPT_V ? LINKPT_V : v >= FOLD_V ? FOLD_V : v >= FIFA_V ? FIFA_V : v >= BAL_V ? BAL_V : v >= CLOCK_V ? CLOCK_V : v >= DEF_V ? DEF_V : v >= CPUR_V ? CPUR_V : v >= RATE_V ? RATE_V : v >= KICK_V ? KICK_V : v >= LINK_V ? LINK_V : v >= FIRE_V ? FIRE_V : v >= PURSUIT_V ? PURSUIT_V : v >= PASS_V ? PASS_V : v >= AI_V ? AI_V : v >= 18 ? 18 : v >= 17 ? 17 : v >= 16 ? 16 : v >= 15 ? 15 : v >= 14 ? 14 : v >= 13 ? 13 : v >= 12 ? 12 : v >= 11 ? 11 : v >= 10 ? 10 : v >= 9 ? 9 : v >= 8 ? 8 : v >= 7 ? 7 : v >= 6 ? 6 : v >= 5 ? 5 : v >= 4 ? 4 : 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
     if (g.v >= MYTHIC_V && cpu && (!cpu.mv || (g.v >= CPUR_V) !== !!cpu.rv || (g.v >= POS_V) !== !!cpu.pv || (g.v >= FILL_V) !== !!cpu.fv || (g.v >= CFORM_V) !== !!cpu.cf) && cpu.id) { for (var ci = 0; ci < CPU.length; ci++) if (CPU[ci].id === cpu.id) break;   // v18: their Mythic, not a named Legend
       if (ci < CPU.length) { var T2 = cpuTeam(ci, g.v); cpu = Object.assign({}, cpu, { off: T2.off, def: T2.def, R: T2.R, mv: true, pv: g.v >= POS_V }); if (g.v >= CFORM_V) { cpu.cf = T2.cf; cpu.fo = T2.fo; cpu.fd = T2.fd; } if (g.v >= CPUR_V) { cpu.rv = true; if (T2.st) cpu.st = T2.st; } g.teams.cpu = cpu; g.R.cpu = cpu.R; } }
     if (g.v >= OPPCHEM_V && cpu && cpu.off) { cpu = g.teams.cpu = oppChem(cpu, g.v); g.R.cpu = cpu.R; g.cpuChem = cpu.chem; }   // v39: the opponent's chemistry
@@ -885,7 +885,8 @@
   function yl(y) { return y < 50 ? "own " + y : y === 50 ? "50" : "opp " + (100 - y); }
   function kickoff(g) {   // the team now on offense receives a kickoff
     g.needKR = false;
-    if (g.pos === "me") { g.needKR = true; g.yd = 0; }
+    if (g.pos === "me") { if (g.v >= ONSIDE_V && cpuOnside(g)) { onsideGo(g, "cpu"); return; } g.needKR = true; g.yd = 0; }   // v61: their onside kick
+    else if (g.v >= ONSIDE_V) { g.needKO = true; g.yd = 25; }   // v61: your kickoff waits for your choice (deep or onside)
     else { var r = rng(g.seed + "~ko" + g.plays + "~" + g.drive); g.yd = 18 + Math.floor(r() * 15);
       if (g.v >= KICK_V && g.kk) g.yd = clamp(g.yd - Math.round((g.kk.me.K.leg - WALKON) * .2), 8, 35); }   // v24: a big leg pins them deeper
   }
@@ -1273,6 +1274,25 @@
   //    once the last 4 runs average 4.5 yards: linebackers bite. · Spike: in the last minute of a half, spend a down to stop
   //    the clock (yours only). · The CPU calls a timeout on defense when it trails in the last 1:40, to save clock.
   var TOUCH_V = 60, FS_P = .02, FS_ROAD = .02;
+  // v61: onside kicks. You choose on each of your kickoffs (deep or onside); the CPU tries one when it trails in the last
+  //      1:40 of the 4th by 16 or less, and now and then (1.5%) as a surprise. The kicking team gets it back 45% of the
+  //      time when nobody expects it and 12% when the other side does (trailing in the 4th), plus or minus up to about 10%
+  //      for the kicker's accuracy. The ball ends up at the kicking team's own 45 to 48.
+  var ONSIDE_V = 61, ONS_SURPRISE = .45, ONS_EXPECTED = .12, CPU_ONS_SURPRISE = .015;
+  function onsideGo(g, kicker) { var rcv = other(kicker), exp = g.q === 4 && g.score[kicker] < g.score[rcv], K = g.kk && g.kk[kicker] ? g.kk[kicker].K : { acc: 70 };
+    var pr = clamp((exp ? ONS_EXPECTED : ONS_SURPRISE) + (K.acc - 70) / 250, .04, .6), r = rng(g.seed + "~onk" + g.drive), rec = r() < pr, spot = 45 + Math.floor(r() * 4);
+    g.needKR = false; g.needKO = false; g.down = 1; g.need4th = false;
+    if (rec) { g.pos = kicker; g.yd = spot; } else { g.pos = rcv; g.yd = 100 - spot; } g.togo = Math.min(10, 100 - g.yd);
+    var mine = kicker === "me", play = { side: kicker, kind: "onside", off: "onside", res: "onside", from: spot, yards: 0, rec: rec ? kicker : rcv, exp: exp ? 1 : 0,
+      text: mine ? (rec ? "ONSIDE KICK! YOU RECOVER" : "ONSIDE KICK, THEY RECOVER") : (rec ? "ONSIDE KICK, THEY RECOVER" : "ONSIDE KICK! YOU RECOVER") };
+    g.log.push(play); g.onsideEv = play; return play; }
+  function kickChoice(g, c) { if (!g.needKO) return null; g.needKO = false;
+    if (c === "o") return onsideGo(g, "me");
+    var r = rng(g.seed + "~ko" + g.plays + "~" + g.drive); g.yd = 18 + Math.floor(r() * 15);
+    if (g.kk) g.yd = clamp(g.yd - Math.round((g.kk.me.K.leg - WALKON) * .2), 8, 35); g.togo = Math.min(10, 100 - g.yd); return null; }
+  function cpuOnside(g) { var lead = g.score.cpu - g.score.me;
+    if (g.q === 4 && !g.ot && lead < 0 && lead >= -16 && g.clk <= 100) return true;
+    return rng(g.seed + "~cso" + g.drive)() < CPU_ONS_SURPRISE; }
   function wxOf(seed) { var r = rng(seed + "~wx")(); return r < .42 ? "clear" : r < .66 ? "night" : r < .83 ? "rain" : "snow"; }
   var WX_FX = { rain: { live: { hands: -.02, longAcc: -.2 }, sim: { deepComp: -.04, bigPass: -.02, passComp: -.01, fumUp: .004 }, fum: .025 },
                 snow: { live: { hands: -.015, longAcc: -.15, carSpd: -.02 }, sim: { deepComp: -.03, bigPass: -.02, runYds: -.3, fumUp: .005 }, fum: .03 } };
@@ -1805,11 +1825,12 @@
     }
     return null;
   }
-  function cpuDrive(g) { var out = [], guard = 0, q0 = g.q;
-    while (g.pos === "cpu" && !g.over && guard++ < 60) {
+  function cpuDrive(g) { var out = [], guard = 0, q0 = g.q, ons = function () { if (g.onsideEv) { var e = g.onsideEv; g.onsideEv = null; if (e.side === "cpu") { e.ck = g.clk; e.cq = g.q; e.cot = !!g.ot; out.push(e); } } };
+    while (g.pos === "cpu" && !g.over && !g.needKO && guard++ < 60) {
       if (g.v >= AI_V && !g.ot && g.down < 4) { var df = g.score.cpu - g.score.me, sp = aiSpecial(g, df);   // v19: last-second field goal / kneel-down
-        if (sp) { sp.ck = g.clk; sp.cq = g.q; sp.cot = !!g.ot; out.push(sp); if (g.v >= 3 && q0 <= 2 && g.q >= 3) break; continue; } }
+        if (sp) { sp.ck = g.clk; sp.cq = g.q; sp.cot = !!g.ot; out.push(sp); if (g.v >= ONSIDE_V) ons(); if (g.v >= 3 && q0 <= 2 && g.q >= 3) break; continue; } }
       var p = runPlay(g, autoDef(g)); if (!p) break; if (p.cpu4th) p.k = fourth(g, p.cpu4th); p.ck = g.clk; p.cq = g.q; p.cot = !!g.ot; out.push(p);   // clock after the play, for showing the drive
+      if (g.v >= ONSIDE_V) ons();
       if (g.v >= 3 && q0 <= 2 && g.q >= 3) break; }
     return out; }
   // replay a whole arcade game from its log (the coin job checks ladder wins with this)
@@ -1824,6 +1845,7 @@
     var g = newGame(seed, me, cpu, v), L = String(log || "").split(";").filter(Boolean), i = 0, guard = 0;
     while (!g.over && guard++ < 800) {
       if (g.v >= COACH_V) while (/^D[bzp]$/.test(L[i] || "")) g.dmode = L[i++].charAt(1);   // v50: your defense's call for their drives
+      if (g.needKO) { if (L[i] === "Kn" || L[i] === "Ko") { kickChoice(g, L[i++].charAt(1)); g.onsideEv = null; continue; } break; }   // v61: your kickoff
       if (g.pos === "cpu") { cpuDrive(g); continue; }
       if (g.needPAT) { var pe = L[i++]; if (pe == null) break;
         if (pe.slice(0, 2) === "x1") pat(g, pe.slice(1));
@@ -2211,7 +2233,7 @@
     MYTHIC_V: MYTHIC_V, MY_PACK: MY_PACK, MY_DROP: MY_DROP, MY_ALLSTAR: MY_ALLSTAR, CONVERT_LEGENDS: CONVERT_LEGENDS, convertLegend: convertLegend, CRAFT_TOP: CRAFT_TOP, REPEAT_WIN: REPEAT_WIN, REPEAT_PER_DAY: REPEAT_PER_DAY, TRAIN_MAX: TRAIN_MAX, trained: trained, boosted: boosted,
     chemistry: chemistry, chemRatings: chemRatings, chemKey: chemKey, confOf: confOf, CONF: CONF, CHEM_V: CHEM_V, CHEM_TEAM: CHEM_TEAM, CHEM_CONF: CHEM_CONF, CHEM_DECADE: CHEM_DECADE, CHEM_MAX: CHEM_MAX, CHEM_BOOST: CHEM_BOOST, CHEM_INDY: CHEM_INDY,
     PLAYSTYLES: PLAYSTYLES, PS_V: PS_V, PS_PLUS: PS_PLUS, PS_SIM: PS_SIM, PS_LIVE: PS_LIVE, PS_RAR: PS_RAR, PS_ARCH: PS_ARCH, PS_CPU: PS_CPU, playStyles: playStyles, psLive: psLive, psSim: psSim,
-    krApply: krApply, PLAY_NAMES: PLAY_NAMES, pat: pat, patSetup2: patSetup2, patApply: patApply, settle: settle, fgNeed: fgNeed, kickNeed: kickNeed, RATE_V: RATE_V, CPUR_V: CPUR_V, DEF_V: DEF_V, CLOCK_V: CLOCK_V, PLAYCLK: PLAYCLK, BAL_V: BAL_V, BAL29: BAL29, FIFA_V: FIFA_V, FOLD_V: FOLD_V, LINKPT_V: LINKPT_V, CHEMFIX_V: CHEMFIX_V, PBAL_V: PBAL_V, PB33: PB33, LAYOUT_V: LAYOUT_V, LINKS35: LINKS35, FORM_V: FORM_V, LINKS36: LINKS36, PERF_V: PERF_V, ICON_V: ICON_V, OPPCHEM_V: OPPCHEM_V, oppChem: oppChem, DEEP_V: DEEP_V, PB40: PB40, DEEP2_V: DEEP2_V, PB41: PB41, COVER_V: COVER_V, PB42: PB42, OPEN_V: OPEN_V, IMPROV_V: IMPROV_V, PLAYS_V: PLAYS_V, POS_V: POS_V, ICE_V: ICE_V, STREAK_V: STREAK_V, FILL_V: FILL_V, COACH_V: COACH_V, FLINK_V: FLINK_V, LINKS51: LINKS51, LINK52_V: LINK52_V, LINKS52: LINKS52, LINK53_V: LINK53_V, LINKS53: LINKS53, LINK54_V: LINK54_V, LINKS54: LINKS54, LINK55_V: LINK55_V, LINKS55: LINKS55, CFORM_V: CFORM_V, CPU_FORM: CPU_FORM, CCOACH_V: CCOACH_V, cpuTempo: cpuTempo, cpuDm: cpuDm, FBAL_V: FBAL_V, FORM_FX: FORM_FX, formR: formR, DOG_V: DOG_V, DOG_P: DOG_P, TOUCH_V: TOUCH_V, wxOf: wxOf, WX_FX: WX_FX, spikeBall: spikeBall, cpuTOwill: cpuTOwill, FORMS: FORMS, formSlots: formSlots, crossFit: crossFit, NH_SECS: NH_SECS, ROSTERS49: ROSTERS49, STK48: STK48, ICE_O: ICE_O, ARC45: ARC45, LINKS30: LINKS30, chemFifa: chemFifa, chemKey30: chemKey30, chemDelta: chemDelta, chemCards: chemCards, RATE_W: RATE_W, RATE: RATE, rateOf: rateOf, ratedPick: ratedPick, PSTAT: PSTAT, ownStats: ownStats, PLAYSTYLES: PLAYSTYLES, PS_BY_POS: PS_BY_POS, bandOf: bandOf, rateFit: rateFit, starterStars: starterStars, starterKP: starterKP, STAR_POS: STAR_POS, buildPool: buildPool, kickers: kickers, WALKON: WALKON, KICK_V: KICK_V, ST_PACK: ST_PACK, specPool: specPool, SPEC: SPEC, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl, AI_V: AI_V, LINK_V: LINK_V, LINKS: LINKS, chemLinks: chemLinks, AI_LOOKS: AI_LOOKS, PASS_V: PASS_V, PASS_K: PASS_K, PURSUIT_V: PURSUIT_V, FIRE_V: FIRE_V };
+    krApply: krApply, PLAY_NAMES: PLAY_NAMES, pat: pat, patSetup2: patSetup2, patApply: patApply, settle: settle, fgNeed: fgNeed, kickNeed: kickNeed, RATE_V: RATE_V, CPUR_V: CPUR_V, DEF_V: DEF_V, CLOCK_V: CLOCK_V, PLAYCLK: PLAYCLK, BAL_V: BAL_V, BAL29: BAL29, FIFA_V: FIFA_V, FOLD_V: FOLD_V, LINKPT_V: LINKPT_V, CHEMFIX_V: CHEMFIX_V, PBAL_V: PBAL_V, PB33: PB33, LAYOUT_V: LAYOUT_V, LINKS35: LINKS35, FORM_V: FORM_V, LINKS36: LINKS36, PERF_V: PERF_V, ICON_V: ICON_V, OPPCHEM_V: OPPCHEM_V, oppChem: oppChem, DEEP_V: DEEP_V, PB40: PB40, DEEP2_V: DEEP2_V, PB41: PB41, COVER_V: COVER_V, PB42: PB42, OPEN_V: OPEN_V, IMPROV_V: IMPROV_V, PLAYS_V: PLAYS_V, POS_V: POS_V, ICE_V: ICE_V, STREAK_V: STREAK_V, FILL_V: FILL_V, COACH_V: COACH_V, FLINK_V: FLINK_V, LINKS51: LINKS51, LINK52_V: LINK52_V, LINKS52: LINKS52, LINK53_V: LINK53_V, LINKS53: LINKS53, LINK54_V: LINK54_V, LINKS54: LINKS54, LINK55_V: LINK55_V, LINKS55: LINKS55, CFORM_V: CFORM_V, CPU_FORM: CPU_FORM, CCOACH_V: CCOACH_V, cpuTempo: cpuTempo, cpuDm: cpuDm, FBAL_V: FBAL_V, FORM_FX: FORM_FX, formR: formR, DOG_V: DOG_V, DOG_P: DOG_P, TOUCH_V: TOUCH_V, ONSIDE_V: ONSIDE_V, kickChoice: kickChoice, wxOf: wxOf, WX_FX: WX_FX, spikeBall: spikeBall, cpuTOwill: cpuTOwill, FORMS: FORMS, formSlots: formSlots, crossFit: crossFit, NH_SECS: NH_SECS, ROSTERS49: ROSTERS49, STK48: STK48, ICE_O: ICE_O, ARC45: ARC45, LINKS30: LINKS30, chemFifa: chemFifa, chemKey30: chemKey30, chemDelta: chemDelta, chemCards: chemCards, RATE_W: RATE_W, RATE: RATE, rateOf: rateOf, ratedPick: ratedPick, PSTAT: PSTAT, ownStats: ownStats, PLAYSTYLES: PLAYSTYLES, PS_BY_POS: PS_BY_POS, bandOf: bandOf, rateFit: rateFit, starterStars: starterStars, starterKP: starterKP, STAR_POS: STAR_POS, buildPool: buildPool, kickers: kickers, WALKON: WALKON, KICK_V: KICK_V, ST_PACK: ST_PACK, specPool: specPool, SPEC: SPEC, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl, AI_V: AI_V, LINK_V: LINK_V, LINKS: LINKS, chemLinks: chemLinks, AI_LOOKS: AI_LOOKS, PASS_V: PASS_V, PASS_K: PASS_K, PURSUIT_V: PURSUIT_V, FIRE_V: FIRE_V };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   root.BOWL8 = API;
 })(typeof window !== "undefined" ? window : globalThis);

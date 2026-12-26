@@ -13,7 +13,7 @@ import admin from "firebase-admin";
 import { createRequire } from "module";
 const BOWL8 = createRequire(import.meta.url)("./bowl8.js");
 // which 8-Bit Bowl rules this run replays games with (v24 = kickers and punters, v23 = link chemistry, v22 = passing, pursuit and fire; older games still replay as they were)
-console.log(`8-Bit Bowl rules: up to v${BOWL8.RATE_V || BOWL8.KICK_V || BOWL8.LINK_V || BOWL8.FIRE_V || BOWL8.PURSUIT_V || BOWL8.PASS_V || "19 or older"}`);
+console.log(`8-Bit Bowl rules: up to v${Math.max(0, ...Object.keys(BOWL8).filter((k) => /_V$/.test(k) && typeof BOWL8[k] === "number").map((k) => BOWL8[k])) || "19 or older"}`);
 
 const DB_URL = "https://rwc-picks-default-rtdb.firebaseio.com";
 const DRY = !!process.env.DRY_RUN, NOW = Date.now(), D = 864e5;
@@ -529,6 +529,14 @@ async function ladder(uid, stock, mode = "old") {
         for (const side of ["off", "def", "st"]) String(gm[side] || "").split(",").forEach((id, i) => { if (side === "st" && !(gm.st && BOWL8.SLOTS.st)) return; const x = own[id], slot = (slotsOf(side) || [])[i];
           if (!id) why.push(`${side}${i} ${slot}: empty`); else if (!x) why.push(`${side}${i} ${slot}: card ${id} not owned`); else if (x.pos !== slot) why.push(`${side}${i} ${slot}: ${x.n} is ${x.pos}`); });
         console.warn(`8-Bit Bowl ${uid}/${gid}: lineup check ${why.length ? why.join("; ") : "all cards found"}; log ${String(gm.log || "").split(";").length} entries, starts ${String(gm.log || "").split(";").slice(0, 3).join(";").slice(0, 80)}`);
+        try {   // which part of the game differs: replay it a few other ways and say which, if any, gives the saved score (read-only)
+          const alt = [], me0 = () => ({ n: "me", kit: gm.kit || 0, off: pick(gm.off, "off"), def: pick(gm.def, "def"), st: gm.st && BOWL8.SLOTS.st ? pick(gm.st, "st") : null }), lg = String(gm.log || "");
+          const tryV = (name, v, log, fo, fd) => { const prevFM = FM; FM = fo ? { off: fo, def: fd } : FM; try { const m = Object.assign(me0(), fo ? { fo, fd } : { fo: prevFM ? prevFM.off : undefined, fd: prevFM ? prevFM.def : undefined }); const g3 = BOWL8.replayArcade(gm.seed, m, BOWL8.cpuTeam(idx), log, v); alt.push(`${name} ${g3.score.me}-${g3.score.cpu}${same(g3) ? " MATCH" : ""}`); } catch (e) { alt.push(`${name} error`); } FM = prevFM; };
+          tryV("noD", gm.v, lg.split(";").filter((e) => !/^D[bzp]$/.test(e)).join(";"));
+          for (let dv = 1; dv <= 3; dv++) tryV(`v${gm.v - dv}`, gm.v - dv, lg);
+          if (BOWL8.FORMS) for (const fo of Object.keys(BOWL8.FORMS.off)) for (const fd of Object.keys(BOWL8.FORMS.def)) if (fo !== (FM && FM.off) || fd !== (FM && FM.def)) tryV(`${fo}/${fd}`, gm.v, lg, fo, fd);
+          console.warn(`8-Bit Bowl ${uid}/${gid}: other replays ${alt.join(", ")}`);
+        } catch (e) { console.warn(`8-Bit Bowl ${uid}/${gid}: other replays failed ${e.message}`); }
       }
       continue;
     }
