@@ -753,14 +753,16 @@
   function cpuTeam(i, v) {
     var T = CPU[i]; if (!T) return null;
     if (T.as) return allStarTeam(T, v);
-    var my = v >= MYTHIC_V;
-    var off = SLOTS.off.map(function (p, j) { return cardAt("cpu~" + T.id + "~o" + j, p, T.ovr); });
-    var def = SLOTS.def.map(function (p, j) { return cardAt("cpu~" + T.id + "~d" + j, p, T.ovr); });
-    if (my) MYTHICS.forEach(function (M) { if (M.team !== T.id) return; var side = POS[M.pos].side === "off" ? off : def, slots = SLOTS[POS[M.pos].side], j = -1;
+    var my = v >= MYTHIC_V, cf = v >= CFORM_V && REAL, fo = "pro", fd = "base";
+    if (cf) { var pf = CPU_FORM[T.style] || {}; fo = cpuFormFit(T, "off", pf.o || "pro", my, v); fd = cpuFormFit(T, "def", pf.d || "base", my, v); }
+    var SL = { off: cf ? formSlots("off", fo) : SLOTS.off, def: cf ? formSlots("def", fd) : SLOTS.def };
+    var off = SL.off.map(function (p, j) { return cardAt("cpu~" + T.id + "~o" + j, p, T.ovr); });
+    var def = SL.def.map(function (p, j) { return cardAt("cpu~" + T.id + "~d" + j, p, T.ovr); });
+    if (my) MYTHICS.forEach(function (M) { if (M.team !== T.id) return; var side = POS[M.pos].side === "off" ? off : def, slots = SL[POS[M.pos].side], j = -1;
       for (var q = 0; q < slots.length; q++) if (slots[q] === M.pos && !(side[q] && side[q].my)) { j = q; break; } if (j < 0) return;
       var c = mythicCard(M, "cpu~" + T.id + "~" + M.k), d = Math.max(Math.min(97, T.ovr + 6), v >= CPUR_V ? RATE[M.team + ":" + M.name] || 0 : 0) - c.ovr;   // scaled to the team, like the Legends were (v26: never below his own rating)
       c.ovr += d; for (var k in c.at) c.at[k] = Math.max(35, Math.min(99, c.at[k] + d)); side[j] = c; });
-    else LEGENDS.forEach(function (L) { if (L.team !== T.id) return; var side = POS[L.pos].side === "off" ? off : def, slots = SLOTS[POS[L.pos].side];
+    else LEGENDS.forEach(function (L) { if (L.team !== T.id) return; var side = POS[L.pos].side === "off" ? off : def, slots = SL[POS[L.pos].side];
       var j = slots.indexOf(L.pos); if (j < 0) return; var c = legendCard(L, "cpu~" + T.id + "~" + L.k), d = Math.min(97, T.ovr + 6) - c.ovr;
       c.ovr += d; for (var k in c.at) c.at[k] = Math.max(35, Math.min(99, c.at[k] + d)); side[j] = c; });
     if (REAL) { buildPool(); var TP = TEAMPOOL[T.id] || {}, used = {}; if (my) mythicsOf(T.id).forEach(function (M) { used[M.name] = 1; });
@@ -768,7 +770,7 @@
       //      (before, a team with one real WR put its star TE in the second WR spot, like Gronkowski on 2008 Arizona,
       //      and 70 real players across the ladder played out of position, Davante Adams and Michael Irvin at RB among them)
       var own = v >= POS_V, TP49 = v >= FILL_V ? TEAMPOOL49[T.id] || {} : {};   // v49: the season's other real players take the depth spots
-      if (own) [[off, SLOTS.off, "o"], [def, SLOTS.def, "d"]].forEach(function (pr) { pr[0].forEach(function (c, j) { if (!c || c.lg || c.my) return;
+      if (own) [[off, SL.off, "o"], [def, SL.def, "d"]].forEach(function (pr) { pr[0].forEach(function (c, j) { if (!c || c.lg || c.my) return;
         var pos = pr[1][j], list = (TP[pos] || []).concat(TP49[pos] || []);
         for (var q = 0; q < list.length; q++) { if (used[list[q].n]) continue; used[list[q].n] = 1; c.n = list[q].n; c.num = list[q].num; c.home = T.n; c.tm = T.id; if (list[q].arch && POS[pos].arch.indexOf(list[q].arch) >= 0) c.arch = list[q].arch;
           realRate(c, list[q], pos); break; } }); });
@@ -779,6 +781,8 @@
         for (var q = 0; q < list.length; q++) { if (used[list[q].n]) continue; used[list[q].n] = 1; c.n = list[q].n; c.num = list[q].num; c.home = T.n; c.tm = T.id; if (list[q].arch && POS[pos].arch.indexOf(list[q].arch) >= 0) c.arch = list[q].arch;
           if (v >= CPUR_V) realRate(c, list[q], pos); break; } }); }); }
     off.concat(def).forEach(function (c) { if (c) c.look = { skin: c.look ? c.look.skin : 0, kit: T.kit, hair: c.look ? c.look.hair : 0 }; if (c && !c.tm && !c.lg && !c.my) c.home = T.n; });   // everyone wears the team's uniform; depth players with no real name carry the team line, not a hometown
+    var raw = cf ? { off: off, def: def } : null;
+    if (cf) { off = off.map(function (c, j) { return crossFit(c, SLOTS.off[j]); }); def = def.map(function (c, j) { return crossFit(c, SLOTS.def[j]); }); }   // v56: a player in another position's spot, as for your squad
     var R = teamRatings(off, def), L = STYLE_LEAN[T.style] || {};
     for (var k in L) R[k] = Math.max(30, Math.min(99, R[k] + L[k]));
     var st = SLOTS.st.map(function (p, j) { var c = cardAt("cpu~" + T.id + "~k" + j, p, T.ovr), sp = REAL ? (specPool().team[T.id] || {})[p] : null;
@@ -790,8 +794,24 @@
     if (v >= CPUR_V) out.rv = true;
     if (v >= POS_V) out.pv = true;
     if (v >= FILL_V) out.fv = true;
+    if (cf) { out.cf = true; out.fo = fo; out.fd = fd; out.raw = raw; }
     return out;
   }
+  // v56: the style's formation for one side, or Pro Set / Base when it would bench the team's Legend or Mythic, or a real
+  //      player rated 6+ above the one who'd take the new spot
+  function cpuFormFit(T, side, f, my, v) { var base = side === "off" ? "pro" : "base"; if (f === base || !FORMS[side][f]) return base;
+    var fs = formSlots(side, f), bs = SLOTS[side], cnt = function (arr, p) { return arr.filter(function (x) { return x === p; }).length; };
+    var stars = (my ? MYTHICS : LEGENDS).filter(function (S) { return S.team === T.id && POS[S.pos] && POS[S.pos].side === side; }), need = {};
+    stars.forEach(function (S) { need[S.pos] = (need[S.pos] || 0) + 1; });
+    for (var p in need) if (cnt(fs, p) < need[p]) return base;
+    buildPool(); var TP = TEAMPOOL[T.id] || {}, TP49 = v >= FILL_V ? TEAMPOOL49[T.id] || {} : {}, skip = {};
+    if (my) mythicsOf(T.id).forEach(function (M) { skip[M.name] = 1; });
+    var nth = function (pos, n) { var list = (TP[pos] || []).concat(TP49[pos] || []).filter(function (q) { return !skip[q.n]; }); return n >= 0 && list[n] ? rateOf(list[n]) : 0; };
+    for (var j = 0; j < 7; j++) if (fs[j] !== bs[j]) { var dp = bs[j], ap = fs[j];
+      var out = nth(dp, cnt(bs, dp) - 1 - (need[dp] || 0)), inn = nth(ap, cnt(fs, ap) - 1 - (need[ap] || 0));
+      if (out && !inn) return base;   // nobody real to take the new spot
+      if (out && Math.max(out, T.ovr) - Math.max(inn, T.ovr) >= 6) return base; }   // ratings as they'd play (the ladder lifts a real player to the team's level)
+    return f; }
   // v26: a ladder team's real player never plays below his own rating; above it the ladder scaling still lifts him (late
   //      teams stay in the 90s). In his own position he also gets his own stats (shifted by the lift), type and play styles.
   function realRate(c, p, pos) { var val = rateOf(p);
@@ -832,9 +852,9 @@
     var g = { seed: String(seed), plays: 0, log: [], calls: [], score: { me: 0, cpu: 0 }, drive: 0, drives: 8, ot: 0,
       teams: { me: me, cpu: cpu }, R: { me: me.R || teamRatings(me.off, me.def), cpu: cpu.R || teamRatings(cpu.off, cpu.def) },
       pos: "me", yd: 25, down: 1, togo: 10, over: false, need4th: false, st: {} };
-    if (v >= 3) { g.v = v >= LINK55_V ? LINK55_V : v >= LINK54_V ? LINK54_V : v >= LINK53_V ? LINK53_V : v >= LINK52_V ? LINK52_V : v >= FLINK_V ? FLINK_V : v >= COACH_V ? COACH_V : v >= FILL_V ? FILL_V : v >= STREAK_V ? STREAK_V : v >= ICE_V ? ICE_V : v >= POS_V ? POS_V : v >= PLAYS_V ? PLAYS_V : v >= IMPROV_V ? IMPROV_V : v >= OPEN_V ? OPEN_V : v >= COVER_V ? COVER_V : v >= DEEP2_V ? DEEP2_V : v >= DEEP_V ? DEEP_V : v >= OPPCHEM_V ? OPPCHEM_V : v >= ICON_V ? ICON_V : v >= PERF_V ? PERF_V : v >= FORM_V ? FORM_V : v >= LAYOUT_V ? LAYOUT_V : v >= PBAL_V ? PBAL_V : v >= CHEMFIX_V ? CHEMFIX_V : v >= LINKPT_V ? LINKPT_V : v >= FOLD_V ? FOLD_V : v >= FIFA_V ? FIFA_V : v >= BAL_V ? BAL_V : v >= CLOCK_V ? CLOCK_V : v >= DEF_V ? DEF_V : v >= CPUR_V ? CPUR_V : v >= RATE_V ? RATE_V : v >= KICK_V ? KICK_V : v >= LINK_V ? LINK_V : v >= FIRE_V ? FIRE_V : v >= PURSUIT_V ? PURSUIT_V : v >= PASS_V ? PASS_V : v >= AI_V ? AI_V : v >= 18 ? 18 : v >= 17 ? 17 : v >= 16 ? 16 : v >= 15 ? 15 : v >= 14 ? 14 : v >= 13 ? 13 : v >= 12 ? 12 : v >= 11 ? 11 : v >= 10 ? 10 : v >= 9 ? 9 : v >= 8 ? 8 : v >= 7 ? 7 : v >= 6 ? 6 : v >= 5 ? 5 : v >= 4 ? 4 : 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
-    if (g.v >= MYTHIC_V && cpu && (!cpu.mv || (g.v >= CPUR_V) !== !!cpu.rv || (g.v >= POS_V) !== !!cpu.pv || (g.v >= FILL_V) !== !!cpu.fv) && cpu.id) { for (var ci = 0; ci < CPU.length; ci++) if (CPU[ci].id === cpu.id) break;   // v18: their Mythic, not a named Legend
-      if (ci < CPU.length) { var T2 = cpuTeam(ci, g.v); cpu = Object.assign({}, cpu, { off: T2.off, def: T2.def, R: T2.R, mv: true, pv: g.v >= POS_V }); if (g.v >= CPUR_V) { cpu.rv = true; if (T2.st) cpu.st = T2.st; } g.teams.cpu = cpu; g.R.cpu = cpu.R; } }
+    if (v >= 3) { g.v = v >= CFORM_V ? CFORM_V : v >= LINK55_V ? LINK55_V : v >= LINK54_V ? LINK54_V : v >= LINK53_V ? LINK53_V : v >= LINK52_V ? LINK52_V : v >= FLINK_V ? FLINK_V : v >= COACH_V ? COACH_V : v >= FILL_V ? FILL_V : v >= STREAK_V ? STREAK_V : v >= ICE_V ? ICE_V : v >= POS_V ? POS_V : v >= PLAYS_V ? PLAYS_V : v >= IMPROV_V ? IMPROV_V : v >= OPEN_V ? OPEN_V : v >= COVER_V ? COVER_V : v >= DEEP2_V ? DEEP2_V : v >= DEEP_V ? DEEP_V : v >= OPPCHEM_V ? OPPCHEM_V : v >= ICON_V ? ICON_V : v >= PERF_V ? PERF_V : v >= FORM_V ? FORM_V : v >= LAYOUT_V ? LAYOUT_V : v >= PBAL_V ? PBAL_V : v >= CHEMFIX_V ? CHEMFIX_V : v >= LINKPT_V ? LINKPT_V : v >= FOLD_V ? FOLD_V : v >= FIFA_V ? FIFA_V : v >= BAL_V ? BAL_V : v >= CLOCK_V ? CLOCK_V : v >= DEF_V ? DEF_V : v >= CPUR_V ? CPUR_V : v >= RATE_V ? RATE_V : v >= KICK_V ? KICK_V : v >= LINK_V ? LINK_V : v >= FIRE_V ? FIRE_V : v >= PURSUIT_V ? PURSUIT_V : v >= PASS_V ? PASS_V : v >= AI_V ? AI_V : v >= 18 ? 18 : v >= 17 ? 17 : v >= 16 ? 16 : v >= 15 ? 15 : v >= 14 ? 14 : v >= 13 ? 13 : v >= 12 ? 12 : v >= 11 ? 11 : v >= 10 ? 10 : v >= 9 ? 9 : v >= 8 ? 8 : v >= 7 ? 7 : v >= 6 ? 6 : v >= 5 ? 5 : v >= 4 ? 4 : 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
+    if (g.v >= MYTHIC_V && cpu && (!cpu.mv || (g.v >= CPUR_V) !== !!cpu.rv || (g.v >= POS_V) !== !!cpu.pv || (g.v >= FILL_V) !== !!cpu.fv || (g.v >= CFORM_V) !== !!cpu.cf) && cpu.id) { for (var ci = 0; ci < CPU.length; ci++) if (CPU[ci].id === cpu.id) break;   // v18: their Mythic, not a named Legend
+      if (ci < CPU.length) { var T2 = cpuTeam(ci, g.v); cpu = Object.assign({}, cpu, { off: T2.off, def: T2.def, R: T2.R, mv: true, pv: g.v >= POS_V }); if (g.v >= CFORM_V) { cpu.cf = T2.cf; cpu.fo = T2.fo; cpu.fd = T2.fd; } if (g.v >= CPUR_V) { cpu.rv = true; if (T2.st) cpu.st = T2.st; } g.teams.cpu = cpu; g.R.cpu = cpu.R; } }
     if (g.v >= OPPCHEM_V && cpu && cpu.off) { cpu = g.teams.cpu = oppChem(cpu, g.v); g.R.cpu = cpu.R; g.cpuChem = cpu.chem; }   // v39: the opponent's chemistry
     if (g.v >= COACH_V) { me = g.teams.me = Object.assign({}, me, { off: (me.off || []).map(function (c, j) { return crossFit(c, SLOTS.off[j]); }), def: (me.def || []).map(function (c, j) { return crossFit(c, SLOTS.def[j]); }) }); g.R.me = teamRatings(me.off, me.def); g.tempo = null; g.dmode = "b"; }   // v50: formations
     if (g.v >= FIFA_V) { g.chem = chemFifa(me.off, me.def, g.v, g.v >= FLINK_V ? me.fo : null, g.v >= FLINK_V ? me.fd : null); var cdl = g.v === LINKPT_V ? { off: [], def: [] } : g.chem.delta; me = g.teams.me = Object.assign({}, me, { off: chemCards(me.off, cdl.off), def: chemCards(me.def, cdl.def) }); g.R.me = teamRatings(me.off, me.def); }   // v30: each player's own chem moves his ratings
@@ -1205,6 +1225,12 @@
   // v55 (Ryan): Empty with the top row flush (WR, WR, OL, OL, TE), the 3rd WR centered below the two WRs and the QB behind
   //      the right OL; the inside WR now links across to the left OL instead of the outside WR.
   var LINK55_V = 55;
+  // v56: CPU teams line up in a formation fixed by their style, with the extra spot filled from their real roster. A team
+  //      keeps Pro Set / Base on a side when the formation would bench its Legend or Mythic, when it has no real player for
+  //      the new spot, or when the player benched would play 6+ above the one coming in. The All-Stars stay in Pro Set / Base.
+  var CFORM_V = 56;
+  var CPU_FORM = { air: { o: "spread", d: "nickel" }, spread: { o: "spread", d: "nickel" }, dual: { o: "spread", d: "twohigh" },
+                   power: { o: "heavy", d: "base" }, option: { o: "pro", d: "base" }, defense: { o: "pro", d: "threefour" }, balanced: { o: "pro", d: "base" } };
   var LINKS55 = { off: { empty: [[2, 3], [2, 1], [3, 1], [3, 5], [5, 6], [6, 4], [1, 0], [5, 0], [6, 0], [4, 0]] }, def: {} };
   function crossFit(c, slotPos) { if (!c || !slotPos || c.pos === slotPos || !POS[slotPos]) return c;
     var x = JSON.parse(JSON.stringify(c)), m = CROSS[c.pos + ">" + slotPos] || {}; x.at = x.at || {};
@@ -1362,8 +1388,10 @@
     var fo = g.v >= COACH_V ? me.fo : null;   // v50: Spread's slot receiver and Heavy's second TE line up in their own spots (v51: Empty's 5th receiver in the left slot)
     var o = [mk(me.off[0], 26.5, y0 - (run ? 1.5 : 3)), fo === "empty" && g.v >= FLINK_V ? mk(me.off[1], 15, y0 - .5) : mk(me.off[1], 26.5, y0 - 6), mk(me.off[2], 6, y0 - .5), fo === "heavy" ? mk(me.off[3], P.teL ? 33.5 : 19.5, y0 - .8) : fo === "empty" && g.v >= LINK53_V ? mk(me.off[3], 21, y0 - .5) : mk(me.off[3], 47, y0 - .5),   // v53: Empty is trips left
              fo === "spread" ? mk(me.off[4], P.teL ? 13 : 40, y0 - .5) : mk(me.off[4], P.teL ? 19.5 : 33.5, y0 - .8), mk(me.off[5], 24.5, y0 - .8), mk(me.off[6], 28.5, y0 - .8)];
-    var d = [mk(cp.def[0], 24.5, y0 + 1), mk(cp.def[1], 28.5, y0 + 1), mk(cp.def[2], 21, y0 + 5), mk(cp.def[3], 32, y0 + 5),
-             mk(cp.def[4], 6, y0 + 6), mk(cp.def[5], 47, y0 + 6), mk(cp.def[6], 26.5, y0 + 14)];
+    var cfd = g.v >= CFORM_V ? cp.fd : null;   // v56: their Nickel CB over the slot, Two-High's 2nd safety deep, the 3-4's extra LB standing up
+    var d = [mk(cp.def[0], 24.5, y0 + 1), cfd === "threefour" ? mk(cp.def[1], 28.5, y0 + 3) : mk(cp.def[1], 28.5, y0 + 1), mk(cp.def[2], 21, y0 + 5),
+             cfd === "nickel" ? mk(cp.def[3], 37, y0 + 6) : cfd === "twohigh" ? mk(cp.def[3], 36, y0 + 13) : mk(cp.def[3], 32, y0 + 5),
+             mk(cp.def[4], 6, y0 + 6), mk(cp.def[5], 47, y0 + 6), cfd === "twohigh" ? mk(cp.def[6], 17, y0 + 13) : mk(cp.def[6], 26.5, y0 + 14)];
     o.forEach(function (p, i) { var rt = P.qb ? (i === 0 ? P.rb : i === 1 ? P.lead : (P.r || {})[i]) : i === 1 && run ? P.rb : (P.r || {})[i]; p.route = rt ? rt.filter(function (w) { return w !== "stop"; }).map(function (w) { return [p.x + w[0], p.y + w[1]]; }) : null; p.stop = rt && rt[rt.length - 1] === "stop"; p.ri = 0; });
     if (g.v >= PS_V) (PS_CPU ? o.concat(d) : o).forEach(function (p) { p.fx = psLive(p.c); });   // v17: each player's play styles (o = your squad)
     if (P.qb && o[0].c) { var qc = o[0].c, qa = qc.at || {}; if (qa.pow == null || qa.elu == null) { var q2 = JSON.parse(JSON.stringify(qc)); q2.at = q2.at || {};   // a QB carrying on a designed run: power and elusiveness well below his rating unless he has them
@@ -1374,7 +1402,7 @@
     pair(5, 0); pair(6, 1);
     Object.keys(P.blk || {}).forEach(function (k) { pair(+k, +P.blk[k].slice(1)); });
     // man-coverage assignments and how far behind each defender reacts (route running vs coverage)
-    st.man = { 4: 2, 5: 3, 2: 4, 3: 1, 6: -1 };
+    st.man = cfd === "nickel" ? { 4: 2, 5: 3, 2: 1, 3: 4, 6: -1 } : cfd === "twohigh" ? { 4: 2, 5: 3, 2: 4, 3: -1, 6: -1 } : { 4: 2, 5: 3, 2: 4, 3: 1, 6: -1 };
     st.lag = {}; [2, 3, 4, 5, 6].forEach(function (di) { var oi = st.man[di]; st.lag[di] = oi >= 0 ? clamp(Math.round(4 + (A(o[oi].c, "route") - A(d[di].c, "cov")) / 8) + Math.round(pfx(o[oi], "sep") - pfx(d[di], "lagDn")), 1, 10) : 4; });
     st.v4 = g.v >= 4; st.v5 = g.v >= 5; st.v6 = g.v >= 6; st.v9 = g.v >= 9; st.v12 = g.v >= 12; st.v13 = g.v >= 13; st.v20 = g.v >= PASS_V; st.v21 = g.v >= PURSUIT_V; st.v22 = g.v >= FIRE_V; st.v27 = g.v >= DEF_V; st.v29 = g.v >= BAL_V; st.v33 = g.v >= PBAL_V; st.v40 = g.v >= DEEP_V; st.v41 = g.v >= DEEP2_V && g.v < COVER_V; st.v40 = st.v40 && g.v < COVER_V; st.v42 = g.v >= COVER_V; st.v43 = g.v >= OPEN_V; st.v44 = g.v >= IMPROV_V; st.rush = { 0: 1, 1: 1 };
     if (st.v27) for (var lk in st.lag) st.lag[lk] = Math.max(1, st.lag[lk] - V27_LAG);   // v27: man coverage reacts a beat sooner
@@ -1801,7 +1829,7 @@
   // ── ladder rewards (first win over each team), and small repeat-win Scoins ──
   function allStarTeam(T, v) { var teams = [], A = T.as; for (var q = A.from; q <= A.to; q++) teams.push(cpuTeam(q, v));
     var used = {}, best = function (side, j) { var pos = SLOTS[side][j], cand = [];
-        teams.forEach(function (t) { t[side].forEach(function (c, jj) { if (c && SLOTS[side][jj] === pos) cand.push(c); }); });
+        teams.forEach(function (t) { var cs = t.raw ? t.raw[side] : t[side]; cs.forEach(function (c, jj) { if (c && (t.raw ? c.pos : SLOTS[side][jj]) === pos) cand.push(c); }); });   // v56: by each player's own position
         cand.sort(function (a, b) { return b.ovr - a.ovr || (a.id < b.id ? -1 : 1); });
         for (var z = 0; z < cand.length; z++) { var key = cand[z].tm + "|" + cand[z].n; if (used[key]) continue; used[key] = 1;
           var c = JSON.parse(JSON.stringify(cand[z])); c.id = "as" + A.k + side[0] + j; c.ovr = Math.min(99, c.ovr + 3); for (var k in c.at) c.at[k] = Math.min(99, c.at[k] + 3); return c; } return null; };
@@ -2078,7 +2106,7 @@
     MYTHIC_V: MYTHIC_V, MY_PACK: MY_PACK, MY_DROP: MY_DROP, MY_ALLSTAR: MY_ALLSTAR, CONVERT_LEGENDS: CONVERT_LEGENDS, convertLegend: convertLegend, CRAFT_TOP: CRAFT_TOP, REPEAT_WIN: REPEAT_WIN, REPEAT_PER_DAY: REPEAT_PER_DAY, TRAIN_MAX: TRAIN_MAX, trained: trained, boosted: boosted,
     chemistry: chemistry, chemRatings: chemRatings, chemKey: chemKey, confOf: confOf, CONF: CONF, CHEM_V: CHEM_V, CHEM_TEAM: CHEM_TEAM, CHEM_CONF: CHEM_CONF, CHEM_DECADE: CHEM_DECADE, CHEM_MAX: CHEM_MAX, CHEM_BOOST: CHEM_BOOST, CHEM_INDY: CHEM_INDY,
     PLAYSTYLES: PLAYSTYLES, PS_V: PS_V, PS_PLUS: PS_PLUS, PS_SIM: PS_SIM, PS_LIVE: PS_LIVE, PS_RAR: PS_RAR, PS_ARCH: PS_ARCH, PS_CPU: PS_CPU, playStyles: playStyles, psLive: psLive, psSim: psSim,
-    krApply: krApply, PLAY_NAMES: PLAY_NAMES, pat: pat, patSetup2: patSetup2, patApply: patApply, settle: settle, fgNeed: fgNeed, kickNeed: kickNeed, RATE_V: RATE_V, CPUR_V: CPUR_V, DEF_V: DEF_V, CLOCK_V: CLOCK_V, PLAYCLK: PLAYCLK, BAL_V: BAL_V, BAL29: BAL29, FIFA_V: FIFA_V, FOLD_V: FOLD_V, LINKPT_V: LINKPT_V, CHEMFIX_V: CHEMFIX_V, PBAL_V: PBAL_V, PB33: PB33, LAYOUT_V: LAYOUT_V, LINKS35: LINKS35, FORM_V: FORM_V, LINKS36: LINKS36, PERF_V: PERF_V, ICON_V: ICON_V, OPPCHEM_V: OPPCHEM_V, oppChem: oppChem, DEEP_V: DEEP_V, PB40: PB40, DEEP2_V: DEEP2_V, PB41: PB41, COVER_V: COVER_V, PB42: PB42, OPEN_V: OPEN_V, IMPROV_V: IMPROV_V, PLAYS_V: PLAYS_V, POS_V: POS_V, ICE_V: ICE_V, STREAK_V: STREAK_V, FILL_V: FILL_V, COACH_V: COACH_V, FLINK_V: FLINK_V, LINKS51: LINKS51, LINK52_V: LINK52_V, LINKS52: LINKS52, LINK53_V: LINK53_V, LINKS53: LINKS53, LINK54_V: LINK54_V, LINKS54: LINKS54, LINK55_V: LINK55_V, LINKS55: LINKS55, FORMS: FORMS, formSlots: formSlots, crossFit: crossFit, NH_SECS: NH_SECS, ROSTERS49: ROSTERS49, STK48: STK48, ICE_O: ICE_O, ARC45: ARC45, LINKS30: LINKS30, chemFifa: chemFifa, chemKey30: chemKey30, chemDelta: chemDelta, chemCards: chemCards, RATE_W: RATE_W, RATE: RATE, rateOf: rateOf, ratedPick: ratedPick, PSTAT: PSTAT, ownStats: ownStats, PLAYSTYLES: PLAYSTYLES, PS_BY_POS: PS_BY_POS, bandOf: bandOf, rateFit: rateFit, starterStars: starterStars, starterKP: starterKP, STAR_POS: STAR_POS, buildPool: buildPool, kickers: kickers, WALKON: WALKON, KICK_V: KICK_V, ST_PACK: ST_PACK, specPool: specPool, SPEC: SPEC, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl, AI_V: AI_V, LINK_V: LINK_V, LINKS: LINKS, chemLinks: chemLinks, AI_LOOKS: AI_LOOKS, PASS_V: PASS_V, PASS_K: PASS_K, PURSUIT_V: PURSUIT_V, FIRE_V: FIRE_V };
+    krApply: krApply, PLAY_NAMES: PLAY_NAMES, pat: pat, patSetup2: patSetup2, patApply: patApply, settle: settle, fgNeed: fgNeed, kickNeed: kickNeed, RATE_V: RATE_V, CPUR_V: CPUR_V, DEF_V: DEF_V, CLOCK_V: CLOCK_V, PLAYCLK: PLAYCLK, BAL_V: BAL_V, BAL29: BAL29, FIFA_V: FIFA_V, FOLD_V: FOLD_V, LINKPT_V: LINKPT_V, CHEMFIX_V: CHEMFIX_V, PBAL_V: PBAL_V, PB33: PB33, LAYOUT_V: LAYOUT_V, LINKS35: LINKS35, FORM_V: FORM_V, LINKS36: LINKS36, PERF_V: PERF_V, ICON_V: ICON_V, OPPCHEM_V: OPPCHEM_V, oppChem: oppChem, DEEP_V: DEEP_V, PB40: PB40, DEEP2_V: DEEP2_V, PB41: PB41, COVER_V: COVER_V, PB42: PB42, OPEN_V: OPEN_V, IMPROV_V: IMPROV_V, PLAYS_V: PLAYS_V, POS_V: POS_V, ICE_V: ICE_V, STREAK_V: STREAK_V, FILL_V: FILL_V, COACH_V: COACH_V, FLINK_V: FLINK_V, LINKS51: LINKS51, LINK52_V: LINK52_V, LINKS52: LINKS52, LINK53_V: LINK53_V, LINKS53: LINKS53, LINK54_V: LINK54_V, LINKS54: LINKS54, LINK55_V: LINK55_V, LINKS55: LINKS55, CFORM_V: CFORM_V, CPU_FORM: CPU_FORM, FORMS: FORMS, formSlots: formSlots, crossFit: crossFit, NH_SECS: NH_SECS, ROSTERS49: ROSTERS49, STK48: STK48, ICE_O: ICE_O, ARC45: ARC45, LINKS30: LINKS30, chemFifa: chemFifa, chemKey30: chemKey30, chemDelta: chemDelta, chemCards: chemCards, RATE_W: RATE_W, RATE: RATE, rateOf: rateOf, ratedPick: ratedPick, PSTAT: PSTAT, ownStats: ownStats, PLAYSTYLES: PLAYSTYLES, PS_BY_POS: PS_BY_POS, bandOf: bandOf, rateFit: rateFit, starterStars: starterStars, starterKP: starterKP, STAR_POS: STAR_POS, buildPool: buildPool, kickers: kickers, WALKON: WALKON, KICK_V: KICK_V, ST_PACK: ST_PACK, specPool: specPool, SPEC: SPEC, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl, AI_V: AI_V, LINK_V: LINK_V, LINKS: LINKS, chemLinks: chemLinks, AI_LOOKS: AI_LOOKS, PASS_V: PASS_V, PASS_K: PASS_K, PURSUIT_V: PURSUIT_V, FIRE_V: FIRE_V };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   root.BOWL8 = API;
 })(typeof window !== "undefined" ? window : globalThis);
