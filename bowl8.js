@@ -1844,6 +1844,7 @@
   function replayArcade(seed, me, cpu, log, v) {
     var g = newGame(seed, me, cpu, v), L = String(log || "").split(";").filter(Boolean), i = 0, guard = 0;
     while (!g.over && guard++ < 800) {
+      if (g.v >= COACH_V && g.pos === "cpu" && !g.needKO) { cpuDrive(g); continue; }   // their drive runs as soon as they have the ball, as on the page: a defense call logged after it is for the next drive
       if (g.v >= COACH_V) while (/^D[bzp]$/.test(L[i] || "")) g.dmode = L[i++].charAt(1);   // v50: your defense's call for their drives
       if (g.needKO) { if (L[i] === "Kn" || L[i] === "Ko") { kickChoice(g, L[i++].charAt(1)); g.onsideEv = null; continue; } break; }   // v61: your kickoff
       if (g.pos === "cpu") { cpuDrive(g); continue; }
