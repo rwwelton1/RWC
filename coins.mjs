@@ -415,7 +415,7 @@ for (const uid of b8users) {
       const shelf = Object.values(stock[tier] || {}).filter((p) => p && !p.own);
       for (let i = shelf.length; i < 3; i++) {
         const pid = `${tier}${NOW.toString(36)}${Math.random().toString(36).slice(2, 7)}`, cards = {};
-        BOWL8.rollPack(tier, `${uid}~${pid}~${i}`, prefer).forEach((c) => { cards[c.id] = c; });
+        BOWL8.rollPack(tier, `${uid}~${pid}~${i}`, prefer, undefined, undefined, undefined, LINK[uid]).forEach((c) => { cards[c.id] = c; });   // shelf packs lean toward the lineup too (the page can't rewrite them)
         up[`stock/${tier}/${pid}${i}`] = { tier, t: NOW, cards };
       }
     }
