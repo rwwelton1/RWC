@@ -205,6 +205,13 @@ export function makeFirebaseShim(db, { allow, dry, log, uid = "scorecery-server"
   };
 }
 
+// ── shared files the pages load: <script src="sccore.js?v=1">, pool.js, pool-football.js, ... ──
+// jsdom here doesn't fetch scripts, so these are run in the page first, in the page's own order.
+const SHARED_JS = /<script\s+src="((?:sccore|pool(?:-[a-z]+)?)\.js)(?:\?[^"]*)?"/g;
+export function sharedJsFor(html, dir = HERE) {
+  return [...String(html).matchAll(SHARED_JS)].map((m) => join(dir, m[1])).filter((p) => existsSync(p)).map((p) => readFileSync(p, "utf8"));
+}
+
 // ── run one pool page for one group, the way the hub's background refresh did ──────────
 export async function runPage({ db, html, gid, pid, year = null, fetchImpl = fetch, dry = false, log = console.log, verbose = false, timeout = PAGE_TIMEOUT, extraJs = [], settle = 0 }) {
   const { JSDOM, VirtualConsole } = await import("jsdom");
@@ -243,7 +250,7 @@ export async function runPage({ db, html, gid, pid, year = null, fetchImpl = fet
         win.navigator.vibrate = () => false;
         win.alert = noop; win.confirm = () => false; win.prompt = () => null;
         win.Notification = win.Notification || { permission: "denied", requestPermission: () => Promise.resolve("denied") };
-        for (const js of extraJs) { try { win.eval(js); } catch (e) { errors.push("helper script: " + e.message); } }
+        for (const js of extraJs.concat(sharedJsFor(html))) { try { win.eval(js); } catch (e) { errors.push("helper script: " + e.message); } }
       },
     });
     resolve();
@@ -373,7 +380,7 @@ export async function runPsPage({ db, html, sport, fetchImpl = fetch, dry = fals
       for (const k of ["IntersectionObserver", "ResizeObserver"]) win[k] = win[k] || class { observe() {} unobserve() {} disconnect() {} };
       win.scrollTo = noop; win.Element.prototype.scrollIntoView = noop; win.HTMLCanvasElement.prototype.getContext = () => null;
       win.navigator.vibrate = () => false; win.alert = noop; win.confirm = () => false; win.prompt = () => null;
-      for (const js of extraJs) { try { win.eval(js); } catch (e) { errors.push("helper script: " + e.message); } }
+      for (const js of extraJs.concat(sharedJsFor(html))) { try { win.eval(js); } catch (e) { errors.push("helper script: " + e.message); } }
     },
   });
   const win = dom.window, wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -423,13 +430,11 @@ async function main() {
     if (!r.ok) return []; return Object.keys((await r.json()) || {});
   }
 
-  // The pages need the shared helpers in sccore.js (the browser loads it from <head>; jsdom here doesn't).
-  const extraJs = existsSync(join(HERE, "sccore.js")) ? [readFileSync(join(HERE, "sccore.js"), "utf8")] : [];
   // `node poolrefresh.mjs ps`: refresh the Prophescore sport pages instead of the pools.
   if (process.argv.includes("ps")) {
     const pp = {};
     const fp = join(HERE, PS_FILE); if (existsSync(fp)) { const html = readFileSync(fp, "utf8"); for (const sp of Object.keys(PS_PAGES)) pp[sp] = html; }
-    const r = await refreshProphescore({ db, pages: pp, dry: DRY, extraJs });
+    const r = await refreshProphescore({ db, pages: pp, dry: DRY });
     if (!DRY) await db.ref("ops/health/psrefresh").set({ t: Date.now(), done: r.done, fails: r.fails }).catch(() => {});
     await admin.app().delete().catch(() => {});
     process.exit(0);
@@ -437,7 +442,9 @@ async function main() {
   // Pool pages present in this checkout.
   const pages = {};
   for (const [pid, p] of Object.entries(POOLS)) { const f = join(HERE, p.page); if (existsSync(f)) pages[pid] = readFileSync(f, "utf8"); }
-  // scorecery.js (theme and app shell) isn't loaded: the refresh doesn't need it. sccore.js is (above).
+  // scorecery.js (theme and app shell) isn't loaded: the refresh doesn't need it. The shared files the
+  // pages can't work without (sccore.js, pool*.js) are run in each page by runPage/runPsPage.
+  const extraJs = [];
   if (!Object.keys(pages).length) { console.log("No pool pages in this checkout; nothing to refresh."); process.exit(0); }
   console.log(`Pool pages here: ${Object.keys(pages).join(", ")}${DRY ? " (dry run)" : ""}`);
 
