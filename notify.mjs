@@ -1,5 +1,5 @@
-// Scorecery notification sender. Runs every 30 minutes from GitHub Actions
-// (.github/workflows/notify.yml). Reads Firebase, works out who needs a nudge,
+// Scorecery notification sender. Runs every 5 minutes from GitHub Actions
+// (.github/workflows/pass.yml). Reads Firebase, works out who needs a nudge,
 // and sends web push notifications to the phones players turned them on for.
 //
 // Players choose categories in the Profile tab (users/<uid>/notify/<category> = false to mute):

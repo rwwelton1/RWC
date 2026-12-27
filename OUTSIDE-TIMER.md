@@ -1,8 +1,8 @@
 # Running the background jobs from an outside timer
 
-GitHub's own schedule often runs hours late, so today the jobs run in a loop that restarts
-itself (notify.yml). A free outside timer is steadier: it starts one short pass every
-5 minutes (pass.yml), and nothing has to keep itself alive.
+GitHub's own schedule often runs hours late, so a free outside timer starts one short pass
+of the background jobs every 5 minutes (pass.yml). Nothing has to keep itself alive.
+This is how the jobs run now; the old self-restarting loop (notify.yml) was removed on Dec 27, 2026.
 
 You need two things, both in your own accounts.
 
@@ -29,20 +29,14 @@ You need two things, both in your own accounts.
    - Request body: `{"ref":"main"}`
 2. Save. GitHub answers each start with "204 No Content", which means it worked.
 
-## 3. Switch over
+## 3. Check it
 
-1. GitHub → Actions → Scorecery notifications → "..." → Disable workflow. The loop stops
-   within 5 minutes. (pass.yml skips itself while the loop is still on, so alerts never go
-   out twice.)
-2. Within 10 minutes, Actions shows "Scorecery single pass" runs every 5 minutes, and the
-   owner's Me tab (Settings → Background jobs) shows the jobs running.
-
-To go back: turn the timer off at cron-job.org and enable "Scorecery notifications" again.
+Within 10 minutes, Actions shows "Scorecery single pass" runs every 5 minutes, and the
+owner's Me tab (Settings → Background jobs) shows the jobs running. If the timer ever
+stops, turn it back on at cron-job.org (and make a new token if the old one expired).
 
 ## Cost
 - cron-job.org: free (it has no paid plan; jobs can run as often as every minute).
 - GitHub Actions: free while the RWC repository is public. If it were made private, a pass
   every 5 minutes would use far more than the free allowance (about 2,000 minutes a month)
   and would cost very roughly $50 to $100 a month.
-
-The timer only works once pass.yml is on GitHub (it goes up with the next push).
