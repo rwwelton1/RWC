@@ -607,22 +607,25 @@
       if (fit) return setRated(makeCard(seed + "d", fit.pos, bandOf(rateOf(fit))), fit); }
     return putPlayer(makeCard(seed + "d", p.pos, rar), p); }
   // three players to choose from after a win (the first is the one older pages gave)
-  // Team packs (Dec 27, 2026): trade in 5 bench players from one team and season, then pick 2 of 5 players off that team's roster.
+  // Team packs (Dec 27, 2026): trade in 5 bench players from one school (any seasons, pass133), then pick 2 of 5 players off that
+  // school's rosters, every season of it in the game.
   // Each of the 5 is Common or Rare, with a small Epic chance (TP_ODDS), so it adds up to a little under a Gold pack (at least
   // one Epic among the 5 choices about 9%, in a Gold pack 15%). If any of the 5 players you trade in is an Epic, the choices may be
   // Epics too (a strong team's roster is mostly Epics), but never a Legend or Mythic. avoid = "team|name" keys to leave out.
-  var TP_IN = 5, TP_SHOW = 5, TP_KEEP = 2, TP_ODDS = { e: .03, r: .40 };
-  function teamPackChoices(tm, seed, avoid, topIn) { var epicIn = topIn === "e"; buildPool(); var tp = TEAMPOOL[tm] || {}, all = [], out = [], r = rng(seed + "~tp"), skip = avoid || {};
-    Object.keys(tp).forEach(function (pos) { all = all.concat(tp[pos]); });
+  var TP_IN = 5, TP_SHOW = 5, TP_KEEP = 2, TP_ODDS = { e: .03, r: .50 };   // Ryan: about 10% for an Epic among the 5, half the choices Rare
+  function schoolTeams(sc) { buildPool(); return Object.keys(TEAMPOOL).filter(function (tid) { return !RETIRED[tid] && teamOf(tid) && schoolOf(teamOf(tid)) === sc; }); }
+  function schoolKey(tm) { return schoolOf(teamOf(tm)); }
+  function teamPackChoices(sc, seed, avoid, topIn) { var epicIn = topIn === "e"; buildPool(); var all = [], out = [], r = rng(seed + "~tp"), skip = avoid || {}, seenN = {};
+    schoolTeams(sc).forEach(function (tid) { var tp = TEAMPOOL[tid] || {}; Object.keys(tp).sort().forEach(function (pos) { tp[pos].forEach(function (p) { if (!seenN[p.n + "|" + p.pos]) { seenN[p.n + "|" + p.pos] = 1; all.push(p); } }); }); });
     all = all.filter(function (p) { return rateOf(p) <= RAR.e.ovr[1]; });   // never a Legend
-    var free = all.filter(function (p) { return !skip[p.team + "|" + p.n]; }); if (free.length < TP_SHOW) free = all;
+    var free = all.filter(function (p) { return !skip[p.n]; }); if (free.length < TP_SHOW) free = all;   // avoid: names you own from this school
     for (var i = 0; i < TP_SHOW && free.length; i++) { var q = r(), rar = q < TP_ODDS.e ? "e" : q < TP_ODDS.e + TP_ODDS.r ? "r" : "c", tries = rar === "e" ? ["e", "r", "c"] : epicIn ? (rar === "r" ? ["r", "c", "e"] : ["c", "r", "e"]) : rar === "r" ? ["r", "c"] : ["c", "r"], fit = null;   // trading in Commons and Rares: an Epic only on its own roll
       for (var ti = 0; ti < tries.length && !fit; ti++) fit = ratedPick(free, tries[ti], r);
       if (!fit) continue;
       free = free.filter(function (p) { return p !== fit; }); var c = setRated(makeCard(seed + "t" + i, fit.pos, bandOf(rateOf(fit))), fit); c.tp = 1; out.push(c); }
     return out; }
   // can this team make a team pack? (enough Commons and Rares on its roster for the pick)
-  function teamPackOk(tm, topIn) { buildPool(); var tp = TEAMPOOL[tm] || {}, n = 0; Object.keys(tp).forEach(function (pos) { tp[pos].forEach(function (p) { if (rateOf(p) <= (topIn === "e" ? RAR.e : RAR.r).ovr[1]) n++; }); }); return n >= TP_KEEP + 1; }
+  function teamPackOk(sc, topIn) { buildPool(); var n = 0; schoolTeams(sc).forEach(function (tid) { var tp = TEAMPOOL[tid] || {}; Object.keys(tp).forEach(function (pos) { tp[pos].forEach(function (p) { if (rateOf(p) <= (topIn === "e" ? RAR.e : RAR.r).ovr[1]) n++; }); }); }); return n >= TP_KEEP + 1; }
   function teamDrops(cpuId, seed, v) { var out = [], seen = {}, sfx = ["", "~b", "~c", "~d", "~e", "~f", "~g", "~h"];
     for (var i = 0; i < sfx.length && out.length < 3; i++) { var c = teamDrop(cpuId, seed + sfx[i], v); if (!c) continue; var k = c.tm + "|" + c.n; if (seen[k]) continue; seen[k] = 1; out.push(c); }
     if (v >= BAL_V && out.length < 3 && REAL) {   // v29: a team with few listed players fills the pick with its kicker and punter (Common or Rare ones only)
@@ -2441,7 +2444,7 @@
 
   var API = { schools: schools, schoolOf: schoolOf, FAV_SHARE: FAV_SHARE, rng: rng, SLOTS: SLOTS, POS: POS, AT: AT, RAR: RAR, CAPTAIN_OPTIONS: CAPTAIN_OPTIONS, PACKS: PACKS, ORDER: ORDER, makeCard: makeCard, makeCaptain: makeCaptain, rollPack: rollPack, sellValue: sellValue,
     teamRatings: teamRatings, CPU: CPU, cpuTeam: cpuTeam, OFF_PLAYS: OFF_PLAYS, DEF_PLAYS: DEF_PLAYS, MATCH: MATCH, newGame: newGame, runPlay: runPlay, fourth: fourth, cpu4th: cpu4th, cpuCall: cpuCall, replay: replay, fgDist: fgDist,
-    ladderReward: ladderReward, teamPackChoices: teamPackChoices, teamPackOk: teamPackOk, TP_IN: TP_IN, TP_SHOW: TP_SHOW, TP_KEEP: TP_KEEP, TP_ODDS: TP_ODDS, linkOf: linkOf, leanPack: leanPack, P_LINK: P_LINK, REAL: REAL, skinOf: skinOf, SKIN_REAL: SKIN_REAL, canCraft: canCraft, craft: craft, craftId: craftId, craftKey: craftKey, preferOf: preferOf, favor: favor, teamDrop: teamDrop, DROPS_PER_DAY: DROPS_PER_DAY, LADDER_N: LADDER_N, ALLSTARS: ALLSTARS, teamDrops: teamDrops, realize: realize, unrealize: unrealize, ROSTERS: ROSTERS, ARC: ARC, DIRS: DIRS, FW: FW, TICK: TICK, arcStart: arcStart, arcStep: arcStep, arcApply: arcApply, arcRun: arcRun, cpuDrive: cpuDrive, replayArcade: replayArcade, carrier: carrier, LEGENDS: LEGENDS, legendCard: legendCard, MYTHICS: MYTHICS, mythicCard: mythicCard, mythicOf: mythicOf, mythicsOf: mythicsOf, maybeMythic: maybeMythic,
+    ladderReward: ladderReward, teamPackChoices: teamPackChoices, teamPackOk: teamPackOk, schoolKey: schoolKey, schoolTeams: schoolTeams, TP_IN: TP_IN, TP_SHOW: TP_SHOW, TP_KEEP: TP_KEEP, TP_ODDS: TP_ODDS, linkOf: linkOf, leanPack: leanPack, P_LINK: P_LINK, REAL: REAL, skinOf: skinOf, SKIN_REAL: SKIN_REAL, canCraft: canCraft, craft: craft, craftId: craftId, craftKey: craftKey, preferOf: preferOf, favor: favor, teamDrop: teamDrop, DROPS_PER_DAY: DROPS_PER_DAY, LADDER_N: LADDER_N, ALLSTARS: ALLSTARS, teamDrops: teamDrops, realize: realize, unrealize: unrealize, ROSTERS: ROSTERS, ARC: ARC, DIRS: DIRS, FW: FW, TICK: TICK, arcStart: arcStart, arcStep: arcStep, arcApply: arcApply, arcRun: arcRun, cpuDrive: cpuDrive, replayArcade: replayArcade, carrier: carrier, LEGENDS: LEGENDS, legendCard: legendCard, MYTHICS: MYTHICS, mythicCard: mythicCard, mythicOf: mythicOf, mythicsOf: mythicsOf, maybeMythic: maybeMythic,
     MYTHIC_V: MYTHIC_V, MY_PACK: MY_PACK, MY_DROP: MY_DROP, MY_ALLSTAR: MY_ALLSTAR, CONVERT_LEGENDS: CONVERT_LEGENDS, convertLegend: convertLegend, CRAFT_TOP: CRAFT_TOP, REPEAT_WIN: REPEAT_WIN, REPEAT_PER_DAY: REPEAT_PER_DAY, TRAIN_MAX: TRAIN_MAX, trained: trained, boosted: boosted,
     chemistry: chemistry, chemRatings: chemRatings, chemKey: chemKey, confOf: confOf, CONF: CONF, CHEM_V: CHEM_V, CHEM_TEAM: CHEM_TEAM, CHEM_CONF: CHEM_CONF, CHEM_DECADE: CHEM_DECADE, CHEM_MAX: CHEM_MAX, CHEM_BOOST: CHEM_BOOST, CHEM_INDY: CHEM_INDY,
     PLAYSTYLES: PLAYSTYLES, PS_V: PS_V, PS_PLUS: PS_PLUS, PS_SIM: PS_SIM, PS_LIVE: PS_LIVE, PS_RAR: PS_RAR, PS_ARCH: PS_ARCH, PS_CPU: PS_CPU, playStyles: playStyles, psLive: psLive, psSim: psSim,
