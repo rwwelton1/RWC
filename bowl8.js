@@ -1219,7 +1219,7 @@
            option: { n: "Option", s: ["QB", "RB", "WR", "RB", "TE", "OL", "OL"] } },   // v62
     def: { base: { n: "Base", s: ["DL", "DL", "LB", "LB", "CB", "CB", "S"] }, nickel: { n: "Nickel", s: ["DL", "DL", "LB", "CB", "CB", "CB", "S"] }, goal: { n: "Goal Line", hide: 1, s: ["DL", "DL", "LB", "DL", "CB", "CB", "S"] },   // no longer offered (kept so games played in it still check)
            twohigh: { n: "Two-High", s: ["DL", "DL", "LB", "S", "CB", "CB", "S"] }, threefour: { n: "3-4", s: ["DL", "LB", "LB", "LB", "CB", "CB", "S"] },
-           bear: { n: "Bear", s: ["DL", "DL", "LB", "DL", "CB", "CB", "S"] } } };   // v62
+           bear: { n: "4-3", s: ["DL", "DL", "LB", "DL", "CB", "CB", "S"] } } };   // shown as 4-3 (Ryan); the key stays "bear" so saved games still check   // v62
   function formSlots(side, f) { var F = FORMS[side] && FORMS[side][f]; return F ? F.s : SLOTS[side]; }
   var CROSS = { "WR>TE": { block: ["ovr", -22], pow: ["ovr", -15] }, "TE>WR": { route: ["hands", -8], jump: ["pow", -5] },
                 "CB>LB": { tackle: ["ovr", -15], rush: ["ovr", -22] }, "DL>LB": { tackle: ["pow", 0], cov: ["ovr", -25] },
@@ -1328,15 +1328,15 @@
                  blitz: [{ n: "SAFETY FIRE", rush: [3], wt: .8 }] },
     threefour: { blitz: [{ n: "3-4 OVERLOAD", rush: [1, 2], man: { 3: 1 }, wt: 1 }, { n: "FIRE ZONE", zb: 1, wt: .8 }], stuff: [{ n: "3-4 PINCH", box8: 1, wt: .8 }],
                  man: [{ n: "3-4 COVER 1", robber: 1, wt: .6 }], zone: [{ n: "3-4 COVER 3", z: { 2: [14, 6], 3: [39, 6], 4: [8, 15], 5: [45, 15], 6: [26.5, 21] }, deepCB: 1, wt: .6 }] },
-    bear:      { stuff: [{ n: "BEAR PINCH", box8: 1, wt: 1 }], man: [{ n: "BEAR COVER 1", robber: 1, wt: .8 }, { n: "BEAR SPY", spy: 2, wt: .5 }],
-                 blitz: [{ n: "BEAR CROSS FIRE", agap: 1, wt: .9 }, { n: "BEAR EDGE FIRE", rush: [4], man: { 6: 2 }, wt: .5 }],
-                 zone: [{ n: "BEAR COVER 3", z: { 2: [14, 6], 3: [39, 6], 4: [8, 15], 5: [45, 15], 6: [26.5, 21] }, deepCB: 1, wt: .8 }] } };
+    bear:      { stuff: [{ n: "4-3 PINCH", box8: 1, wt: 1 }], man: [{ n: "4-3 COVER 1", robber: 1, wt: .8 }, { n: "4-3 SPY", spy: 2, wt: .5 }],
+                 blitz: [{ n: "4-3 CROSS FIRE", agap: 1, wt: .9 }, { n: "4-3 EDGE FIRE", rush: [4], man: { 6: 2 }, wt: .5 }],
+                 zone: [{ n: "4-3 COVER 3", z: { 2: [14, 6], 3: [39, 6], 4: [8, 15], 5: [45, 15], 6: [26.5, 21] }, deepCB: 1, wt: .8 }] } };
   var FD_LEAN = { nickel: { zone: .8, man: .4, stuff: -.6 }, twohigh: { zone: 1, blitz: -.3, stuff: -.5 }, threefour: { blitz: 1 }, bear: { stuff: 1, blitz: .5, zone: -.5 } };
   var FDM = {   // your Aggressive (z) and Prevent (p) in each formation; Base keeps DMODE
     nickel:    { z: { n: "Nickel Fire", call: "blitz", sackUp: .035, shortCompDn: .02, bigPassDn: -.02, bigRunDn: -.03 }, p: { n: "Dime Prevent", call: "zone", bigPassDn: .05, bigRunDn: .02, compDn: -.05, runDn: -.5 } },
     twohigh:   { z: { n: "Safety Fire", call: "blitz", sackUp: .03, bigPassDn: -.01, bigRunDn: -.02 }, p: { n: "Cover 4", call: "zone", bigPassDn: .06, deepCompDn: .03, bigRunDn: .03, compDn: -.05, runDn: -.4 } },
     threefour: { z: { n: "Zone Blitz", call: "blitz", sackUp: .035, intUp: .008, bigPassDn: -.02, bigRunDn: -.02 }, p: { n: "3-4 Drop", call: "zone", bigPassDn: .04, bigRunDn: .03, compDn: -.05, runDn: -.4 } },
-    bear:      { z: { n: "Bear Pinch", call: "blitz", sackUp: .03, runDn: .4, bigRunDn: .01, bigPassDn: -.04 }, p: { n: "Bear Cover 3", call: "zone", bigPassDn: .03, bigRunDn: .04, compDn: -.06, runDn: -.1 } } };
+    bear:      { z: { n: "4-3 Pinch", call: "blitz", sackUp: .03, runDn: .4, bigRunDn: .01, bigPassDn: -.04 }, p: { n: "4-3 Cover 3", call: "zone", bigPassDn: .03, bigRunDn: .04, compDn: -.06, runDn: -.1 } } };
   var CPU_PN = {
     pro:    { inside: ["HB Dive", "Iso", "Lead Draw"], outside: ["Toss Crack", "Stretch", "Pro Counter"], slant: ["Slants", "Y Cross", "Hitch Seam"], screen: ["RB Screen"], pa: ["Play Action Cross", "Shallow Post", "TE Corner"], deep: ["Go Routes", "Double Post"] },
     spread: { inside: ["Inside Zone", "Spread Draw"], outside: ["Jet Sweep", "Stretch"], slant: ["Stick", "Slot Out", "Mesh Spot"], screen: ["Bubble Screen", "Quick Screen"], pa: ["Slot Fade", "Play Action"], deep: ["Four Verts", "Go Routes"] },
