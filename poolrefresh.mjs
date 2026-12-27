@@ -352,7 +352,7 @@ export async function refreshAll({ db, keys, pages, extraJs = [], now = Date.now
 // One page serves every sport (ps.html?sport=nfl ...).
 export const PS_FILE = "ps.html";
 export const PS_PAGES = { nfl: "ps.html?sport=nfl", cfb: "ps.html?sport=cfb", cbb: "ps.html?sport=cbb", nhl: "ps.html?sport=nhl", epl: "ps.html?sport=epl" };
-export async function runPsPage({ db, html, sport, fetchImpl = fetch, dry = false, log = console.log, timeout = 60e3 }) {
+export async function runPsPage({ db, html, sport, fetchImpl = fetch, dry = false, log = console.log, timeout = 60e3, extraJs = [] }) {
   const { JSDOM, VirtualConsole } = await import("jsdom");
   const allow = (p) => p === `ps/now/${sport}` || p.startsWith(`ps/${sport}/`);
   const shim = makeFirebaseShim(db, { allow, dry, log: () => {} });
@@ -373,6 +373,7 @@ export async function runPsPage({ db, html, sport, fetchImpl = fetch, dry = fals
       for (const k of ["IntersectionObserver", "ResizeObserver"]) win[k] = win[k] || class { observe() {} unobserve() {} disconnect() {} };
       win.scrollTo = noop; win.Element.prototype.scrollIntoView = noop; win.HTMLCanvasElement.prototype.getContext = () => null;
       win.navigator.vibrate = () => false; win.alert = noop; win.confirm = () => false; win.prompt = () => null;
+      for (const js of extraJs) { try { win.eval(js); } catch (e) { errors.push("helper script: " + e.message); } }
     },
   });
   const win = dom.window, wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -391,14 +392,14 @@ export async function runPsPage({ db, html, sport, fetchImpl = fetch, dry = fals
     return { ok: true, writes: shim.writes, errors };
   } finally { shim.detach(); try { win.close(); } catch {} }
 }
-export async function refreshProphescore({ db, pages, dry = false, fetchImpl = fetch, log = console.log, now = Date.now() }) {
+export async function refreshProphescore({ db, pages, dry = false, fetchImpl = fetch, log = console.log, now = Date.now(), extraJs = [] }) {
   let done = 0, fails = 0;
   for (const [sport, html] of Object.entries(pages)) {
     const n = (await db.ref(`ps/now/${sport}`).once("value")).val();
     if (n && now - (Number(n.t) || 0) < 12 * 60e3) { log(`ps ${sport}: updated ${Math.round((now - n.t) / 60e3)} min ago by a visitor; skipped`); continue; }
     const t = Date.now();
     try {
-      const r = await runPsPage({ db, html, sport, dry, fetchImpl, log });
+      const r = await runPsPage({ db, html, sport, dry, fetchImpl, log, extraJs });
       log(`ps ${sport}: ${r.ok ? "done" : "incomplete"}, ${r.writes.length} writes, ${((Date.now() - t) / 1000).toFixed(1)} s${r.errors.length ? `, ${r.errors.length} page errors` : ""}`);
       if (r.ok) done++; else fails++;
     } catch (e) { fails++; log(`::warning title=Prophescore refresh::${sport}: ${e.message}`); }
@@ -422,11 +423,13 @@ async function main() {
     if (!r.ok) return []; return Object.keys((await r.json()) || {});
   }
 
+  // The pages need the shared helpers in sccore.js (the browser loads it from <head>; jsdom here doesn't).
+  const extraJs = existsSync(join(HERE, "sccore.js")) ? [readFileSync(join(HERE, "sccore.js"), "utf8")] : [];
   // `node poolrefresh.mjs ps`: refresh the Prophescore sport pages instead of the pools.
   if (process.argv.includes("ps")) {
     const pp = {};
     const fp = join(HERE, PS_FILE); if (existsSync(fp)) { const html = readFileSync(fp, "utf8"); for (const sp of Object.keys(PS_PAGES)) pp[sp] = html; }
-    const r = await refreshProphescore({ db, pages: pp, dry: DRY });
+    const r = await refreshProphescore({ db, pages: pp, dry: DRY, extraJs });
     if (!DRY) await db.ref("ops/health/psrefresh").set({ t: Date.now(), done: r.done, fails: r.fails }).catch(() => {});
     await admin.app().delete().catch(() => {});
     process.exit(0);
@@ -434,8 +437,7 @@ async function main() {
   // Pool pages present in this checkout.
   const pages = {};
   for (const [pid, p] of Object.entries(POOLS)) { const f = join(HERE, p.page); if (existsSync(f)) pages[pid] = readFileSync(f, "utf8"); }
-  // scorecery.js (theme and app shell) isn't loaded: the refresh doesn't need it.
-  const extraJs = [];
+  // scorecery.js (theme and app shell) isn't loaded: the refresh doesn't need it. sccore.js is (above).
   if (!Object.keys(pages).length) { console.log("No pool pages in this checkout; nothing to refresh."); process.exit(0); }
   console.log(`Pool pages here: ${Object.keys(pages).join(", ")}${DRY ? " (dry run)" : ""}`);
 
