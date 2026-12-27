@@ -114,7 +114,7 @@
   //      3 = today's odds but before Mythics, when a Legend pull could be a named Legend). Any old value uses named Legends.
   // captainPos: optional "QB" | "RB" | "WR" for starter pack captain selection
   // favSchool: optional school name (e.g. "Wake Forest"). 3 of the 16 starters, the star included when he is from there, come from it.
-  function rollPack(tier, seed, prefer, old, captainPos, favSchool) {
+  function rollPack(tier, seed, prefer, old, captainPos, favSchool, link) {
     var T0 = PACKS[tier], T = old === 2 && T0.odds2 ? { cards: T0.cards, odds: T0.odds2, min: T0.min2 } : old && old !== 3 && T0.odds1 ? { cards: T0.cards, odds: T0.odds1, min: T0.min1 } : T0, r = rng(seed + "~pack"), out = [], lift = old ? maybeLegend : maybeMythic;
     if (tier === "starter") {
       var all = SLOTS.off.concat(SLOTS.def);
@@ -162,6 +162,7 @@
       out.forEach(function (c, i) { if (ORDER.indexOf(c.r) > ORDER.indexOf(out[best].r)) best = i; });
       if (ORDER.indexOf(out[best].r) < floor) { out[best] = lift(makeCard(seed + "c" + best + "g", out[best].pos, T.min), seed + "c" + best + "g"); if (!out[best].lg && !out[best].my) { if (old) realize(out[best], out[best].id); else rateFit(out[best], out[best].id); } }
     }
+    if (link && !old) out.forEach(function (c) { linkPick(c, link); });   // a Common or Rare now and then from a school your starters play for
     if (prefer && prefer.length) out.forEach(function (c) { if (old) favor(c, prefer); else favorRated(c, prefer); });
     if (!old) { var seenP = {}; out = out.map(function (c, i) { if (!c || c.lg || c.my || !c.tm) return c; var key = c.tm + "|" + c.n;   // no player twice in one pack
       if (seenP[key]) { var u = makeCard(seed + "c" + i + "u", c.pos, c.r); rateFit(u, u.id, function (p) { return !seenP[p.team + "|" + p.n]; }); if (u.tm && !seenP[u.tm + "|" + u.n]) c = u; }
@@ -567,7 +568,21 @@
   // Undo realize() on a stored card that remembers its made-up identity.
   // Owned players come up more often (30% of non-Legend cards, same position). Names only, never stats.
   var P_OWN = 0.25;
-  var P_OWN_R = 0.05;   // new rated packs (Dec 21, 2026): owned players come up about half as often as before (27% of cards -> 13%)
+  var P_OWN_R = 0.05;
+  // Packs lean a little toward your lineup (Dec 27, 2026): about 1 in 4 Commons and Rares is a player from a school one of your
+  // starters on that side of the ball plays for, so he can link green. Epics, Legends and Mythics, kickers and punters are never
+  // touched, and the card keeps its rarity. linkOf(starters) gives { off: {school: 1}, def: {...}, names: {...} }.
+  var P_LINK = 0.25;
+  function linkOf(cards) { var o = { off: {}, def: {}, names: {}, n: 0 }; (cards || []).forEach(function (c) { if (!c || !c.tm || !POS[c.pos]) return; var sd = POS[c.pos].side; if (sd !== "off" && sd !== "def") return;
+      var sc = schoolOf(teamOf(c.tm)); if (!sc) return; o[sd][sc] = 1; o.names[c.tm + "|" + c.n] = 1; o.n++; }); return o; }
+  function linkPick(c, link) { if (!c || c.lg || c.my || !link || !link.n || (c.r !== "c" && c.r !== "r") || !POS[c.pos]) return c; var sd = POS[c.pos].side, S = link[sd]; if (!S) return c;
+    var r = rng(c.id + "~link"); if (r() >= P_LINK) return c; if (S[schoolOf(teamOf(c.tm))]) return c;   // already one of theirs
+    var p = ratedPick((buildPool()[c.pos] || []).filter(function (q) { return S[schoolOf(teamOf(q.team))] && !link.names[q.team + "|" + q.n]; }), c.r, r);
+    return p ? setRated(c, p) : c; }
+  // the same lean on a pack that was rolled earlier (the shop's shelf), as it is opened: returns a new cards object
+  function leanPack(cards, link) { var out = {}, seen = {}; if (!cards) return cards; Object.keys(cards).forEach(function (k) { var c = cards[k]; if (c && c.tm) seen[c.tm + "|" + c.n] = 1; });
+    Object.keys(cards).forEach(function (k) { var c = cards[k]; if (!c) { out[k] = c; return; } var t = JSON.parse(JSON.stringify(c)), was = t.tm + "|" + t.n; linkPick(t, link); var now = t.tm + "|" + t.n;
+      if (now !== was && seen[now]) t = c; else if (now !== was) { seen[now] = 1; } out[k] = t; }); return out; }   // new rated packs (Dec 21, 2026): owned players come up about half as often as before (27% of cards -> 13%)
   function putPlayer(c, p) { var T = teamOf(p.team); c.n = p.n; c.num = p.num; c.home = T ? T.n : ""; c.tm = p.team; if (p.arch && POS[c.pos].arch.indexOf(p.arch) >= 0) c.arch = p.arch;
     if (T) c.look = { skin: c.look ? c.look.skin : 0, kit: T.kit, hair: c.look ? c.look.hair : 0 }; return c; }
   function preferOf(cards) { buildPool(); var out = [], seen = {}; (cards || []).forEach(function (c) { if (!c || c.lg || c.my || !c.tm || !c.n) return; var k = c.tm + "|" + c.n + "|" + c.pos; if (seen[k]) return;
@@ -2410,7 +2425,7 @@
 
   var API = { schools: schools, schoolOf: schoolOf, FAV_SHARE: FAV_SHARE, rng: rng, SLOTS: SLOTS, POS: POS, AT: AT, RAR: RAR, CAPTAIN_OPTIONS: CAPTAIN_OPTIONS, PACKS: PACKS, ORDER: ORDER, makeCard: makeCard, makeCaptain: makeCaptain, rollPack: rollPack, sellValue: sellValue,
     teamRatings: teamRatings, CPU: CPU, cpuTeam: cpuTeam, OFF_PLAYS: OFF_PLAYS, DEF_PLAYS: DEF_PLAYS, MATCH: MATCH, newGame: newGame, runPlay: runPlay, fourth: fourth, cpu4th: cpu4th, cpuCall: cpuCall, replay: replay, fgDist: fgDist,
-    ladderReward: ladderReward, REAL: REAL, skinOf: skinOf, SKIN_REAL: SKIN_REAL, canCraft: canCraft, craft: craft, craftId: craftId, craftKey: craftKey, preferOf: preferOf, favor: favor, teamDrop: teamDrop, DROPS_PER_DAY: DROPS_PER_DAY, LADDER_N: LADDER_N, ALLSTARS: ALLSTARS, teamDrops: teamDrops, realize: realize, unrealize: unrealize, ROSTERS: ROSTERS, ARC: ARC, DIRS: DIRS, FW: FW, TICK: TICK, arcStart: arcStart, arcStep: arcStep, arcApply: arcApply, arcRun: arcRun, cpuDrive: cpuDrive, replayArcade: replayArcade, carrier: carrier, LEGENDS: LEGENDS, legendCard: legendCard, MYTHICS: MYTHICS, mythicCard: mythicCard, mythicOf: mythicOf, mythicsOf: mythicsOf, maybeMythic: maybeMythic,
+    ladderReward: ladderReward, linkOf: linkOf, leanPack: leanPack, P_LINK: P_LINK, REAL: REAL, skinOf: skinOf, SKIN_REAL: SKIN_REAL, canCraft: canCraft, craft: craft, craftId: craftId, craftKey: craftKey, preferOf: preferOf, favor: favor, teamDrop: teamDrop, DROPS_PER_DAY: DROPS_PER_DAY, LADDER_N: LADDER_N, ALLSTARS: ALLSTARS, teamDrops: teamDrops, realize: realize, unrealize: unrealize, ROSTERS: ROSTERS, ARC: ARC, DIRS: DIRS, FW: FW, TICK: TICK, arcStart: arcStart, arcStep: arcStep, arcApply: arcApply, arcRun: arcRun, cpuDrive: cpuDrive, replayArcade: replayArcade, carrier: carrier, LEGENDS: LEGENDS, legendCard: legendCard, MYTHICS: MYTHICS, mythicCard: mythicCard, mythicOf: mythicOf, mythicsOf: mythicsOf, maybeMythic: maybeMythic,
     MYTHIC_V: MYTHIC_V, MY_PACK: MY_PACK, MY_DROP: MY_DROP, MY_ALLSTAR: MY_ALLSTAR, CONVERT_LEGENDS: CONVERT_LEGENDS, convertLegend: convertLegend, CRAFT_TOP: CRAFT_TOP, REPEAT_WIN: REPEAT_WIN, REPEAT_PER_DAY: REPEAT_PER_DAY, TRAIN_MAX: TRAIN_MAX, trained: trained, boosted: boosted,
     chemistry: chemistry, chemRatings: chemRatings, chemKey: chemKey, confOf: confOf, CONF: CONF, CHEM_V: CHEM_V, CHEM_TEAM: CHEM_TEAM, CHEM_CONF: CHEM_CONF, CHEM_DECADE: CHEM_DECADE, CHEM_MAX: CHEM_MAX, CHEM_BOOST: CHEM_BOOST, CHEM_INDY: CHEM_INDY,
     PLAYSTYLES: PLAYSTYLES, PS_V: PS_V, PS_PLUS: PS_PLUS, PS_SIM: PS_SIM, PS_LIVE: PS_LIVE, PS_RAR: PS_RAR, PS_ARCH: PS_ARCH, PS_CPU: PS_CPU, playStyles: playStyles, psLive: psLive, psSim: psSim,
