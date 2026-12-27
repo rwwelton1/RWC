@@ -754,7 +754,7 @@
     var T = CPU[i]; if (!T) return null;
     if (T.as) return allStarTeam(T, v);
     var my = v >= MYTHIC_V, cf = v >= CFORM_V && REAL, fo = "pro", fd = "base";
-    if (cf) { var pf = CPU_FORM[T.style] || {}; fo = cpuFormFit(T, "off", pf.o || "pro", my, v); fd = cpuFormFit(T, "def", pf.d || "base", my, v); }
+    if (cf) { var pf = (v >= FORM62_V ? CPU_FORM62 : CPU_FORM)[T.style] || {}; fo = cpuFormFit(T, "off", pf.o || "pro", my, v); fd = cpuFormFit(T, "def", pf.d || "base", my, v); }
     var SL = { off: cf ? formSlots("off", fo) : SLOTS.off, def: cf ? formSlots("def", fd) : SLOTS.def };
     var off = SL.off.map(function (p, j) { return cardAt("cpu~" + T.id + "~o" + j, p, T.ovr); });
     var def = SL.def.map(function (p, j) { return cardAt("cpu~" + T.id + "~d" + j, p, T.ovr); });
@@ -852,7 +852,7 @@
     var g = { seed: String(seed), plays: 0, log: [], calls: [], score: { me: 0, cpu: 0 }, drive: 0, drives: 8, ot: 0,
       teams: { me: me, cpu: cpu }, R: { me: me.R || teamRatings(me.off, me.def), cpu: cpu.R || teamRatings(cpu.off, cpu.def) },
       pos: "me", yd: 25, down: 1, togo: 10, over: false, need4th: false, st: {} };
-    if (v >= 3) { g.v = v >= ONSIDE_V ? ONSIDE_V : v >= TOUCH_V ? TOUCH_V : v >= DOG_V ? DOG_V : v >= FBAL_V ? FBAL_V : v >= CCOACH_V ? CCOACH_V : v >= CFORM_V ? CFORM_V : v >= LINK55_V ? LINK55_V : v >= LINK54_V ? LINK54_V : v >= LINK53_V ? LINK53_V : v >= LINK52_V ? LINK52_V : v >= FLINK_V ? FLINK_V : v >= COACH_V ? COACH_V : v >= FILL_V ? FILL_V : v >= STREAK_V ? STREAK_V : v >= ICE_V ? ICE_V : v >= POS_V ? POS_V : v >= PLAYS_V ? PLAYS_V : v >= IMPROV_V ? IMPROV_V : v >= OPEN_V ? OPEN_V : v >= COVER_V ? COVER_V : v >= DEEP2_V ? DEEP2_V : v >= DEEP_V ? DEEP_V : v >= OPPCHEM_V ? OPPCHEM_V : v >= ICON_V ? ICON_V : v >= PERF_V ? PERF_V : v >= FORM_V ? FORM_V : v >= LAYOUT_V ? LAYOUT_V : v >= PBAL_V ? PBAL_V : v >= CHEMFIX_V ? CHEMFIX_V : v >= LINKPT_V ? LINKPT_V : v >= FOLD_V ? FOLD_V : v >= FIFA_V ? FIFA_V : v >= BAL_V ? BAL_V : v >= CLOCK_V ? CLOCK_V : v >= DEF_V ? DEF_V : v >= CPUR_V ? CPUR_V : v >= RATE_V ? RATE_V : v >= KICK_V ? KICK_V : v >= LINK_V ? LINK_V : v >= FIRE_V ? FIRE_V : v >= PURSUIT_V ? PURSUIT_V : v >= PASS_V ? PASS_V : v >= AI_V ? AI_V : v >= 18 ? 18 : v >= 17 ? 17 : v >= 16 ? 16 : v >= 15 ? 15 : v >= 14 ? 14 : v >= 13 ? 13 : v >= 12 ? 12 : v >= 11 ? 11 : v >= 10 ? 10 : v >= 9 ? 9 : v >= 8 ? 8 : v >= 7 ? 7 : v >= 6 ? 6 : v >= 5 ? 5 : v >= 4 ? 4 : 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
+    if (v >= 3) { g.v = v >= FIX65_V ? FIX65_V : v >= MATCH_V ? MATCH_V : v >= PLAYBOOK_V ? PLAYBOOK_V : v >= FORM62_V ? FORM62_V : v >= ONSIDE_V ? ONSIDE_V : v >= TOUCH_V ? TOUCH_V : v >= DOG_V ? DOG_V : v >= FBAL_V ? FBAL_V : v >= CCOACH_V ? CCOACH_V : v >= CFORM_V ? CFORM_V : v >= LINK55_V ? LINK55_V : v >= LINK54_V ? LINK54_V : v >= LINK53_V ? LINK53_V : v >= LINK52_V ? LINK52_V : v >= FLINK_V ? FLINK_V : v >= COACH_V ? COACH_V : v >= FILL_V ? FILL_V : v >= STREAK_V ? STREAK_V : v >= ICE_V ? ICE_V : v >= POS_V ? POS_V : v >= PLAYS_V ? PLAYS_V : v >= IMPROV_V ? IMPROV_V : v >= OPEN_V ? OPEN_V : v >= COVER_V ? COVER_V : v >= DEEP2_V ? DEEP2_V : v >= DEEP_V ? DEEP_V : v >= OPPCHEM_V ? OPPCHEM_V : v >= ICON_V ? ICON_V : v >= PERF_V ? PERF_V : v >= FORM_V ? FORM_V : v >= LAYOUT_V ? LAYOUT_V : v >= PBAL_V ? PBAL_V : v >= CHEMFIX_V ? CHEMFIX_V : v >= LINKPT_V ? LINKPT_V : v >= FOLD_V ? FOLD_V : v >= FIFA_V ? FIFA_V : v >= BAL_V ? BAL_V : v >= CLOCK_V ? CLOCK_V : v >= DEF_V ? DEF_V : v >= CPUR_V ? CPUR_V : v >= RATE_V ? RATE_V : v >= KICK_V ? KICK_V : v >= LINK_V ? LINK_V : v >= FIRE_V ? FIRE_V : v >= PURSUIT_V ? PURSUIT_V : v >= PASS_V ? PASS_V : v >= AI_V ? AI_V : v >= 18 ? 18 : v >= 17 ? 17 : v >= 16 ? 16 : v >= 15 ? 15 : v >= 14 ? 14 : v >= 13 ? 13 : v >= 12 ? 12 : v >= 11 ? 11 : v >= 10 ? 10 : v >= 9 ? 9 : v >= 8 ? 8 : v >= 7 ? 7 : v >= 6 ? 6 : v >= 5 ? 5 : v >= 4 ? 4 : 3; g.q = 1; g.clk = QLEN; g.to = { me: 2, cpu: 2 }; g.drives = 9999; g.runoff = 0; g.needKR = true; g.yd = 0; }
     if (g.v >= MYTHIC_V && cpu && (!cpu.mv || (g.v >= CPUR_V) !== !!cpu.rv || (g.v >= POS_V) !== !!cpu.pv || (g.v >= FILL_V) !== !!cpu.fv || (g.v >= CFORM_V) !== !!cpu.cf) && cpu.id) { for (var ci = 0; ci < CPU.length; ci++) if (CPU[ci].id === cpu.id) break;   // v18: their Mythic, not a named Legend
       if (ci < CPU.length) { var T2 = cpuTeam(ci, g.v); cpu = Object.assign({}, cpu, { off: T2.off, def: T2.def, R: T2.R, mv: true, pv: g.v >= POS_V }); if (g.v >= CFORM_V) { cpu.cf = T2.cf; cpu.fo = T2.fo; cpu.fd = T2.fd; } if (g.v >= CPUR_V) { cpu.rv = true; if (T2.st) cpu.st = T2.st; } g.teams.cpu = cpu; g.R.cpu = cpu.R; } }
     if (g.v >= OPPCHEM_V && cpu && cpu.off) { cpu = g.teams.cpu = oppChem(cpu, g.v); g.R.cpu = cpu.R; g.cpuChem = cpu.chem; }   // v39: the opponent's chemistry
@@ -1017,6 +1017,7 @@
     w = { blitz: 1.5, man: 3, zone: 3.3, stuff: 1.5 };
     var P = aiPersona((T.id || defTeam) + "~d", Object.keys(w)); for (k in P) w[k] += P[k] * .8;
     if (style === "defense") { w.blitz += 1.5; w.man += .5; }
+    if (g.v >= PLAYBOOK_V && defTeam === "cpu" && FD_LEAN[T.fd]) { var FL = FD_LEAN[T.fd]; for (k in FL) w[k] += FL[k]; }   // v63: each formation leans to its own calls
     var pRun;   // how likely a run is here, as this defense reads it
     if (offTeam === "me") pRun = aiSitRun(g);
     else { var ow = aiOffWeights(g), rw = ow.inside + ow.outside, tw = 0; for (k in ow) tw += Math.max(.15, ow[k]); pRun = .7 * rw / tw + .3 * .42; }
@@ -1106,17 +1107,18 @@
     var defCall = defSide === "me" ? myCall : cpuCall(g, "def", r);
     if (!OFF_PLAYS[offCall] || !DEF_PLAYS[defCall]) return null;
     g.calls.push(myCall); g.plays++;
-    var P = OFF_PLAYS[offCall], RO = g.R[offSide], RD = g.R[defSide], m = MATCH[offCall][defCall];
+    var P = (g.v >= FIX65_V && OFF65[offCall]) || OFF_PLAYS[offCall], RO = g.R[offSide], RD = g.R[defSide], m = MATCH[offCall][defCall];
     var play = { off: offCall, def: defCall, side: offSide, kind: P.kind, from: g.yd, down: g.down, togo: g.togo, yards: 0, res: "gain" };
     var PO = g.ps ? g.ps[offSide] : {}, PD = g.ps ? g.ps[defSide] : {}, Q = function (o, k) { return o[k] || 0; };   // v17 play styles (all 0 before)
-    var DM = g.v >= COACH_V && defSide === "me" ? DMODE[g.dmode] : null;   // v50: your Blitz or Prevent
+    var DM = g.v >= COACH_V && defSide === "me" ? (g.v >= PLAYBOOK_V && FDM[g.teams.me.fd] && FDM[g.teams.me.fd][g.dmode]) || DMODE[g.dmode] : null;   // v50: your Blitz or Prevent (v63: your formation's version)
     var CT = g.v >= CCOACH_V && offSide === "cpu" ? cpuTempo(g) : null;   // v57: their tempo
     if (CT) play.tempo = CT;
+    if (g.v >= PLAYBOOK_V && offSide === "cpu") { var PN = (CPU_PN[g.teams.cpu.fo] || CPU_PN.pro)[offCall]; if (PN) play.pn = PN[Math.floor(rng(g.seed + "~pn" + g.plays)() * PN.length)]; }   // v63: their play's name (wording only)
     if (CT === "chew" && g.v >= DOG_V && rng(g.seed + "~dogc" + g.plays)() < DOG_P) { var bk = Math.min(5, Math.floor(g.yd / 2)); g.yd -= bk; g.togo += bk;   // v59: their delay of game
       play.res = "pen"; play.kind = "pen"; play.yards = -bk; play.text = "DELAY OF GAME, " + bk + " YARDS"; g.log.push(play); return fin(g, play); }
     if (CT === "nh" && g.v >= TOUCH_V && rng(g.seed + "~fsc" + g.plays)() < FS_P + FS_ROAD) { var bf = Math.min(5, Math.floor(g.yd / 2)); g.yd -= bf; g.togo += bf;   // v60: their false start (the crowd)
       play.res = "pen"; play.kind = "pen"; play.yards = -bf; play.text = "FALSE START, " + bf + " YARDS"; g.log.push(play); return fin(g, play); }
-    if (DM) { if (rng(g.seed + "~dm" + g.plays)() < (CT === "nh" ? .3 : .65)) defCall = DM.call; var PD2 = {}, kk; for (kk in PD) PD2[kk] = PD[kk]; for (kk in DM) if (kk !== "call") PD2[kk] = (PD2[kk] || 0) + DM[kk]; PD = PD2; m = MATCH[offCall][defCall]; play.def = defCall; }
+    if (DM) { if (rng(g.seed + "~dm" + g.plays)() < (CT === "nh" ? .3 : .65)) defCall = DM.call; var PD2 = {}, kk; for (kk in PD) PD2[kk] = PD[kk]; for (kk in DM) if (kk !== "call" && kk !== "n") PD2[kk] = (PD2[kk] || 0) + DM[kk]; PD = PD2; m = MATCH[offCall][defCall]; play.def = defCall; }
     if (g.v >= TOUCH_V) { var RO2 = {}, RD2 = {}, k3; for (k3 in RO) RO2[k3] = RO[k3]; for (k3 in RD) RD2[k3] = RD[k3];   // v60
       if (offSide === "cpu") { g.fat.me = CT === "nh" ? g.fat.me + 1 : 0; var fz = Math.min(4, g.fat.me); RD2.rush -= fz; RD2.runD -= fz; RD2.cov -= fz >= 3 ? 2 : 0; }
       if (g.mo && g.mo.s === offSide) { RO2.pass += 2; RO2.run += 2; } if (g.mo && g.mo.s === defSide) { RD2.cov += 2; RD2.runD += 2; RD2.rush += 2; }
@@ -1141,7 +1143,7 @@
     return touchAfter(g, applyPlay(g, play), offSide, defSide);
   }
   function applyPlay(g, play) {
-    var offSide = play.side, defSide = other(offSide), P = OFF_PLAYS[play.off];
+    var offSide = play.side, defSide = other(offSide), P = (g.v >= FIX65_V && OFF65[play.off]) || OFF_PLAYS[play.off];
     spend(g, play.secs || 5);
     if (play.res === "fum" || play.res === "int") { play.text = (play.res === "int" ? "INTERCEPTED!" : "FUMBLE!"); g.log.push(play); endDrive(g, 100 - g.yd); return fin(g, play); }
     g.yd += play.yards;
@@ -1149,7 +1151,7 @@
     if (g.yd <= 0) { play.res = "safety"; g.score[defSide] += 2; play.text = "SAFETY!"; g.log.push(play); endDrive(g, "ko"); return fin(g, play); }
     if (play.res === "inc") play.text = "Incomplete";
     else if (play.res === "sack") play.text = "SACKED for " + (-play.yards);
-    else play.text = ((play.live && PLAY_NAMES[play.off]) || (P && P.n) || "Play") + " for " + play.yards + (play.yards === 1 || play.yards === -1 ? " yard" : " yards");
+    else play.text = ((play.live && PLAY_NAMES[play.off]) || play.pn || (P && P.n) || "Play") + " for " + play.yards + (play.yards === 1 || play.yards === -1 ? " yard" : " yards");
     if (play.yards >= g.togo && play.res !== "inc") { g.down = 1; g.togo = Math.min(10, 100 - g.yd); play.first = true; }
     else { g.down++; g.togo -= play.yards; if (play.res === "inc") g.togo += 0; }
     if (g.down > 4) { play.text += " · turnover on downs"; g.log.push(play); endDrive(g, 100 - g.yd); return fin(g, play); }
@@ -1213,9 +1215,11 @@
   //  Your defense on their drives: Base, Blitz or Prevent, logged as "Db" / "Dz" / "Dp".
   var COACH_V = 50, NH_SECS = 6;
   var FORMS = {
-    off: { pro: { n: "Pro Set", s: ["QB", "RB", "WR", "WR", "TE", "OL", "OL"] }, spread: { n: "Spread", s: ["QB", "RB", "WR", "WR", "WR", "OL", "OL"] }, heavy: { n: "Heavy", s: ["QB", "RB", "WR", "TE", "TE", "OL", "OL"] }, empty: { n: "Empty", s: ["QB", "WR", "WR", "WR", "TE", "OL", "OL"] } },
+    off: { pro: { n: "Pro Set", s: ["QB", "RB", "WR", "WR", "TE", "OL", "OL"] }, spread: { n: "Spread", s: ["QB", "RB", "WR", "WR", "WR", "OL", "OL"] }, heavy: { n: "Heavy", s: ["QB", "RB", "WR", "TE", "TE", "OL", "OL"] }, empty: { n: "Empty", s: ["QB", "WR", "WR", "WR", "TE", "OL", "OL"] },
+           option: { n: "Option", s: ["QB", "RB", "WR", "RB", "TE", "OL", "OL"] } },   // v62
     def: { base: { n: "Base", s: ["DL", "DL", "LB", "LB", "CB", "CB", "S"] }, nickel: { n: "Nickel", s: ["DL", "DL", "LB", "CB", "CB", "CB", "S"] }, goal: { n: "Goal Line", hide: 1, s: ["DL", "DL", "LB", "DL", "CB", "CB", "S"] },   // no longer offered (kept so games played in it still check)
-           twohigh: { n: "Two-High", s: ["DL", "DL", "LB", "S", "CB", "CB", "S"] }, threefour: { n: "3-4", s: ["DL", "LB", "LB", "LB", "CB", "CB", "S"] } } };
+           twohigh: { n: "Two-High", s: ["DL", "DL", "LB", "S", "CB", "CB", "S"] }, threefour: { n: "3-4", s: ["DL", "LB", "LB", "LB", "CB", "CB", "S"] },
+           bear: { n: "Bear", s: ["DL", "DL", "LB", "DL", "CB", "CB", "S"] } } };   // v62
   function formSlots(side, f) { var F = FORMS[side] && FORMS[side][f]; return F ? F.s : SLOTS[side]; }
   var CROSS = { "WR>TE": { block: ["ovr", -22], pow: ["ovr", -15] }, "TE>WR": { route: ["hands", -8], jump: ["pow", -5] },
                 "CB>LB": { tackle: ["ovr", -15], rush: ["ovr", -22] }, "DL>LB": { tackle: ["pow", 0], cov: ["ovr", -25] },
@@ -1279,6 +1283,67 @@
   //      time when nobody expects it and 12% when the other side does (trailing in the 4th), plus or minus up to about 10%
   //      for the kicker's accuracy. The ball ends up at the kicking team's own 45 to 48.
   var ONSIDE_V = 61, ONS_SURPRISE = .45, ONS_EXPECTED = .12, CPU_ONS_SURPRISE = .015;
+  // v62 (Ryan): two more formations. Option (QB, 2 RB, 1 WR, 1 TE, 2 OL): the 2nd WR spot becomes a 2nd back, split beside
+  //      the RB behind the QB. Its own plays are read options: the QB reads the defense and keeps it, gives the dive or
+  //      pitches it wide. Stronger running, weaker passing (one WR, and a back in the 2nd receiver's spot).
+  //      Bear (3 DL, 1 LB, 2 CB, 1 S): the 2nd LB spot becomes a 3rd DL, a nose tackle between the two. The LB takes the TE,
+  //      the CBs take the WRs, the nose reads the run from just off the ball and rushes on a pass (the RB stays in to
+  //      block him), so the middle of the field behind him is open.
+  //      Stops the run and gets home on the QB, but gives up the short pass and loses a cover man.
+  //      Option teams line up in the Option; power teams play the Bear.
+  var FORM62_V = 62;
+  var LINKS62 = { off: { option: [[2, 5], [5, 6], [6, 4], [2, 3], [4, 1], [5, 0], [6, 0], [3, 0], [0, 1]] },    // WR OL OL TE across, a back under each end, the QB between them
+                  def: { bear: [[6, 4], [6, 5], [6, 2], [4, 2], [5, 2], [2, 0], [2, 3], [2, 1], [0, 3], [3, 1]] } };   // the LB in the middle, linked to all three DL below him
+  // v63 (Ryan): a playbook for each formation. Your offense gets plays only that formation runs (v: 63 on each, so older
+  //      games never see them). Their defense gets looks of its own in each formation and leans to that formation's calls.
+  //      Your Aggressive and Prevent calls play out as that formation's version (FDM). Their drives name their plays after
+  //      their formation (wording only).
+  var PLAYBOOK_V = 63;
+  // v64 (Ryan): matchups and moves in a live play. One-on-ones follow the ratings more clearly: tackler against runner,
+  //      pass rusher against the QB in the pocket, receiver against his man and at the catch (and a real speed edge, 8 or more, is worth a
+  //      step either way), lineman against lineman. Even matchups play as before. A runner's cuts now chain: a cut made
+  //      soon after a juke (4 to 18 ticks) jukes again, up to 3 in a row, and elusive runners' jukes last longer and beat
+  //      more tacklers. The simulated drives are unchanged.
+  var MATCH_V = 64, M64 = { ctest: 240, tk: 80, sk: 110, cov: 6, blk: 150, shed: 1.4, spdGap: 8, chainLo: 4, chainHi: 18, chainMax: 3 };
+  // v65 (Ryan, "fix all five" from the test games): inside runs get their lanes (the linebackers read a beat longer and the
+  //      down linemen are held a little better on runs up the middle), the opponents' simulated drives gain a little less
+  //      (OFF65), Empty loses its extra receiver separation from the formation table (it keeps the slot lag), and on a screen
+  //      (a route that stays behind the line) the man covering the screen gets sold on the fake (3 ticks late).
+  var FIX65_V = 65;
+  var OFF65 = {
+    inside: { n: "Inside Run", kind: "run",  mean: 5,   sd: 3.5,  icon: "↑" },
+    outside:{ n: "Outside Run",kind: "run",  mean: 5.2, sd: 6.2,  icon: "↗" },
+    slant:  { n: "Slant",      kind: "pass", comp: .70, mean: 9,   sd: 5,  icon: "⤴" },
+    screen: { n: "Screen",     kind: "pass", comp: .80, mean: 6,   sd: 7,  icon: "↩" },
+    pa:     { n: "Play-Action",kind: "pass", comp: .56, mean: 15,  sd: 8,  icon: "⇢" },
+    deep:   { n: "Deep Bomb",  kind: "pass", comp: .35, mean: 33,  sd: 12, icon: "⇑" } };
+  function spdEdge(op, dp) { var gap = A(op.c, "spd") - A(dp.c, "spd"); return gap >= M64.spdGap ? 1 : gap <= -M64.spdGap ? -1 : 0; }
+  function jukeLen(c) { return clamp(BAL29.jukeT + Math.round((A(c, "elu") - 70) / 10), 3, 9); }
+  var FLOOKS = {   // Base keeps the looks it had
+    nickel:    { man: [{ n: "NICKEL PRESS", press: 1, wt: .6 }], zone: [{ n: "COVER 6", z: { 2: [22, 6], 3: [38, 9], 4: [8, 14], 5: [45, 8], 6: [17, 18] }, wt: .9 },
+                 { n: "NICKEL COVER 3", z: { 2: [16, 7], 3: [36, 7], 4: [8, 15], 5: [45, 15], 6: [26.5, 21] }, deepCB: 1, wt: .6 }],
+                 blitz: [{ n: "NICKEL FIRE", rush: [3], man: { 6: 4 }, wt: 1 }, { n: "SLOT CAT", rush: [2, 3], man: { 6: 4 }, wt: .6 }] },
+    twohigh:   { man: [{ n: "2-MAN UNDER", tight: [2], wt: .6 }, { n: "2-MAN PRESS", press: 1, wt: .5 }], zone: [{ n: "QUARTERS MATCH", z: { 2: [26.5, 6], 3: [38, 17], 4: [7, 7], 5: [46, 7], 6: [15, 17] }, wt: 1 },
+                 { n: "TAMPA 2", z: { 2: [26.5, 12], 3: [38, 16], 4: [8, 5], 5: [45, 5], 6: [15, 16] }, wt: .7 }],
+                 blitz: [{ n: "SAFETY FIRE", rush: [3], wt: .8 }] },
+    threefour: { blitz: [{ n: "3-4 OVERLOAD", rush: [1, 2], man: { 3: 1 }, wt: 1 }, { n: "FIRE ZONE", zb: 1, wt: .8 }], stuff: [{ n: "3-4 PINCH", box8: 1, wt: .8 }],
+                 man: [{ n: "3-4 COVER 1", robber: 1, wt: .6 }], zone: [{ n: "3-4 COVER 3", z: { 2: [14, 6], 3: [39, 6], 4: [8, 15], 5: [45, 15], 6: [26.5, 21] }, deepCB: 1, wt: .6 }] },
+    bear:      { stuff: [{ n: "BEAR PINCH", box8: 1, wt: 1 }], man: [{ n: "BEAR COVER 1", robber: 1, wt: .8 }, { n: "BEAR SPY", spy: 2, wt: .5 }],
+                 blitz: [{ n: "BEAR CROSS FIRE", agap: 1, wt: .9 }, { n: "BEAR EDGE FIRE", rush: [4], man: { 6: 2 }, wt: .5 }],
+                 zone: [{ n: "BEAR COVER 3", z: { 2: [14, 6], 3: [39, 6], 4: [8, 15], 5: [45, 15], 6: [26.5, 21] }, deepCB: 1, wt: .8 }] } };
+  var FD_LEAN = { nickel: { zone: .8, man: .4, stuff: -.6 }, twohigh: { zone: 1, blitz: -.3, stuff: -.5 }, threefour: { blitz: 1 }, bear: { stuff: 1, blitz: .5, zone: -.5 } };
+  var FDM = {   // your Aggressive (z) and Prevent (p) in each formation; Base keeps DMODE
+    nickel:    { z: { n: "Nickel Fire", call: "blitz", sackUp: .035, shortCompDn: .02, bigPassDn: -.02, bigRunDn: -.03 }, p: { n: "Dime Prevent", call: "zone", bigPassDn: .05, bigRunDn: .02, compDn: -.05, runDn: -.5 } },
+    twohigh:   { z: { n: "Safety Fire", call: "blitz", sackUp: .03, bigPassDn: -.01, bigRunDn: -.02 }, p: { n: "Cover 4", call: "zone", bigPassDn: .06, deepCompDn: .03, bigRunDn: .03, compDn: -.05, runDn: -.4 } },
+    threefour: { z: { n: "Zone Blitz", call: "blitz", sackUp: .035, intUp: .008, bigPassDn: -.02, bigRunDn: -.02 }, p: { n: "3-4 Drop", call: "zone", bigPassDn: .04, bigRunDn: .03, compDn: -.05, runDn: -.4 } },
+    bear:      { z: { n: "Bear Pinch", call: "blitz", sackUp: .03, runDn: .4, bigRunDn: .01, bigPassDn: -.04 }, p: { n: "Bear Cover 3", call: "zone", bigPassDn: .03, bigRunDn: .04, compDn: -.06, runDn: -.1 } } };
+  var CPU_PN = {
+    pro:    { inside: ["HB Dive", "Iso", "Lead Draw"], outside: ["Toss Crack", "Stretch", "Pro Counter"], slant: ["Slants", "Y Cross", "Hitch Seam"], screen: ["RB Screen"], pa: ["Play Action Cross", "Shallow Post", "TE Corner"], deep: ["Go Routes", "Double Post"] },
+    spread: { inside: ["Inside Zone", "Spread Draw"], outside: ["Jet Sweep", "Stretch"], slant: ["Stick", "Slot Out", "Mesh Spot"], screen: ["Bubble Screen", "Quick Screen"], pa: ["Slot Fade", "Play Action"], deep: ["Four Verts", "Go Routes"] },
+    heavy:  { inside: ["Heavy Iso", "Heavy Lead", "Heavy Counter"], outside: ["Heavy Toss", "Heavy Stretch"], slant: ["TE Delay", "Heavy Flats"], screen: ["RB Screen"], pa: ["Bootleg"], deep: ["Max Protect Shot", "Double TE Seam"] },
+    option: { inside: ["Fullback Dive", "Midline Option", "Zone Read", "Power Option"], outside: ["Option Right", "Option Left", "Speed Option", "Rocket Toss"], slant: ["Slants"], screen: ["Bubble Screen"], pa: ["Option Pass", "Option Boot"], deep: ["Go Routes"] } };
+  var CPU_FORM62 = { air: { o: "spread", d: "nickel" }, spread: { o: "spread", d: "nickel" }, dual: { o: "spread", d: "twohigh" },
+                     power: { o: "heavy", d: "bear" }, option: { o: "option", d: "base" }, defense: { o: "pro", d: "threefour" }, balanced: { o: "pro", d: "base" } };
   function onsideGo(g, kicker) { var rcv = other(kicker), exp = g.q === 4 && g.score[kicker] < g.score[rcv], K = g.kk && g.kk[kicker] ? g.kk[kicker].K : { acc: 70 };
     var pr = clamp((exp ? ONS_EXPECTED : ONS_SURPRISE) + (K.acc - 70) / 250, .04, .6), r = rng(g.seed + "~onk" + g.drive), rec = r() < pr, spot = 45 + Math.floor(r() * 4);
     g.needKR = false; g.needKO = false; g.down = 1; g.need4th = false;
@@ -1315,10 +1380,12 @@
   var FORM_FX = {
     off: { spread: { R: { pass: 3, run: -2, pro: -2 }, sim: { shortComp: .02, sackDn: -.01 }, live: { wr: { sep: 1, rteSpd: .03 }, qb: { pocket: -.03 }, rb: { brk: -.02 } } },
            heavy:  { R: { run: 3, pro: 3, pass: -2 }, sim: { runYds: .5, deepComp: .02 }, live: { wr: { rteSpd: -.02 }, qb: { pocket: .06 }, rb: { brk: .03 } } },
-           empty:  { R: { pass: 4, pro: -4 }, sim: { passComp: .02, sackDn: -.02 }, live: { wr: { sep: 1, hands: .01 }, qb: { pocket: -.09, carSpd: .03 } } } },
+           empty:  { R: { pass: 4, pro: -4 }, sim: { passComp: .02, sackDn: -.02 }, live: { wr: { sep: 1, hands: .01 }, qb: { pocket: -.09, carSpd: .03 } } },
+           option: { R: { run: 4, pass: -3 }, sim: { runYds: .6, bigRun: .02, passComp: -.02, deepComp: -.02 }, live: { wr: { rteSpd: -.02 }, qb: { carSpd: .03 }, rb: { brk: .02 } } } },
     def: { nickel:    { R: { cov: 4, rush: 2 }, sim: { shortCompDn: .03, runDn: -.4 }, live: { slot: { lagDn: 1 } } },
            twohigh:   { R: { cov: 2, rush: 1 }, sim: { bigPassDn: .05, deepCompDn: .04, runDn: -.3 }, live: { cb: { lagDn: 1 } } },
-           threefour: { R: { rush: 4, cov: 1 }, sim: { sackUp: .02, bigPassDn: -.02 }, live: { lb: { sackHit: .03 } } } } };
+           threefour: { R: { rush: 4, cov: 1 }, sim: { sackUp: .02, bigPassDn: -.02 }, live: { lb: { sackHit: .03 } } },
+           bear:      { R: { runD: 5, rush: 3, cov: -3 }, sim: { runDn: .6, bigRunDn: .02, sackUp: .01, shortCompDn: -.04, bigPassDn: -.02 }, live: { dl: { sackHit: .01 } } } } };
   function formR(R, fo, fd) { var o = {}, k; for (k in R) o[k] = R[k];
     [(FORM_FX.off[fo] || {}).R, (FORM_FX.def[fd] || {}).R].forEach(function (A) { for (var k2 in A || {}) o[k2] = Math.max(30, Math.min(99, (o[k2] || 0) + A[k2])); }); return o; }
   function formSim(ps, fo, fd) { var o = {}, k; for (k in ps || {}) o[k] = ps[k];
@@ -1327,7 +1394,7 @@
   function touchUp(g, st, o, d, P, call) { var T = g.teams, add = function (p, A) { if (!p || !p.c || !A) return; var fx = {}, k; for (k in p.fx || {}) fx[k] = p.fx[k]; for (k in A) fx[k] = (fx[k] || 0) + A[k]; p.fx = fx; }, lag = {};
     var W = WX_FX[g.wx]; if (W) { o.forEach(function (p) { add(p, W.live); }); if (W.live.carSpd) d.forEach(function (p) { add(p, { carSpd: W.live.carSpd }); }); }
     var fo = T.me.fo, fd = T.cpu.fd, wr = fo === "empty" ? [1, 2, 3, 4] : [2, 3, 4];
-    for (var di in st.man) { var oi = st.man[di]; if ((fo === "spread" || fo === "empty") && wr.indexOf(oi) >= 0) lag[di] = (lag[di] || 0) + 1; }
+    for (var di in st.man) { var oi = st.man[di]; if ((fo === "spread" || (fo === "empty" && !(g.v >= FIX65_V && oi === 4))) && wr.indexOf(oi) >= 0) lag[di] = (lag[di] || 0) + 1; }   // v65: Empty's lone TE no longer gets the extra step
     if (fd === "nickel") lag[3] = (lag[3] || 0) - 1; if (fd === "twohigh") { lag[4] = (lag[4] || 0) - 1; lag[5] = (lag[5] || 0) - 1; }
     var fz = Math.min(4, g.fat.cpu || 0); if (fz) { add(d[0], { sackHit: -.015 * fz, tackle: -.01 * fz }); add(d[1], { sackHit: -.015 * fz, tackle: -.01 * fz }); for (var q = 2; q < 7; q++) add(d[q], { tackle: -.01 * fz }); if (fz >= 3) [2, 3, 4, 5, 6].forEach(function (k) { lag[k] = (lag[k] || 0) + 1; }); }
     if (g.mo && g.mo.s === "me") o.forEach(function (p) { add(p, { hands: .01, acc: .02, brk: .02 }); }); else if (g.mo && g.mo.s === "cpu") d.forEach(function (p) { add(p, { tackle: .02, sackHit: .02 }); });
@@ -1335,8 +1402,9 @@
     if (st.fake && paHot(g.runs.me)) { lag[2] = (lag[2] || 0) + 2; lag[3] = (lag[3] || 0) + 2; }
     for (var k2 in lag) if (st.lag[k2] != null) st.lag[k2] = clamp(st.lag[k2] + lag[k2], 1, 10); }
   function formUp(g, o, d) { var T = g.teams, fo = T.me.fo, fd = T.cpu.fd, add = function (p, A) { if (!p || !p.c || !A) return; var fx = {}, k; for (k in p.fx || {}) fx[k] = p.fx[k]; for (k in A) fx[k] = (fx[k] || 0) + A[k]; p.fx = fx; };
-    var L = (FORM_FX.off[fo] || {}).live; if (L) { add(o[0], L.qb); add(o[1], fo === "empty" ? L.wr : L.rb); add(o[2], L.wr); add(o[3], L.wr); add(o[4], L.wr); }
-    var D = (FORM_FX.def[fd] || {}).live; if (D) { add(d[3], D.slot); add(d[4], D.cb); add(d[5], D.cb); add(d[1], D.lb); add(d[2], D.lb); add(d[3], D.lb); } }
+    var L = (FORM_FX.off[fo] || {}).live; if (L && fo === "empty" && g.v >= FIX65_V) L = { wr: {}, qb: L.qb };   // v65: Empty without the extra separation
+    if (L) { add(o[0], L.qb); add(o[1], fo === "empty" ? L.wr : L.rb); add(o[2], L.wr); add(o[3], fo === "option" ? L.rb : L.wr); add(o[4], L.wr); }
+    var D = (FORM_FX.def[fd] || {}).live; if (D) { add(d[3], D.slot); add(d[4], D.cb); add(d[5], D.cb); add(d[1], D.lb); add(d[2], D.lb); add(d[3], D.lb); if (D.dl) [0, 1, 3].forEach(function (k) { add(d[k], D.dl); }); } }
   function cpuTempo(g) { var lead = g.score.cpu - g.score.me, st = (g.teams.cpu || {}).style;
     if ((g.q === 4 && lead <= 0) || (g.q === 2 && g.clk <= 50)) return "nh";
     if ((g.q === 4 && lead > 0) || ((st === "power" || st === "option") && g.q >= 3 && lead > 0)) return "chew";
@@ -1365,7 +1433,7 @@
         good = function (c) { if (!c || c.id == null) return; N[c.id] = 0; delete C[c.id]; }, o = st.o, qb = o[0].c;
     if (!st.run && st.threw) { if (st.caught > 0 && res !== "int") { if (y >= 5) good(qb); good(o[st.caught].c); } else { bad(qb, 3, res === "int"); if (st.threw > 0) bad(o[st.threw].c, 2); } }
     else if (res === "sack") bad(qb, 3);
-    else if (res !== "safety") { var ru = o[st.car > 0 ? st.car : st.run && !st.qb ? 1 : 0].c; if (res === "fum" || y <= 1) bad(ru, 2, res === "fum"); else if (y >= 4) good(ru); }
+    else if (res !== "safety") { var ru = o[st.car > 0 ? st.car : st.run && !st.qb ? (st.hb || 1) : 0].c; if (res === "fum" || y <= 1) bad(ru, 2, res === "fum"); else if (y >= 4) good(ru); }
     for (k in F) { delete C[k]; N[k] = 0; } }
   function fireUp(g, o, d) {
     if (g.v >= ICE_V && g.ice) o.forEach(function (p) { if (!p.c || !g.ice[p.c.id] || (g.fire && g.fire[p.c.id])) return; var fx = {}, k; for (k in p.fx || {}) fx[k] = p.fx[k]; for (k in ICE_O) fx[k] = (fx[k] || 0) + ICE_O[k]; p.fx = fx; p.ice = 1; });
@@ -1380,7 +1448,7 @@
       if (st.caught > 0 && out.res !== "int") { if (!v27 || y >= 5) S.qb = (S.qb || 0) + 1; if (S.qb >= nQ) on(qb); var rc = o[st.caught].c, kr = "r" + rc.id; S[kr] = (S[kr] || 0) + 1; if (S[kr] >= nR || y >= big) on(rc); }
       else { S.qb = 0; off(qb); if (st.threw > 0) { var tg = o[st.threw].c; S["r" + tg.id] = 0; off(tg); } }
     } else if (out.res === "sack") { S.qb = 0; off(qb); }
-    else if (out.res !== "safety") { var ru = o[st.car > 0 ? st.car : st.run && !st.qb ? 1 : 0].c, ku = "u" + ru.id;
+    else if (out.res !== "safety") { var ru = o[st.car > 0 ? st.car : st.run && !st.qb ? (st.hb || 1) : 0].c, ku = "u" + ru.id;
       if (out.res === "fum" || y <= 1) { S[ku] = 0; off(ru); } else if (y >= 8) { S[ku] = (S[ku] || 0) + 1; if (S[ku] >= nR || y >= big) on(ru); } else if (v27) S[ku] = 0; }
     if (st.by >= 0 && (out.res === "sack" || out.res === "int" || (!v27 && st.run && y < 0))) on(st.d[st.by].c, FIRE_D_PLAYS);
     g.fireNew = nw; }
@@ -1446,7 +1514,69 @@
     // QB runs (qb: the quarterback keeps it on the rb path; the second spot leads on lead): any formation, the only runs in Empty
     qbDraw:  { run: 1, qb: 1, rb: [[0, -1], [0, 2], [-1, 6], [-1, 40]], lead: [[-1, 3], [-2, 8], "stop"], blk: { 4: "d3", 3: "d5", 2: "d2" } },
     qbPower: { run: 1, qb: 1, rb: [[3, -1], [6, 2], [7, 40]], lead: [[4, 1], [6, 4], "stop"], blk: { 4: "d3", 3: "d5", 2: "d2" } },
-    qbSneak: { run: 1, qb: 1, rb: [[0, 1], [0, 40]], lead: [[0, 2], "stop"], blk: { 4: "d2", 3: "d3", 2: "d4" } }
+    qbSneak: { run: 1, qb: 1, rb: [[0, 1], [0, 40]], lead: [[0, 2], "stop"], blk: { 4: "d2", 3: "d3", 2: "d4" } },
+    // v62 Option plays. opt: the QB reads the defense at the snap (run stuff or a blitz crashes inside: pitch it wide; man
+    // coverage leaves the edge empty: keep it; a zone: keep or give the dive, about half each). hb: who takes a handoff.
+    // The RB lines up behind the QB's right hip, the 2nd back behind his left; the WR flips to the right side for Option Right (wrR).
+    optR:    { fm: "option", run: 1, wrR: 1, opt: { pitch: { hb: 1, rb: [[4, -1], [12, 0], [17, 3], [17, 40]], blk: { 4: "d3", 3: "d2", 2: "d5" } },
+                                            keep: { qb: 1, rb: [[4, -.5], [8, 1], [10, 5], [10, 40]], lead: [[6, 0], [13, 2], "stop"], blk: { 4: "d3", 3: "d2", 2: "d5" } },
+                                            dive: { hb: 3, rb: [[2, 2], [3, 6], [3, 40]], blk: { 4: "d3", 1: "d2", 2: "d5" } } } },
+    optL:    { fm: "option", run: 1, teL: 1, opt: { pitch: { hb: 3, rb: [[-4, -1], [-12, 0], [-17, 3], [-17, 40]], blk: { 4: "d2", 1: "d3", 2: "d4" } },
+                                                   keep: { qb: 1, rb: [[-4, -.5], [-8, 1], [-10, 5], [-10, 40]], lead: [[-3, 2], "stop"], r: { 3: [[-6, 0], [-13, 2], "stop"] }, blk: { 4: "d2", 1: "d3", 2: "d4" } },
+                                                   dive: { hb: 1, rb: [[-2, 2], [-3, 6], [-3, 40]], blk: { 4: "d3", 3: "d2", 2: "d4" } } } },
+    fbDive:  { fm: "option", run: 1, hb: 3, rb: [[1, 2], [3, 6], [3, 40]], blk: { 4: "d3", 1: "d2", 2: "d4" } },
+    optPass: { fm: "option", fake: 1, r: { 2: [[0, 12], [6, 22]], 4: [[0, 4], [-10, 8]], 3: [[-6, 1], [-12, 4], "stop"], 1: [[6, 1], [12, 6], [12, 24]] } },
+    // v63 playbooks (v: first rules version that offers the play)
+    // Pro Set: WRs at 6 and 47, TE tight right, RB behind the QB
+    paCross:   { v: 63, fm: "pro", fake: 1, r: { 2: [[0, 12], [18, 18]], 3: [[0, 16], [-4, 26]], 4: [[0, 5], [-12, 9], "stop"], 1: [[-5, 2], "stop"] } },
+    yCross:    { v: 63, fm: "pro", r: { 4: [[0, 8], [-18, 18]], 2: [[0, 18], [2, 14], "stop"], 3: [[0, 12], [5, 22]], 1: [[6, 3], [10, 4], "stop"] } },
+    leadDraw:  { v: 63, fm: "pro", run: 1, rb: [[0, -1], [3, 2], [6, 6], [6, 40]], blk: { 4: "d3", 3: "d5", 2: "d2" } },
+    tossCrack: { v: 63, fm: "pro", run: 1, rb: [[6, 0], [12, 2], [14, 5], [14, 40]], blk: { 4: "d3", 3: "d5", 2: "d2" } },
+    // Spread: the slot WR (spot 4) inside the right WR
+    jet:       { v: 63, fm: "spread", run: 1, hb: 4, rb: [[-6, -1.5], [-3, -1], [4, 1], [6, 4], [6, 40]], blk: { 3: "d5", 1: "d3", 2: "d2" } },   // the slot comes in motion behind the QB, takes it and bends back outside
+    slotFade:  { v: 63, fm: "spread", r: { 4: [[2, 6], [4, 30]], 3: [[0, 6], [-3, 6], "stop"], 2: [[0, 12], [6, 20]], 1: [[-6, 2], "stop"] } },
+    rpoBub:    { v: 63, fm: "spread", r: { 4: [[3, -1], [6, -1], "stop"], 3: [[0, 8], "stop"], 2: [[0, 6], [-4, 6], "stop"], 1: [[0, 2], [-1, 6], "stop"] } },
+    slotOut:   { v: 63, fm: "spread", r: { 4: [[0, 6], [6, 6], "stop"], 3: [[0, 14], [-6, 22]], 2: [[0, 10], [3, 8], "stop"], 1: [[-5, 2], "stop"] } },
+    // Heavy: the 2nd TE (spot 3) tight on the left
+    hvyIso:    { v: 63, fm: "heavy", run: 1, rb: [[-1, 3], [-1, 40]], blk: { 3: "d2", 4: "d3", 2: "d4" } },
+    hvyToss:   { v: 63, fm: "heavy", run: 1, teL: 1, rb: [[-7, 0], [-16, 2], [-17, 40]], blk: { 4: "d2", 2: "d4", 3: "d3" } },
+    teDelay:   { v: 63, fm: "heavy", r: { 4: [[0, 2], [1, 3], [3, 14]], 3: [[0, 5], [-8, 9]], 2: [[0, 18], [4, 26]], 1: [[-4, 2], "stop"] } },
+    maxPro:    { v: 63, fm: "heavy", r: { 2: [[0, 14], [6, 30]], 1: [[2, 2], "stop"] }, blk: { 3: "d2", 4: "d3" } },
+    // Empty: trips left (spots 2, 1, 3), the TE alone on the right, the QB alone in the backfield
+    snag:      { v: 63, fm: "empty", r: { 3: [[0, 5], [3, 6], "stop"], 1: [[0, 10], [-8, 18]], 2: [[-2, 2], [-4, 3], "stop"], 4: [[0, 12], [-6, 18]] } },
+    eDrive:    { v: 63, fm: "empty", r: { 3: [[0, 2], [24, 4]], 1: [[0, 12], [18, 14]], 2: [[0, 30]], 4: [[0, 6], "stop"] } },
+    tVerts:    { v: 63, fm: "empty", r: { 2: [[0, 40]], 1: [[1, 6], [2, 40]], 3: [[3, 6], [8, 40]] }, blk: { 4: "d3" } },
+    qbCounter: { v: 63, fm: "empty", run: 1, qb: 1, rb: [[0, -1], [0, -1], [1, 3], [2, 8], [2, 40]], lead: [[6, 4], "stop"], blk: { 4: "d3", 3: "d2", 2: "d4" } },
+    // Option
+    optSpeed:  { v: 63, fm: "option", run: 1, wrR: 1, opt: { pitch: { hb: 1, rb: [[5, -1], [14, 0], [18, 4], [18, 40]], blk: { 4: "d3", 3: "d2", 2: "d5" } },
+                                                           keep: { qb: 1, rb: [[5, -.5], [9, 2], [10, 6], [10, 40]], lead: [[7, 0], [14, 2], "stop"], blk: { 4: "d3", 3: "d2", 2: "d5" } },
+                                                           dive: { qb: 1, rb: [[5, -.5], [9, 2], [10, 6], [10, 40]], lead: [[7, 0], [14, 2], "stop"], blk: { 4: "d3", 3: "d2", 2: "d5" } } } },
+    midline:   { v: 63, fm: "option", run: 1, opt: { pitch: { hb: 3, rb: [[3, 2], [3, 6], [3, 40]], blk: { 4: "d3", 1: "d2", 2: "d4" } },
+                                                    keep: { qb: 1, rb: [[0, 1], [-1, 5], [-1, 40]], lead: [[-2, 2], "stop"], r: { 3: [[2, 3], "stop"] }, blk: { 4: "d3", 2: "d4" } },
+                                                    dive: { hb: 3, rb: [[3, 2], [3, 6], [3, 40]], blk: { 4: "d3", 1: "d2", 2: "d4" } } } },
+    rocket:    { v: 63, fm: "option", run: 1, teL: 1, hb: 3, rb: [[-5, 0], [-11, 2], [-12, 40]], blk: { 4: "d2", 2: "d4" } },
+    // second round
+    hitchSeam: { v: 63, fm: "pro", r: { 2: [[0, 6], "stop"], 3: [[0, 6], "stop"], 4: [[0, 8], [1, 30]], 1: [[-5, 2], [-8, 6], "stop"] } },
+    shPost:    { v: 63, fm: "pro", r: { 2: [[0, 2], [24, 5]], 3: [[0, 12], [-8, 22]], 4: [[0, 10], [6, 16], "stop"], 1: [[5, 2], "stop"] } },
+    teCorner:  { v: 63, fm: "pro", r: { 4: [[0, 10], [6, 20]], 2: [[0, 12], [-2, 10], "stop"], 3: [[0, 6], [-6, 8], "stop"], 1: [[6, 2], "stop"] } },
+    proCtr:    { v: 63, fm: "pro", run: 1, teL: 1, rb: [[3, 1], [-6, 3], [-9, 8], [-9, 40]], blk: { 2: "d4", 3: "d5", 4: "d2" } },
+    meshSpot:  { v: 63, fm: "spread", r: { 2: [[0, 3], [26, 6]], 3: [[0, 4], [-24, 6]], 4: [[0, 6], [-2, 6], "stop"], 1: [[6, 2], [10, 3], "stop"] } },
+    slotWheel: { v: 63, fm: "spread", r: { 4: [[4, 2], [7, 5], [7, 24]], 3: [[0, 6], [-4, 6], "stop"], 2: [[0, 8], "stop"], 1: [[-6, 2], "stop"] } },
+    qScreen:   { v: 63, fm: "spread", r: { 3: [[-2, -1], [-3, -1], "stop"], 2: [[0, 12], "stop"], 1: [[-5, 2], "stop"] }, blk: { 4: "d5" } },
+    spDraw:    { v: 63, fm: "spread", run: 1, rb: [[0, -1], [3, 2], [6, 6], [6, 40]], blk: { 4: "d3", 3: "d5", 2: "d2" } },
+    hvyCtr:    { v: 63, fm: "heavy", run: 1, rb: [[3, 1], [-4, 3], [-7, 8], [-7, 40]], blk: { 3: "d2", 4: "d3", 2: "d4" } },
+    hvyStretch:{ v: 63, fm: "heavy", run: 1, teL: 1, rb: [[-6, 1], [-12, 2], [-13, 40]], blk: { 4: "d2", 2: "d4", 3: "d3" } },
+    dblSeam:   { v: 63, fm: "heavy", r: { 3: [[0, 8], [-2, 30]], 4: [[0, 8], [2, 30]], 2: [[0, 12], [-4, 10], "stop"], 1: [[5, 2], "stop"] } },
+    hvyFlat:   { v: 63, fm: "heavy", r: { 3: [[-6, 2], [-10, 3], "stop"], 4: [[6, 2], [10, 3], "stop"], 2: [[0, 16], [6, 26]], 1: [[0, 3], "stop"] } },
+    bMesh:     { v: 63, fm: "empty", r: { 1: [[0, 3], [22, 6]], 3: [[0, 5], [-18, 7]], 2: [[0, 12], [4, 20]], 4: [[0, 6], [-6, 8], "stop"] } },
+    eStick:    { v: 63, fm: "empty", r: { 3: [[0, 5], "stop"], 1: [[0, 4], [-4, 4], "stop"], 2: [[0, 16], [2, 26]], 4: [[0, 8], [4, 14]] } },
+    tScreen:   { v: 63, fm: "empty", r: { 3: [[-1, -1], [-2, -1], "stop"], 4: [[0, 10], "stop"] }, blk: { 2: "d4", 1: "d2" } },
+    dagger:    { v: 63, fm: "empty", r: { 2: [[0, 18], "stop"], 1: [[0, 10], [12, 10]], 3: [[0, 4], "stop"], 4: [[0, 8], [-6, 10], "stop"] } },
+    zoneRead:  { v: 63, fm: "option", run: 1, opt: { pitch: { qb: 1, rb: [[3, -.5], [7, 2], [8, 6], [8, 40]], lead: [[-1, 2], "stop"], blk: { 4: "d3", 3: "d2", 2: "d4" } },
+                                                    keep: { qb: 1, rb: [[3, -.5], [7, 2], [8, 6], [8, 40]], lead: [[-1, 2], "stop"], blk: { 4: "d3", 3: "d2", 2: "d4" } },
+                                                    dive: { hb: 1, rb: [[-1, 1], [-2, 4], [-1, 8], [-1, 40]], blk: { 4: "d3", 3: "d2", 2: "d4" } } } },
+    pwrOpt:    { v: 63, fm: "option", run: 1, rb: [[2, 1], [5, 5], [5, 40]], blk: { 3: "d3", 4: "d5", 2: "d4" } },
+    optBoot:   { v: 63, fm: "option", fake: 1, r: { 2: [[0, 14], [4, 24]], 4: [[0, 3], [12, 6]], 3: [[-6, 1], [-10, 3], "stop"], 1: [[6, 2], [8, 10]] } }
   };
   // v45: fixes for runs that were near-automatic losses. The TE lines up on the left for the left-side runs (teL), so the
   // edge has a blocker; Counter steps right, then bends wide left behind the TE, who takes the linebacker who used to make every stop.
@@ -1462,7 +1592,14 @@
     tossL: "Toss Left", stretch: "Stretch", iso: "Iso", trap: "Trap", verts: "Four Verts", drags: "Shallow Cross", smash: "Smash", dig: "Dig",
     comeback: "Comebacks", seams: "Seams", flood: "Flood", bubble: "Bubble Screen", teSeam: "TE Seam",
     tossR: "Toss Right", zone: "Inside Zone", powerL: "Power Left", hitch: "Hitches", fades: "Fades", corners: "Corners", sluggo: "Slant and Go", levels: "Levels",
-    trips: "Trips Corner", stick: "Stick", yopt: "Y Option", boot: "Bootleg", hvyLead: "Heavy Lead", hvyPwr: "Heavy Power Left", qbDraw: "QB Draw", qbPower: "QB Power", qbSneak: "QB Sneak" };
+    trips: "Trips Corner", stick: "Stick", yopt: "Y Option", boot: "Bootleg", hvyLead: "Heavy Lead", hvyPwr: "Heavy Power Left", qbDraw: "QB Draw", qbPower: "QB Power", qbSneak: "QB Sneak",
+    optR: "Option Right", optL: "Option Left", fbDive: "Fullback Dive", optPass: "Option Pass",
+    paCross: "Play Action Cross", yCross: "Y Cross", leadDraw: "Lead Draw", tossCrack: "Toss Crack", jet: "Jet Sweep", slotFade: "Slot Fade", rpoBub: "RPO Bubble", slotOut: "Slot Out",
+    hvyIso: "Heavy Iso", hvyToss: "Heavy Toss", teDelay: "TE Delay", maxPro: "Max Protect Shot", snag: "Trips Snag", eDrive: "Empty Drive", tVerts: "Trips Verticals", qbCounter: "QB Counter",
+    optSpeed: "Speed Option", midline: "Midline Option", rocket: "Rocket Toss",
+    hitchSeam: "Hitch Seam", shPost: "Shallow Post", teCorner: "TE Corner", proCtr: "Pro Counter", meshSpot: "Mesh Spot", slotWheel: "Slot Wheel", qScreen: "Quick Screen", spDraw: "Spread Draw",
+    hvyCtr: "Heavy Counter", hvyStretch: "Heavy Stretch", dblSeam: "Double TE Seam", hvyFlat: "Heavy Flats", bMesh: "Bunch Mesh", eStick: "Empty Stick", tScreen: "Trips Screen", dagger: "Dagger",
+    zoneRead: "Zone Read", pwrOpt: "Power Option", optBoot: "Option Boot" };
   // v10 defenses: each call (man / zone / blitz / run stuff) comes in several looks
   var DEF_LOOKS = {
     man:   [{ n: "MAN" }, { n: "PRESS MAN", press: 1 }, { n: "COVER 1 ROBBER", robber: 1 }],
@@ -1502,30 +1639,39 @@
     var defCall = g.v >= COACH_V && g.tempo === "nh" ? Object.keys(DEF_PLAYS)[Math.floor(rd() * 4)] : cpuCall(g, "def", rd);   // v50: No Huddle, their defense guesses
     var cdm = g.v >= CCOACH_V && g.tempo !== "nh" ? cpuDm(g) : null;   // v57: their Prevent or Aggressive (your Hurry Up keeps them from setting it)
     if (cdm && rng(g.seed + "~cdm" + g.plays)() < .65) defCall = DMODE[cdm].call;
+    var optK = null; if (P.opt) { var rq = rng(g.seed + "~opt" + g.plays)(); optK = defCall === "stuff" || defCall === "blitz" ? "pitch" : defCall === "man" || rq < .5 ? "keep" : "dive"; P = Object.assign({ run: 1, fm: P.fm, teL: P.teL, wrR: P.wrR }, P.opt[optK]); }   // v62: the option read
+    var hb = P.hb || 1;   // who takes the handoff (v62: the 2nd back on some Option plays)
     var mk = function (c, x, y) { return { c: c, x: x, y: y, vx: 0, vy: 0, sx: x, sy: y, hist: [], stun: 0, tcd: 0, slow: 1, juke: 0 }; };
     var me = T.me, cp = T.cpu, run = !!P.run;
     var fo = g.v >= COACH_V ? me.fo : null;   // v50: Spread's slot receiver and Heavy's second TE line up in their own spots (v51: Empty's 5th receiver in the left slot)
-    var o = [mk(me.off[0], 26.5, y0 - (run ? 1.5 : 3)), fo === "empty" && g.v >= FLINK_V ? mk(me.off[1], 15, y0 - .5) : mk(me.off[1], 26.5, y0 - 6), mk(me.off[2], 6, y0 - .5), fo === "heavy" ? mk(me.off[3], P.teL ? 33.5 : 19.5, y0 - .8) : fo === "empty" && g.v >= LINK53_V ? mk(me.off[3], 21, y0 - .5) : mk(me.off[3], 47, y0 - .5),   // v53: Empty is trips left
+    var o = [mk(me.off[0], 26.5, y0 - (run ? 1.5 : 3)), fo === "empty" && g.v >= FLINK_V ? mk(me.off[1], 15, y0 - .5) : fo === "option" ? mk(me.off[1], 29.5, y0 - 5.5) : mk(me.off[1], 26.5, y0 - 6), mk(me.off[2], P.wrR ? 47 : 6, y0 - .5), fo === "option" ? mk(me.off[3], 23.5, y0 - 5.5) : fo === "heavy" ? mk(me.off[3], P.teL ? 33.5 : 19.5, y0 - .8) : fo === "empty" && g.v >= LINK53_V ? mk(me.off[3], 21, y0 - .5) : mk(me.off[3], 47, y0 - .5),   // v53: Empty is trips left
              fo === "spread" ? mk(me.off[4], P.teL ? 13 : 40, y0 - .5) : mk(me.off[4], P.teL ? 19.5 : 33.5, y0 - .8), mk(me.off[5], 24.5, y0 - .8), mk(me.off[6], 28.5, y0 - .8)];
     var cfd = g.v >= CFORM_V ? cp.fd : null;   // v56: their Nickel CB over the slot, Two-High's 2nd safety deep, the 3-4's extra LB standing up
-    var d = [mk(cp.def[0], 24.5, y0 + 1), cfd === "threefour" ? mk(cp.def[1], 28.5, y0 + 3) : mk(cp.def[1], 28.5, y0 + 1), mk(cp.def[2], 21, y0 + 5),
-             cfd === "nickel" ? mk(cp.def[3], 37, y0 + 6) : cfd === "twohigh" ? mk(cp.def[3], 36, y0 + 13) : mk(cp.def[3], 32, y0 + 5),
-             mk(cp.def[4], 6, y0 + 6), mk(cp.def[5], 47, y0 + 6), cfd === "twohigh" ? mk(cp.def[6], 17, y0 + 13) : mk(cp.def[6], 26.5, y0 + 14)];
-    o.forEach(function (p, i) { var rt = P.qb ? (i === 0 ? P.rb : i === 1 ? P.lead : (P.r || {})[i]) : i === 1 && run ? P.rb : (P.r || {})[i]; p.route = rt ? rt.filter(function (w) { return w !== "stop"; }).map(function (w) { return [p.x + w[0], p.y + w[1]]; }) : null; p.stop = rt && rt[rt.length - 1] === "stop"; p.ri = 0; });
+    var bear = cfd === "bear";   // v62: three down linemen (the nose in the middle), the LB behind them
+    var d = [mk(cp.def[0], bear ? 22.5 : 24.5, y0 + 1), cfd === "threefour" ? mk(cp.def[1], 28.5, y0 + 3) : mk(cp.def[1], bear ? 30.5 : 28.5, y0 + 1), bear ? mk(cp.def[2], 26.5, y0 + 5) : mk(cp.def[2], 21, y0 + 5),
+             bear ? mk(cp.def[3], 26.5, y0 + 2.5) : cfd === "nickel" ? mk(cp.def[3], 37, y0 + 6) : cfd === "twohigh" ? mk(cp.def[3], 36, y0 + 13) : mk(cp.def[3], 32, y0 + 5),
+             mk(cp.def[4], 6, y0 + 6), mk(cp.def[5], 47, y0 + 6), cfd === "twohigh" ? mk(cp.def[6], 17, y0 + 13) : mk(cp.def[6], 26.5, y0 + (bear ? 12 : 14))];
+    o.forEach(function (p, i) { var rt = P.qb ? (i === 0 ? P.rb : i === 1 ? P.lead : (P.r || {})[i]) : i === hb && run ? P.rb : (P.r || {})[i]; p.route = rt ? rt.filter(function (w) { return w !== "stop"; }).map(function (w) { return [p.x + w[0], p.y + w[1]]; }) : null; p.stop = rt && rt[rt.length - 1] === "stop"; p.ri = 0; });
+    if (g.v >= FIX65_V && !run) { var scrT = -1; for (var si = 1; si <= 4; si++) { var rr = (P.r || {})[si]; if (rr && rr.filter(function (w) { return w !== "stop"; }).every(function (w) { return w[1] <= 0; })) scrT = si; }   // v65: a screen (a route that stays behind the line)
+      var scr65 = scrT; }
+    if (fo === "option" && !run && !P.fm) { o[3].route = [[o[3].x - 6, o[3].y + 1], [o[3].x - 11, o[3].y + 3]]; o[3].stop = true; }   // v62: the 2nd back slips out to the flat on the regular pass plays
     if (g.v >= PS_V) (PS_CPU ? o.concat(d) : o).forEach(function (p) { p.fx = psLive(p.c); });   // v17: each player's play styles (o = your squad)
     if (P.qb && o[0].c) { var qc = o[0].c, qa = qc.at || {}; if (qa.pow == null || qa.elu == null) { var q2 = JSON.parse(JSON.stringify(qc)); q2.at = q2.at || {};   // a QB carrying on a designed run: power and elusiveness well below his rating unless he has them
         if (qa.pow == null) q2.at.pow = Math.max(30, qc.ovr - 22); if (qa.elu == null) q2.at.elu = Math.max(30, A(qc, "spd") - 10); o[0].c = q2; } }
     var st = { y0: y0, call: call, def: defCall, run: run, qb: !!P.qb, fake: !!P.fake, o: o, d: d, car: run ? 0 : 0, side: "o", t: 0, ball: null, r: rng(g.seed + "~a" + g.plays),
-               pairs: [], done: false, res: null, lastDir: 0, events: [], caught: -1, msg: "" };
+               pairs: [], done: false, res: null, lastDir: 0, events: [], caught: -1, msg: "", hb: hb, opt: optK };
     var pair = function (oi, di) { st.pairs.push({ b: oi, d: di, on: true }); };
     pair(5, 0); pair(6, 1);
     Object.keys(P.blk || {}).forEach(function (k) { pair(+k, +P.blk[k].slice(1)); });
     // man-coverage assignments and how far behind each defender reacts (route running vs coverage)
-    st.man = cfd === "nickel" ? { 4: 2, 5: 3, 2: 1, 3: 4, 6: -1 } : cfd === "twohigh" ? { 4: 2, 5: 3, 2: 4, 3: -1, 6: -1 } : { 4: 2, 5: 3, 2: 4, 3: 1, 6: -1 };
-    st.lag = {}; [2, 3, 4, 5, 6].forEach(function (di) { var oi = st.man[di]; st.lag[di] = oi >= 0 ? clamp(Math.round(4 + (A(o[oi].c, "route") - A(d[di].c, "cov")) / 8) + Math.round(pfx(o[oi], "sep") - pfx(d[di], "lagDn")), 1, 10) : 4; });
-    st.v4 = g.v >= 4; st.v5 = g.v >= 5; st.v6 = g.v >= 6; st.v9 = g.v >= 9; st.v12 = g.v >= 12; st.v13 = g.v >= 13; st.v20 = g.v >= PASS_V; st.v21 = g.v >= PURSUIT_V; st.v22 = g.v >= FIRE_V; st.v27 = g.v >= DEF_V; st.v29 = g.v >= BAL_V; st.v33 = g.v >= PBAL_V; st.v40 = g.v >= DEEP_V; st.v41 = g.v >= DEEP2_V && g.v < COVER_V; st.v40 = st.v40 && g.v < COVER_V; st.v42 = g.v >= COVER_V; st.v43 = g.v >= OPEN_V; st.v44 = g.v >= IMPROV_V; st.rush = { 0: 1, 1: 1 };
-    if (st.v27) for (var lk in st.lag) st.lag[lk] = Math.max(1, st.lag[lk] - V27_LAG);   // v27: man coverage reacts a beat sooner
+    st.man = bear ? { 4: 2, 5: 3, 2: 4, 3: 1, 6: -1 } : cfd === "nickel" ? { 4: 2, 5: 3, 2: 1, 3: 4, 6: -1 } : cfd === "twohigh" ? { 4: 2, 5: 3, 2: 4, 3: -1, 6: -1 } : { 4: 2, 5: 3, 2: 4, 3: 1, 6: -1 };
+    st.lag = {}; [2, 3, 4, 5, 6].forEach(function (di) { var oi = st.man[di]; st.lag[di] = oi >= 0 ? clamp(Math.round(4 + (A(o[oi].c, "route") - A(d[di].c, "cov")) / (g.v >= MATCH_V ? M64.cov : 8)) + Math.round(pfx(o[oi], "sep") - pfx(d[di], "lagDn")) + (g.v >= MATCH_V ? spdEdge(o[oi], d[di]) : 0), 1, 10) : 4; });
+    st.v4 = g.v >= 4; st.v5 = g.v >= 5; st.v6 = g.v >= 6; st.v9 = g.v >= 9; st.v12 = g.v >= 12; st.v13 = g.v >= 13; st.v20 = g.v >= PASS_V; st.v21 = g.v >= PURSUIT_V; st.v22 = g.v >= FIRE_V; st.v27 = g.v >= DEF_V; st.v29 = g.v >= BAL_V; st.v33 = g.v >= PBAL_V; st.v40 = g.v >= DEEP_V; st.v41 = g.v >= DEEP2_V && g.v < COVER_V; st.v40 = st.v40 && g.v < COVER_V; st.v42 = g.v >= COVER_V; st.v43 = g.v >= OPEN_V; st.v44 = g.v >= IMPROV_V; st.v64 = g.v >= MATCH_V; st.inRun = g.v >= FIX65_V && run && P.rb && Math.abs(P.rb[P.rb.length - 1][0]) <= 4; st.rush = { 0: 1, 1: 1 };
+    if (bear && !run) { st.rush[3] = 1; if (call !== "screen") pair(1, 3); if (g.v >= FIX65_V) st.noseHold = 8; }   // v65: the nose reads before he rushes   // v62: on a pass the nose rushes and the RB stays in to take him; on a run he reads it from just off the ball
+    if (st.v27) for (var lk in st.lag) st.lag[lk] = Math.max(1, st.lag[lk] - V27_LAG);
+    if (g.v >= FIX65_V && scr65 > 0) { st.scr65 = scr65; var srt = o[scr65].route; st.scrSide = srt && srt.length ? (srt[srt.length - 1][0] >= o[scr65].sx ? 1 : -1) : 1; if (srt) o[scr65].route = srt.map(function (w) { return [w[0], Math.min(w[1] + 3, y0 - 2.5)]; }); for (var sk2 in st.man) if (st.man[sk2] === scr65) st.lag[sk2] = clamp(st.lag[sk2] + 3, 1, 10); }   // v65: the screen's man gets sold on the fake   // v27: man coverage reacts a beat sooner
     var LK = g.v >= AI_V ? AI_LOOKS : DEF_LOOKS, LL = LK[defCall] && g.v >= AI_V && g.lastLook ? LK[defCall].filter(function (q) { return q.n !== g.lastLook; }) : LK[defCall];   // v19: more looks, never the same one twice running
+    if (g.v >= PLAYBOOK_V && cfd && FLOOKS[cfd] && FLOOKS[cfd][defCall]) LL = (LL || []).concat(FLOOKS[cfd][defCall].filter(function (q) { return q.n !== g.lastLook; }));   // v63: their formation's own looks
     var look = g.v >= 10 && LL && LL.length ? LL[Math.floor(rd() * LL.length)] : null;
     if (g.v >= AI_V && LL && LL.length) { var lt = 0, lx; LL.forEach(function (q) { lt += q.wt || 1; }); lx = rd() * lt; look = LL[0]; for (var lq = 0; lq < LL.length; lq++) { lx -= LL[lq].wt || 1; if (lx <= 0) { look = LL[lq]; break; } } }
     if (look && defCall === "stuff" && y0 >= 95) look = DEF_LOOKS.stuff[1];                                   // goal line: 8 in the box
@@ -1586,7 +1732,7 @@
       return endPlay(st, "inc", !rc ? "THROWN AWAY" : (B2.y - B2.fy) > (rc.y - B2.fy) + 1 ? "OVERTHROWN!" : "UNDERTHROWN!"); }
     var skill = B2.k === 3 ? (A(rc.c, "hands") + A(rc.c, "jump")) / 2 : (A(rc.c, "hands") + A(rc.c, "route")) / 2;
     var CR = st.v42 && B2.k !== 2 && B2.y - st.y0 >= PB42.from ? PB42.contest : PASS_CONTEST, CK = CR !== PASS_CONTEST ? PB42.contestK : 1;   // v42: a long lob or touch throw is contested from farther away
-    var contest = (nd < CR ? (CR - nd) * Math.max(.08, .24 + (cov - skill) / 350 + pfx(near, "pick")) * CK : 0) + (dbl ? Math.max(0, CR - nd2) * Math.max(.06, .2 + (A(near2.c, "cov") - skill) / 350) * .6 : 0);
+    var contest = (nd < CR ? (CR - nd) * Math.max(.08, .24 + (cov - skill) / (st.v64 ? M64.ctest : 350) + pfx(near, "pick")) * CK : 0) + (dbl ? Math.max(0, CR - nd2) * Math.max(.06, .2 + (A(near2.c, "cov") - skill) / 350) * .6 : 0);
     var pc = clamp(.9 + (A(rc.c, "hands") - 70) / 250 + pfx(rc, "hands") + (A(qb.c, "acc") - 70) / 300 + pfx(qb, "acc") * .1 - B2.len / K.lenK
       - dr * .05 - contest - (B2.k === 2 && B2.len < 9 ? .02 : 0) - (B2.k === 3 && B2.len < 12 ? .06 : 0) + (B2.k === 1 ? .03 : 0) - (st.v41 ? Math.max(0, B2.len - PB41.from) * PB41.pen : st.v40 ? Math.max(0, B2.len - PB40.from) * PB40.pen : 0), .05, .97);
     if (st.v43 && nd >= CR) pc = clamp(.965 + (A(rc.c, "hands") - 70) / 300 + pfx(rc, "hands") - dr * .015, .88, .99);   // v43: nobody near him, so only his hands can drop it
@@ -1657,7 +1803,17 @@
       st.car = -1; car = null;
     }
     // handoff on runs
-    if (st.run && !st.qb && st.car === 0 && (dst(o[0], o[1]) < 1.2 || t >= 10)) { st.car = 1; car = o[1]; st.hand = t; }   // QB runs keep it
+    if (st.run && !st.qb && st.car === 0 && (dst(o[0], o[st.hb || 1]) < 1.2 || t >= 10)) { st.car = st.hb || 1; car = o[st.car]; st.hand = t; }   // QB runs keep it
+    if (st.inRun && !st.climbed && car && st.car > 0 && car.y > y0 - .5) { st.climbed = true;   // v65: on a run up the middle the line climbs to the linebackers once the runner hits the hole
+      var lbTaken = {}; st.pairs.forEach(function (pr) { if (pr.on && pr.b !== 5 && pr.b !== 6) lbTaken[pr.d] = 1; });
+      st.pairs.forEach(function (pr) { if (!pr.on || (pr.b !== 5 && pr.b !== 6)) return; var ob = o[pr.b], bi = -1, bd = 7; [2, 3, 6].forEach(function (di) { if (lbTaken[di] || st.rush[di]) return; var z = dst(ob, d[di]); if (z < bd && d[di].y > car.y - 1) { bd = z; bi = di; } }); if (bi >= 0) { pr.d = bi; lbTaken[bi] = 1; } }); }
+    if (st.scr65 && !st.scrSet && st.car === st.scr65 && car) { st.scrSet = true;   // v65: the screen is caught: the line releases and the other receivers turn to block in front of it
+      st.scrAt = st.t; [0, 1].forEach(function (di) { if (d[di]) d[di].stun = Math.max(d[di].stun, 9); });   // the rushers ran past it
+      var used = {}; st.pairs.forEach(function (pr) { if (pr.on && pr.b !== 5 && pr.b !== 6) used[pr.d] = 1; });
+      var nearest = function (from, lim) { var bi = -1, bd = lim; d.forEach(function (q, di) { if (used[di] || q.stun > 0) return; var z = Math.abs(q.x - from.x) + Math.abs(q.y - from.y) * .7; if (z < bd) { bd = z; bi = di; } }); return bi; };
+      for (var sb = 1; sb <= 4; sb++) { if (sb === st.scr65 || st.pairs.some(function (pr) { return pr.on && pr.b === sb; })) continue; var nb2 = nearest(o[sb], 16); if (nb2 >= 0) { st.pairs.push({ b: sb, d: nb2, on: true }); used[nb2] = 1; o[sb].route = null; } }   // receivers take the man nearest them
+      st.pairs.forEach(function (pr) { if (pr.on && (pr.b === 5 || pr.b === 6)) { var nb = nearest(car, 18); if (nb >= 0) { pr.d = nb; used[nb] = 1; } } });   // the line takes whoever is nearest the ball
+ }
     var inAir = !!st.ball, live = car && !(st.side === "o" && st.car === 0 && !st.qb && car.y <= y0);   // live = a runner past the pocket
     // blocks: a blocked defender moves slower until he sheds
     d.forEach(function (p) { p.slow = 1; });
@@ -1667,8 +1823,8 @@
       moveTo(b, q.x + ax / al * .8, q.y + ay / al * .8, spd(b.c, 4.2) * .9);
       if (dst(b, q) < 1.9) {
         var rb2 = live || st.run, dR = (live ? A(q.c, "pow") : A(q.c, "rush")) + pfx(q, rb2 ? "runShed" : "passRush"), bR = A(b.c, "block") + pfx(b, rb2 ? "runBlk" : "passBlk");
-        q.slow = Math.min(q.slow, clamp(.08 + (dR - bR) / 200 + (st.v27 && !rb2 ? V27_PUSH : 0), .03, st.v12 && st.run && live ? .28 : .35));
-        if (r() * (pr.dn ? (pr.wk ? 2.4 : 1.6) : 1) < ((live ? (st.v12 && st.run ? .0028 : .004) : st.v5 ? .001 : .0015) + Math.max(0, dR - bR) / (live ? (st.v12 && st.run ? 6500 : 5000) : st.v5 ? 9000 : 7000)) * (st.v27 && !rb2 ? V27_RUSH : 1)) pr.on = false;
+        q.slow = Math.min(q.slow, clamp(.08 + (dR - bR) / (st.v64 ? M64.blk : 200) + (st.v27 && !rb2 ? V27_PUSH : 0), .03, st.v12 && st.run && live ? (st.inRun ? .15 : .28) : .35));
+        if (r() * (pr.dn ? (pr.wk ? 2.4 : 1.6) : 1) < ((live ? (st.v12 && st.run ? .0028 : .004) : st.v5 ? .001 : .0015) + Math.max(0, dR - bR) * (st.v64 ? M64.shed : 1) / (live ? (st.v12 && st.run ? 6500 : 5000) : st.v5 ? 9000 : 7000)) * (st.v27 && !rb2 ? V27_RUSH : 1) * (st.v64 && bR > dR ? clamp(1 - (bR - dR) / 60, .5, 1) : 1)) pr.on = false;
       }
     });
     var blk = {}; st.pairs.forEach(function (pr) { if (pr.on) blk[pr.b] = 1; }); st.blocking = blk;
@@ -1676,13 +1832,17 @@
     o.forEach(function (p, i) {
       if (blk[i]) return;
       if (p === car) {
-        var sp = spd(p.c, 4.8) * (1 + pfx(p, "carSpd")) * (st.v33 && st.catchT != null && t - st.catchT < PB33.gatherT ? PB33.gather : 1) * (st.v41 && st.deepT != null && t - st.deepT < PB41.yacT ? PB41.yacK : 1);
-        if (dir) { var v = DIRS[dir]; if (dir !== st.lastDir) { if (!st.v29) p.juke = 8; else if (t - (p.jukeAt == null ? -999 : p.jukeAt) >= BAL29.jukeCD) { p.juke = BAL29.jukeT; p.jukeAt = t; } }
+        var sp = spd(p.c, 4.8) * (1 + pfx(p, "carSpd") + (st.scrAt != null && t - st.scrAt < 16 ? .25 : 0)) * (st.v33 && st.catchT != null && t - st.catchT < PB33.gatherT && !(st.scrAt != null) ? PB33.gather : 1) * (st.v41 && st.deepT != null && t - st.deepT < PB41.yacT ? PB41.yacK : 1);
+        if (dir) { var v = DIRS[dir]; if (dir !== st.lastDir) { var since = t - (p.jukeAt == null ? -999 : p.jukeAt);
+            if (!st.v29) p.juke = 8;
+            else if (st.v64 && since >= M64.chainLo && since <= M64.chainHi && (p.chain || 0) >= 1 && p.chain < M64.chainMax) { p.chain++; p.juke = jukeLen(p.c); p.jukeAt = t; st.chain = Math.max(st.chain || 0, p.chain); }   // v64: cuts chain
+            else if (since >= BAL29.jukeCD) { p.juke = st.v64 ? jukeLen(p.c) : BAL29.jukeT; p.jukeAt = t; p.chain = 1; } }
           if (st.v4 && i === 0 && dir === 5 && !st.scr) moveTo(p, p.x, Math.max(y0 - 10, p.y - 9), sp * .55);   // dropping back while aiming
           else moveTo(p, p.x + v[0] * 9, p.y + v[1] * 9, sp);
           if (st.v4 && i !== 0) st.manual = true; }
         else if (i === 0 && !st.run && p.y <= y0 && !st.scr) { if (t < 22) moveTo(p, 26.5, y0 - (st.fake ? 5 : 7), sp * .8); else { p.vx = 0; p.vy = 0; } }
         else if (p.route && p.ri < p.route.length && !st.manual) { var w = p.route[p.ri]; moveTo(p, w[0], w[1], sp); if (dst(p, { x: w[0], y: w[1] }) < .3) p.ri++; }
+        else if (st.scrAt != null && t - st.scrAt < 12) moveTo(p, clamp(p.x + st.scrSide * 7, 4, FW - 4), p.y + 7, sp);   // v65: a screen bends outside behind its blockers
         else moveTo(p, p.x, p.y + 9, sp);
         if (p.juke > 0) p.juke--;
         return;
@@ -1709,13 +1869,14 @@
       if (p.stun > 0) { p.stun--; p.vx = 0; p.vy = 0; return; }
       if (p.tcd > 0) p.tcd--;
       var sp = spd(p.c, st.v9 && live && !st.kr ? (st.v12 && st.run && car && car.y < y0 + 3 ? (st.v29 ? BAL29.runRead : st.v22 ? V22_RUNREAD : 5.1) : st.v29 ? BAL29.pursuit + (st.v33 && !st.run ? PB33.pursuit : 0) : st.v22 ? V22_PURSUIT : st.v21 ? V21_PURSUIT : V9_PURSUIT) : st.v29 && st.kr ? BAL29.krCover / 1.1 : st.v33 && !st.run && !st.kr && !live ? PB33.cover : 4.6) * p.slow * (st.kr ? 1.1 : 1), tx = p.x, ty = p.y;
-      if (st.v12 && st.run && live && !st.rush[i] && t < (st.hand || 0) + 5) sp *= .66;   // linebackers and DBs read the run first
+      if (st.v12 && st.run && live && !st.rush[i] && t < (st.hand || 0) + (st.inRun ? 15 : 5)) sp *= .66;   // linebackers and DBs read the run first
       var hang42 = st.v42 && inAir && st.ball.k !== 2 && st.ball.y - y0 >= PB42.from;   // v42: a long lob or touch throw hangs, and the coverage reads it
       if (inAir && (st.v20 ? st.ball.t >= clamp(PASS_K[st.ball.k].react - Math.round((A(p.c, "cov") - 70) / 12) - (st.v27 ? 1 : 0) - (st.v33 ? PB33.react : 0) - (hang42 ? PB42.react : 0), st.v33 ? 2 : 3, 11) && dst(p, st.ball) < clamp(10 + (A(p.c, "cov") - 70) / 8 + pfx(p, "pick") * 20, 8, 15) + (st.ball.k === 3 ? 1 : 0) + (hang42 ? PB42.rad : 0)
           : st.ball.t >= (st.v6 ? 7 : st.v5 ? 9 : 5) && dst(p, st.ball) < (st.v6 ? 13 : st.v5 ? 11 : 14))) { tx = st.ball.x; ty = st.ball.y; sp *= hang42 ? PB42.sp : 1.05; }
       else if (live) { var dd = dst(p, car), k = st.v21 ? intercept(p, car, sp) : Math.min(dd / (sp * 2.2 || 1), 14); tx = car.x + car.vx * k; ty = car.y + car.vy * k; }
       else if (st.v21 && inAir) { tx = st.ball.x; ty = st.ball.y; sp *= st.v33 ? PB33.hustle : V21_HUSTLE; }   // v21: not on top of it, but everyone hustles toward the throw
       else if (st.spy === i) { tx = qb.x; ty = Math.max(y0 + 4, qb.y + 5); }   // v19 spy: mirror the QB
+      else if (st.rush[i] && st.noseHold && i === 3 && t < st.noseHold) { tx = p.x; ty = p.y; }
       else if (st.rush[i]) { tx = qb.x; ty = qb.y; if (st.fake && t < 12 && i >= 2) { tx = p.x; ty = y0 + 1; } }
       else if (st.def === "stuff" && (i === 2 || i === 3 || (st.box8 && i === 6)) && t < 20) { tx = p.sx; ty = y0 + 1.5; }
       else if ((st.def === "zone" || st.def === "stuff") && (st.zones || ZONES)[i]) { var Z = (st.zones || ZONES)[i], zx = Z[0], zy = y0 + Z[1], best = null, bd = 8;
@@ -1766,8 +1927,9 @@
     // tackles
     for (var i3 = 0; i3 < d.length; i3++) { var p3 = d[i3]; if (p3.stun > 0 || p3.tcd > 0 || dst(p3, car) > (st.v29 ? BAL29.reach : st.v9 ? V9_REACH : .85)) continue;
       var pocket = st.car === 0 && !st.qb && car.y <= y0, pt;
-      if (pocket) pt = clamp(.8 + (A(p3.c, "rush") - A(car.c, "spd")) / 150 + pfx(p3, "sackHit") - pfx(car, "pocket"), .4, .97);
-      else pt = clamp(.6 + (A(p3.c, "tackle") - (A(car.c, "pow") + A(car.c, "elu")) / 2) / 110 - (car.juke > 0 ? (st.v29 ? BAL29.juke : .18) + pfx(car, "juke") : 0) + pfx(p3, "tackle") - pfx(car, "brk"), .2, .93);
+      if (pocket) pt = clamp(.8 + (A(p3.c, "rush") - A(car.c, "spd")) / (st.v64 ? M64.sk : 150) + pfx(p3, "sackHit") - pfx(car, "pocket"), .4, .97);
+      else pt = clamp(.6 + (A(p3.c, "tackle") - (A(car.c, "pow") + A(car.c, "elu")) / 2) / (st.v64 ? M64.tk : 110) - (car.juke > 0 ? (st.v29 ? BAL29.juke : .18) + pfx(car, "juke") + (st.v64 ? (A(car.c, "elu") - 70) / 400 : 0) : 0) + pfx(p3, "tackle") - pfx(car, "brk"), .2, .93);
+      if (st.scrAt != null && st.t - st.scrAt < 16 && !pocket) pt *= .5;   // v65: the convoy in front of a screen
       if (r() < pt) { st.by = i3; if (st.v12 && st.run && !pocket && car.vy > 0 && car.y < 99) car.y = Math.min(99.5, car.y + 1);   // falls forward
         return endPlay(st, car.y <= 0 ? "safety" : pocket ? "sack" : "tackle", car.y <= 0 ? "SAFETY!" : pocket ? "SACKED!" : ""); }
       p3.stun = st.v29 ? BAL29.stun : 18; p3.tcd = st.v29 ? BAL29.tcd : 25; st.broke = (st.broke || 0) + 1;
@@ -1799,7 +1961,7 @@
       if (out.res === "int") stat(g, qb, "int", 1);
       else if (st.caught > 0) { var rc = st.o[st.caught].c; stat(g, qb, "pc", 1); stat(g, qb, "py", y); stat(g, qb, "ptd", td); stat(g, rc, "rc", 1); stat(g, rc, "rcy", y); stat(g, rc, "rctd", td); }
     } else if (out.res !== "sack" && out.res !== "safety") {
-      var ru = st.o[st.car > 0 ? st.car : st.run && !st.qb ? 1 : 0].c; stat(g, ru, "ru", 1); stat(g, ru, "ry", y); stat(g, ru, "rtd", td);
+      var ru = st.o[st.car > 0 ? st.car : st.run && !st.qb ? (st.hb || 1) : 0].c; stat(g, ru, "ru", 1); stat(g, ru, "ry", y); stat(g, ru, "rtd", td);
     }
     return out;
   }
@@ -2107,7 +2269,7 @@
   function linksFor(v) { return v == null || v >= FORM_V ? LINKS36 : v >= LAYOUT_V ? LINKS35 : LINKS30; }
   var CHEM_D30 = [-2, -1, -1, 0, 0, 0, 1, 1, 2, 2, 3];   // ratings change by a player's chem, 0 to 10
   function chemDelta(ch) { return CHEM_D30[clamp(Math.round(ch) || 0, 0, 10)]; }
-  function chemFifa(off, def, v, fo, fd) { var vv = v, n52 = v == null || v >= LINK52_V, n53 = v == null || v >= LINK53_V, n54 = v == null || v >= LINK54_V, n55 = v == null || v >= LINK55_V, fl = v == null || v >= FLINK_V ? { off: (n55 && LINKS55.off[fo]) || (n54 && LINKS54.off[fo]) || (n53 && LINKS53.off[fo]) || (n52 && LINKS52.off[fo]) || LINKS51.off[fo], def: (n53 && LINKS53.def[fd]) || (n52 && LINKS52.def[fd]) || LINKS51.def[fd] } : {};
+  function chemFifa(off, def, v, fo, fd) { var vv = v, n52 = v == null || v >= LINK52_V, n53 = v == null || v >= LINK53_V, n54 = v == null || v >= LINK54_V, n55 = v == null || v >= LINK55_V, n62 = v == null || v >= FORM62_V, fl = v == null || v >= FLINK_V ? { off: (n62 && LINKS62.off[fo]) || (n55 && LINKS55.off[fo]) || (n54 && LINKS54.off[fo]) || (n53 && LINKS53.off[fo]) || (n52 && LINKS52.off[fo]) || LINKS51.off[fo], def: (n62 && LINKS62.def[fd]) || (n53 && LINKS53.def[fd]) || (n52 && LINKS52.def[fd]) || LINKS51.def[fd] } : {};
     off = off || []; def = def || []; var out = { off: [], def: [], who: [], links: { off: [], def: [] }, delta: { off: [], def: [] }, fifa: true };
     ["off", "def"].forEach(function (side) { var cs = side === "off" ? off : def, ks = SLOTS[side].map(function (p, i) { return chemKey30(cs[i], v); }), sum = [], deg = [], lines = [];
       for (var i = 0; i < 7; i++) { sum[i] = 0; deg[i] = 0; lines[i] = []; }
@@ -2234,7 +2396,7 @@
     MYTHIC_V: MYTHIC_V, MY_PACK: MY_PACK, MY_DROP: MY_DROP, MY_ALLSTAR: MY_ALLSTAR, CONVERT_LEGENDS: CONVERT_LEGENDS, convertLegend: convertLegend, CRAFT_TOP: CRAFT_TOP, REPEAT_WIN: REPEAT_WIN, REPEAT_PER_DAY: REPEAT_PER_DAY, TRAIN_MAX: TRAIN_MAX, trained: trained, boosted: boosted,
     chemistry: chemistry, chemRatings: chemRatings, chemKey: chemKey, confOf: confOf, CONF: CONF, CHEM_V: CHEM_V, CHEM_TEAM: CHEM_TEAM, CHEM_CONF: CHEM_CONF, CHEM_DECADE: CHEM_DECADE, CHEM_MAX: CHEM_MAX, CHEM_BOOST: CHEM_BOOST, CHEM_INDY: CHEM_INDY,
     PLAYSTYLES: PLAYSTYLES, PS_V: PS_V, PS_PLUS: PS_PLUS, PS_SIM: PS_SIM, PS_LIVE: PS_LIVE, PS_RAR: PS_RAR, PS_ARCH: PS_ARCH, PS_CPU: PS_CPU, playStyles: playStyles, psLive: psLive, psSim: psSim,
-    krApply: krApply, PLAY_NAMES: PLAY_NAMES, pat: pat, patSetup2: patSetup2, patApply: patApply, settle: settle, fgNeed: fgNeed, kickNeed: kickNeed, RATE_V: RATE_V, CPUR_V: CPUR_V, DEF_V: DEF_V, CLOCK_V: CLOCK_V, PLAYCLK: PLAYCLK, BAL_V: BAL_V, BAL29: BAL29, FIFA_V: FIFA_V, FOLD_V: FOLD_V, LINKPT_V: LINKPT_V, CHEMFIX_V: CHEMFIX_V, PBAL_V: PBAL_V, PB33: PB33, LAYOUT_V: LAYOUT_V, LINKS35: LINKS35, FORM_V: FORM_V, LINKS36: LINKS36, PERF_V: PERF_V, ICON_V: ICON_V, OPPCHEM_V: OPPCHEM_V, oppChem: oppChem, DEEP_V: DEEP_V, PB40: PB40, DEEP2_V: DEEP2_V, PB41: PB41, COVER_V: COVER_V, PB42: PB42, OPEN_V: OPEN_V, IMPROV_V: IMPROV_V, PLAYS_V: PLAYS_V, POS_V: POS_V, ICE_V: ICE_V, STREAK_V: STREAK_V, FILL_V: FILL_V, COACH_V: COACH_V, FLINK_V: FLINK_V, LINKS51: LINKS51, LINK52_V: LINK52_V, LINKS52: LINKS52, LINK53_V: LINK53_V, LINKS53: LINKS53, LINK54_V: LINK54_V, LINKS54: LINKS54, LINK55_V: LINK55_V, LINKS55: LINKS55, CFORM_V: CFORM_V, CPU_FORM: CPU_FORM, CCOACH_V: CCOACH_V, cpuTempo: cpuTempo, cpuDm: cpuDm, FBAL_V: FBAL_V, FORM_FX: FORM_FX, formR: formR, DOG_V: DOG_V, DOG_P: DOG_P, TOUCH_V: TOUCH_V, ONSIDE_V: ONSIDE_V, kickChoice: kickChoice, wxOf: wxOf, WX_FX: WX_FX, spikeBall: spikeBall, cpuTOwill: cpuTOwill, FORMS: FORMS, formSlots: formSlots, crossFit: crossFit, NH_SECS: NH_SECS, ROSTERS49: ROSTERS49, STK48: STK48, ICE_O: ICE_O, ARC45: ARC45, LINKS30: LINKS30, chemFifa: chemFifa, chemKey30: chemKey30, chemDelta: chemDelta, chemCards: chemCards, RATE_W: RATE_W, RATE: RATE, rateOf: rateOf, ratedPick: ratedPick, PSTAT: PSTAT, ownStats: ownStats, PLAYSTYLES: PLAYSTYLES, PS_BY_POS: PS_BY_POS, bandOf: bandOf, rateFit: rateFit, starterStars: starterStars, starterKP: starterKP, STAR_POS: STAR_POS, buildPool: buildPool, kickers: kickers, WALKON: WALKON, KICK_V: KICK_V, ST_PACK: ST_PACK, specPool: specPool, SPEC: SPEC, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl, AI_V: AI_V, LINK_V: LINK_V, LINKS: LINKS, chemLinks: chemLinks, AI_LOOKS: AI_LOOKS, PASS_V: PASS_V, PASS_K: PASS_K, PURSUIT_V: PURSUIT_V, FIRE_V: FIRE_V };
+    krApply: krApply, PLAY_NAMES: PLAY_NAMES, pat: pat, patSetup2: patSetup2, patApply: patApply, settle: settle, fgNeed: fgNeed, kickNeed: kickNeed, RATE_V: RATE_V, CPUR_V: CPUR_V, DEF_V: DEF_V, CLOCK_V: CLOCK_V, PLAYCLK: PLAYCLK, BAL_V: BAL_V, BAL29: BAL29, FIFA_V: FIFA_V, FOLD_V: FOLD_V, LINKPT_V: LINKPT_V, CHEMFIX_V: CHEMFIX_V, PBAL_V: PBAL_V, PB33: PB33, LAYOUT_V: LAYOUT_V, LINKS35: LINKS35, FORM_V: FORM_V, LINKS36: LINKS36, PERF_V: PERF_V, ICON_V: ICON_V, OPPCHEM_V: OPPCHEM_V, oppChem: oppChem, DEEP_V: DEEP_V, PB40: PB40, DEEP2_V: DEEP2_V, PB41: PB41, COVER_V: COVER_V, PB42: PB42, OPEN_V: OPEN_V, IMPROV_V: IMPROV_V, PLAYS_V: PLAYS_V, POS_V: POS_V, ICE_V: ICE_V, STREAK_V: STREAK_V, FILL_V: FILL_V, COACH_V: COACH_V, FLINK_V: FLINK_V, LINKS51: LINKS51, LINK52_V: LINK52_V, LINKS52: LINKS52, LINK53_V: LINK53_V, LINKS53: LINKS53, LINK54_V: LINK54_V, LINKS54: LINKS54, LINK55_V: LINK55_V, LINKS55: LINKS55, CFORM_V: CFORM_V, CPU_FORM: CPU_FORM, CCOACH_V: CCOACH_V, cpuTempo: cpuTempo, cpuDm: cpuDm, FBAL_V: FBAL_V, FORM_FX: FORM_FX, formR: formR, DOG_V: DOG_V, DOG_P: DOG_P, TOUCH_V: TOUCH_V, ONSIDE_V: ONSIDE_V, FORM62_V: FORM62_V, PLAYBOOK_V: PLAYBOOK_V, MATCH_V: MATCH_V, FIX65_V: FIX65_V, FDM: FDM, kickChoice: kickChoice, wxOf: wxOf, WX_FX: WX_FX, spikeBall: spikeBall, cpuTOwill: cpuTOwill, FORMS: FORMS, formSlots: formSlots, crossFit: crossFit, NH_SECS: NH_SECS, ROSTERS49: ROSTERS49, STK48: STK48, ICE_O: ICE_O, ARC45: ARC45, LINKS30: LINKS30, chemFifa: chemFifa, chemKey30: chemKey30, chemDelta: chemDelta, chemCards: chemCards, RATE_W: RATE_W, RATE: RATE, rateOf: rateOf, ratedPick: ratedPick, PSTAT: PSTAT, ownStats: ownStats, PLAYSTYLES: PLAYSTYLES, PS_BY_POS: PS_BY_POS, bandOf: bandOf, rateFit: rateFit, starterStars: starterStars, starterKP: starterKP, STAR_POS: STAR_POS, buildPool: buildPool, kickers: kickers, WALKON: WALKON, KICK_V: KICK_V, ST_PACK: ST_PACK, specPool: specPool, SPEC: SPEC, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl, AI_V: AI_V, LINK_V: LINK_V, LINKS: LINKS, chemLinks: chemLinks, AI_LOOKS: AI_LOOKS, PASS_V: PASS_V, PASS_K: PASS_K, PURSUIT_V: PURSUIT_V, FIRE_V: FIRE_V };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   root.BOWL8 = API;
 })(typeof window !== "undefined" ? window : globalThis);
