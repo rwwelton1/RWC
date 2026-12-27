@@ -570,6 +570,9 @@ async function ladder(uid, stock, mode = "old") {
     } else {
       const dk = safe(`rep~${day}`), n = Number(L[dk + "_n"]) || 0;
       if (n < BOWL8.REPEAT_PER_DAY) { L[dk + "_n"] = n + 1; await PAY(uid, `rep~${gid}`, BOWL8.REPEAT_WIN, `8-Bit Bowl: beat ${T.n} again`); }
+      // after All-Stars III, the first repeat win each day also earns a Gold pack (Dec 27, 2026)
+      const ag = BOWL8.repeatGoldAfter && BOWL8.repeatGoldAfter(), gk = `repg~${day}`;
+      if (ag && L[safe(`beat~${ag}`)] && !L[safe(gk)]) await GRANT(uid, gk, BOWL8.REPEAT_GOLD_TIER, `Beat ${T.n} again (daily Gold pack)`);
     }
     ver[T.id] = true; okG.add(gid); L[safe(`ok~${gid}`)] = NOW;
     {
