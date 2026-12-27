@@ -412,11 +412,13 @@ for (const uid of b8users) {
     if (BOWL8.linkOf) { const tm = (await val(`bowl8/${uid}/team`)) || {}, byId = {}; ownNow.forEach((c) => { byId[c.id] = c; }); LINK[uid] = BOWL8.linkOf([].concat(tm.off || [], tm.def || []).map((id) => byId[id]).filter(Boolean)); }
     const prefer = PREF[uid], ownKeys = OWNK[uid];   // gift packs (B8ADD) lean toward the lineup like shop packs (LINK, Dec 27, 2026)
     for (const tier of Object.keys(packPrices)) {
-      const shelf = Object.values(stock[tier] || {}).filter((p) => p && !p.own);
+      // shelf packs stocked before the lean (no lk mark) are swapped out once for leaning ones (Ryan, Dec 27, 2026)
+      for (const [k, p] of Object.entries(stock[tier] || {})) if (p && !p.own && !p.lk && !/^buy/.test(k)) up[`stock/${tier}/${k}`] = null;
+      const shelf = Object.values(stock[tier] || {}).filter((p) => p && !p.own && p.lk);
       for (let i = shelf.length; i < 3; i++) {
         const pid = `${tier}${NOW.toString(36)}${Math.random().toString(36).slice(2, 7)}`, cards = {};
         BOWL8.rollPack(tier, `${uid}~${pid}~${i}`, prefer, undefined, undefined, undefined, LINK[uid]).forEach((c) => { cards[c.id] = c; });   // shelf packs lean toward the lineup too (the page can't rewrite them)
-        up[`stock/${tier}/${pid}${i}`] = { tier, t: NOW, cards };
+        up[`stock/${tier}/${pid}${i}`] = { tier, t: NOW, lk: 1, cards };
       }
     }
 
