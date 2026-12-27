@@ -349,7 +349,9 @@ export async function refreshAll({ db, keys, pages, extraJs = [], now = Date.now
 // and model lines, final scores and the shared ratings, but only while someone has the
 // page open. This opens each one on the server, signed in as the job, so the hub's lines
 // stay current. Writes are limited to that sport's own data.
-export const PS_PAGES = { nfl: "psnfl.html", cfb: "pscfb.html", cbb: "pscbb.html", nhl: "psnhl.html", epl: "psepl.html" };
+// One page serves every sport (ps.html?sport=nfl ...).
+export const PS_FILE = "ps.html";
+export const PS_PAGES = { nfl: "ps.html?sport=nfl", cfb: "ps.html?sport=cfb", cbb: "ps.html?sport=cbb", nhl: "ps.html?sport=nhl", epl: "ps.html?sport=epl" };
 export async function runPsPage({ db, html, sport, fetchImpl = fetch, dry = false, log = console.log, timeout = 60e3 }) {
   const { JSDOM, VirtualConsole } = await import("jsdom");
   const allow = (p) => p === `ps/now/${sport}` || p.startsWith(`ps/${sport}/`);
@@ -423,7 +425,7 @@ async function main() {
   // `node poolrefresh.mjs ps`: refresh the Prophescore sport pages instead of the pools.
   if (process.argv.includes("ps")) {
     const pp = {};
-    for (const [sp, f] of Object.entries(PS_PAGES)) { const fp = join(HERE, f); if (existsSync(fp)) pp[sp] = readFileSync(fp, "utf8"); }
+    const fp = join(HERE, PS_FILE); if (existsSync(fp)) { const html = readFileSync(fp, "utf8"); for (const sp of Object.keys(PS_PAGES)) pp[sp] = html; }
     const r = await refreshProphescore({ db, pages: pp, dry: DRY });
     if (!DRY) await db.ref("ops/health/psrefresh").set({ t: Date.now(), done: r.done, fails: r.fails }).catch(() => {});
     await admin.app().delete().catch(() => {});
