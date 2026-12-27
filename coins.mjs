@@ -371,7 +371,7 @@ await prophescore().catch((e) => console.warn("prophescore:", e.message));
 let packsOut0 = 0;
 const b8users = await keys("bowl8");
 if (!DRY) { const rw = {}; BOWL8.CPU.forEach((t, i) => { rw[t.id] = BOWL8.ladderReward(i).coins; }); await db.ref("b8cfg").set({ rw, rep: BOWL8.REPEAT_WIN }); }
-const INST = {}, OWNK = {}, PREF = {};
+const INST = {}, OWNK = {}, PREF = {}, LINK = {};
 for (const uid of b8users) {
   try {
     {
@@ -408,7 +408,9 @@ for (const uid of b8users) {
       if (Object.keys(ren).length) { if (DRY) console.log(`[dry] ${uid} rename ${Object.keys(ren).length} cards`); else await db.ref(`bowl8/${uid}`).update(ren); }
     }
 
-    const ownNow = await ownedCards(uid); OWNK[uid] = ownNow; PREF[uid] = BOWL8.preferOf(ownNow); const prefer = PREF[uid], ownKeys = OWNK[uid];
+    const ownNow = await ownedCards(uid); OWNK[uid] = ownNow; PREF[uid] = BOWL8.preferOf(ownNow);
+    if (BOWL8.linkOf) { const tm = (await val(`bowl8/${uid}/team`)) || {}, byId = {}; ownNow.forEach((c) => { byId[c.id] = c; }); LINK[uid] = BOWL8.linkOf([].concat(tm.off || [], tm.def || []).map((id) => byId[id]).filter(Boolean)); }
+    const prefer = PREF[uid], ownKeys = OWNK[uid];   // gift packs (B8ADD) lean toward the lineup like shop packs (LINK, Dec 27, 2026)
     for (const tier of Object.keys(packPrices)) {
       const shelf = Object.values(stock[tier] || {}).filter((p) => p && !p.own);
       for (let i = shelf.length; i < 3; i++) {
@@ -622,7 +624,7 @@ for (const [uid, list] of Object.entries(B8ADD)) {
   const up = {};
   for (const x of list) {
     const pid = `${x.tier}${NOW.toString(36)}${Math.random().toString(36).slice(2, 7)}`, cards = {};
-    BOWL8.rollPack(x.tier, `${uid}~${x.k}~${pid}`, PREF[uid]).forEach((c) => { cards[c.id] = c; });
+    BOWL8.rollPack(x.tier, `${uid}~${x.k}~${pid}`, PREF[uid], undefined, undefined, undefined, LINK[uid]).forEach((c) => { cards[c.id] = c; });
     up[`packs/${pid}`] = { tier: x.tier, why: x.why, t: NOW, cards }; up[`led/${x.k}`] = NOW; packsOut++;
   }
   if (DRY) { console.log(`[dry] ${uid} packs:`, list.map((x) => x.tier + " (" + x.why + ")").join(", ")); continue; }
