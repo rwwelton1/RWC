@@ -230,6 +230,7 @@ async function ownedCards(uid) {
 }
 const coreOf = (c) => c ? [c.id, c.pos, c.r, c.ovr, JSON.stringify(c.at), c.lg || ""].join("|") : "";
 const TRUST_PACKS = true;
+const B8_FOLD = "on";          // lean save (Dec 28, 2026): "dry" only logs what folding old packs into packs/inv would remove; "on" backs up and folds; "off" skips
 const B8_LADDER_FIX = true;    // see ladder(): trained or crafted cards no longer break older games
 function checkRolled(got, want, ownList) {
   if (TRUST_PACKS) return null;
@@ -491,12 +492,12 @@ async function ladder(uid, stock, mode = "old") {
   const PAY = PV ? async (u, key, total, why) => { const k2 = safe(key), had = Number(CL[k2]) || 0; if (total > had) { CL[k2] = total; pv.coins += total - had; pv.lines.push(`${why} +${total - had}`); } } : pay;
   const GRANT = PV ? async (u, key, tier, why) => { const k2 = safe(key); if (!L[k2]) { L[k2] = NOW; pv.packs++; pv.lines.push(`${tier} pack (${why})`); } } : grantPack;
   const packT = {};   // when each card's pack arrived: a card can't have been fed before it was owned
-  Object.values(packs).forEach((p) => Object.values((p && p.cards) || {}).forEach((x) => { if (x) { own[x.id] = x; packT[x.id] = Number(p.t) || 0; } }));
+  Object.values(packs).forEach((p) => Object.values((p && p.cards) || {}).forEach((x) => { if (x) { own[x.id] = x; packT[x.id] = Number(x.pt) || Number(p.t) || 0; } }));   // pt: when a card folded into packs/inv first arrived
   Object.values(stock || {}).forEach((sh) => Object.values(sh || {}).forEach((p) => { if (p && p.own) Object.values(p.cards || {}).forEach((x) => { own[x.id] = x; packT[x.id] = typeof p.own === "number" ? p.own : Number(p.t) || 0; }); }));
   const okG = new Set(), plus = BOWL8.trained(feed), ver = {}, day = new Date(NOW).toISOString().slice(0, 10);
   let FM = null;   // v50: the game's formations decide which position each spot takes
   const slotsOf = (side) => (FM && FM[side] && BOWL8.formSlots ? BOWL8.formSlots(side, FM[side]) : BOWL8.SLOTS[side]);
-  const pick = (ids, side, pl) => String(ids || "").split(",").map((id, i) => { const x = own[id]; return x && (FIX || !feed[id]) && x.pos === slotsOf(side)[i] ? BOWL8.boosted(x, pl ? pl(id) : plus[id]) : null; });
+  const pick = (ids, side, pl) => String(ids || "").split(",").map((id, i) => { const x = own[id]; return x && (FIX || !feed[id]) && x.pos === slotsOf(side)[i] ? BOWL8.boosted(x, Math.min(BOWL8.TRAIN_MAX || 5, (Number(x.tn) || 0) + (Number(pl ? pl(id) : plus[id]) || 0))) : null; });   // tn: training kept on a folded card
 
   for (const [gid, gm] of Object.entries(games).sort((a, b) => (a[1].t || 0) - (b[1].t || 0))) {
     const k = safe(`g~${gid}`); if (L[k]) continue;
@@ -506,7 +507,7 @@ async function ladder(uid, stock, mode = "old") {
       continue;
     }
     const AS = BOWL8.CPU[idx].as;
-    const won = (tid) => L[safe(`beat~${tid}`)] || (FIX && packs[`ladder~${tid}`]);   // fix: the week's reward pack shows the page saw that win
+    const won = (tid) => L[safe(`beat~${tid}`)] || (FIX && (packs[`ladder~${tid}`] || L[safe(`ladder~${tid}`)]));   // fix: the week's reward pack shows the page saw that win
     if (AS ? !won(BOWL8.CPU[AS.gate].id) && !L[safe(`beat~${gm.cpu}`)] : idx > 0 && !won(BOWL8.CPU[idx - 1].id) && !L[safe(`beat~${gm.cpu}`)]) continue;
     FM = BOWL8.COACH_V && gm.v >= BOWL8.COACH_V ? { off: gm.fo || "pro", def: gm.fd || "base" } : null;
     const run1 = (pl) => { const me = { n: "me", kit: gm.kit || 0, fo: FM ? FM.off : undefined, fd: FM ? FM.def : undefined, off: pick(gm.off, "off", pl), def: pick(gm.def, "def", pl), st: gm.st && BOWL8.SLOTS.st ? pick(gm.st, "st", pl) : null };
@@ -667,4 +668,25 @@ for (const [uid, x] of Object.entries(INST)) {
   await db.ref(`coins/${uid}`).update(del);
 }
 console.log(`live Scoins trued up for ${Object.keys(INST).length} players`);
+
+// ── 8-Bit Bowl lean save (bowl8.js foldSave): old opened packs fold into packs/inv, which holds only the cards still owned.
+// "on" first copies the player's whole bowl8 save to b8bak/<uid>/<day> (only this job can read or write there).
+if (B8_FOLD !== "off" && BOWL8.foldSave) {
+  let n = 0, before = 0, after = 0;
+  for (const uid of b8users) {
+    try {
+      const u = (await val(`bowl8/${uid}`)) || {}, cl = (await val(`coins/${uid}/led`)) || {}, f = BOWL8.foldSave(u, cl, NOW), r = f.report;
+      if (!Object.keys(f.up).length || (!r.packs && !r.stock && !r.games)) continue;
+      const nu = JSON.parse(JSON.stringify(u)); for (const [k, v] of Object.entries(f.up)) { const ps = k.split("/"); let o = nu; for (let i = 0; i < ps.length - 1; i++) { o[ps[i]] = o[ps[i]] || {}; o = o[ps[i]]; } if (v === null) delete o[ps[ps.length - 1]]; else o[ps[ps.length - 1]] = v; }
+      const b0 = JSON.stringify(u).length, b1 = JSON.stringify(nu).length; before += b0; after += b1; n++;
+      const line = `${uid}: fold ${r.packs} packs, ${r.stock} shop packs, ${r.feed} feed lines, ${r.sold} sold lines, ${r.games} old games; ${r.cards} cards owned, ${r.kept} spent cards kept for now; save ${Math.round(b0 / 1024)} KB -> ${Math.round(b1 / 1024)} KB`;
+      if (B8_FOLD !== "on" || DRY) { console.log(`[fold preview] ${line}`); continue; }
+      const day = new Date(NOW).toISOString().slice(0, 10);
+      if (!(await val(`b8bak/${uid}/${day}/t`))) await db.ref(`b8bak/${uid}/${day}`).set({ t: NOW, save: u });
+      await db.ref(`bowl8/${uid}`).update(f.up);
+      console.log(`[fold] ${line}`);
+    } catch (e) { console.warn("fold", uid, e.message); }
+  }
+  console.log(`8-Bit Bowl lean save (${B8_FOLD}): ${n} players, ${Math.round(before / 1024)} KB -> ${Math.round(after / 1024)} KB`);
+}
 process.exit(0);
