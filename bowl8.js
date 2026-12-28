@@ -632,6 +632,50 @@
     return out; }
   // can this team make a team pack? (enough Commons and Rares on its roster for the pick)
   function teamPackOk(sc, topIn) { buildPool(); var n = 0; schoolTeams(sc).forEach(function (tid) { var tp = TEAMPOOL[tid] || {}; Object.keys(tp).forEach(function (pos) { tp[pos].forEach(function (p) { if (rateOf(p) <= (topIn === "e" ? RAR.e : RAR.r).ovr[1]) n++; }); }); }); return n >= TP_KEEP + 1; }
+  // ── Season rewards (Dec 28, 2026, Ryan): the first seasons build a team you like, the later ones polish it. A "season" here is
+  // ten ladder weeks and their All-Star game.
+  //  · All-Stars I-III: pick 1 of 5 players (Rare or Epic) off any school's rosters, every season of it; at least one from before
+  //    2000 when the school has one; topped up from its conference, then anyone, when the school runs short.
+  //  · All-Stars IV: pick 1 of 3 Legends, at least one from before 2000, ones you don't own first.
+  //  · All-Stars V on: a craft token, +5 to any player you own (not a Mythic), no second copy needed.
+  //  · Trade-ups: 20 bench Rares for a random Epic, 10 bench Epics for a random Legend, 3 bench Legends for a Mythic you don't own.
+  var ASP_SHOW = 5, ASP_LAST = 3, ASL_SHOW = 3, ASL_K = 4, TOKEN_FROM = 5, TOKEN_PLUS = 5;
+  var TRADE_UP = { r: { n: 20, to: "e" }, e: { n: 10, to: "l" }, l: { n: 3, to: "m" } };
+  function h36(s) { s = String(s); var h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
+  function poolAll() { var P = buildPool(), out = [], seen = {}; Object.keys(P).sort().forEach(function (pos) { P[pos].forEach(function (p) { var T = teamOf(p.team), key = p.team + "|" + p.n;
+    if (!T || T.as || RETIRED[p.team] || DUPE[p.team + ":" + p.n] || seen[key]) return; seen[key] = 1; out.push(p); }); }); return out; }
+  function retroOf(p) { var T = teamOf(p.team); return !!(T && +String(T.n).slice(0, 4) < 2000); }
+  function bandIs(p, b) { return bandOf(rateOf(p)) === b; }
+  // the 5 choices for an All-Star pick from school sc. avoid = names to leave out
+  function asPickChoices(sc, seed, avoid) { var r = rng(seed + "~asp"), skip = avoid || {}, taken = {}, out = [], link = "";
+    schoolTeams(sc).forEach(function (tid) { if (!link) { var k = chemKey30({ tm: tid }); link = k ? k.cl : ""; } });
+    var lists = [[], [], []], retro = [];
+    poolAll().forEach(function (p) { if (skip[p.n] || !(bandIs(p, "r") || bandIs(p, "e"))) return; var T = teamOf(p.team), k = chemKey30({ tm: p.team }), tier = schoolOf(T) === sc ? 0 : link && k && k.cl === link ? 1 : 2;
+      lists[tier].push(p); if (tier === 0 && retroOf(p)) retro.push(p); });
+    for (var i = 0; i < ASP_SHOW; i++) { var want = r() < 0.5 ? "e" : "r", tries = want === "e" ? ["e", "r"] : ["r", "e"], fit = null;
+      var srcs = i === 0 && retro.length ? [retro].concat(lists) : lists;
+      for (var li = 0; li < srcs.length && !fit; li++) { var L = srcs[li].filter(function (p) { return !taken[p.n]; }); for (var ti = 0; ti < tries.length && !fit; ti++) fit = ratedPick(L, tries[ti], r); }
+      if (!fit) continue; taken[fit.n] = 1; out.push(setRated(makeCard(seed + "x" + i, fit.pos, bandOf(rateOf(fit))), fit)); }
+    return out; }
+  // All-Stars IV: 3 Legends, the first from before 2000, ones you don't own first (own = names you own)
+  function asLegendChoices(seed, own) { var r = rng(seed + "~asl"), have = own || {}, out = [], taken = {};
+    var all = poolAll().filter(function (p) { return bandIs(p, "l"); }), fresh = all.filter(function (p) { return !have[p.n]; });
+    for (var i = 0; i < ASL_SHOW; i++) { var fit = null, srcs = [fresh, all];
+      if (i === 0) srcs = [fresh.filter(retroOf), all.filter(retroOf)].concat(srcs);
+      for (var li = 0; li < srcs.length && !fit; li++) fit = ratedPick(srcs[li].filter(function (p) { return !taken[p.n]; }), "l", r);
+      if (!fit) continue; taken[fit.n] = 1; out.push(setRated(makeCard(seed + "x" + i, fit.pos, "l"), fit)); }
+    return out; }
+  // trade-ups: what you get for a full set of `from` players. own = names you own, myOwn = Mythic keys you own; null when nothing is left
+  function tradeUpPick(from, seed, own, myOwn) { var T = TRADE_UP[from]; if (!T) return null; var r = rng(seed + "~tu");
+    if (T.to === "m") { var left = MYTHICS.filter(function (M) { return !(myOwn || {})[M.k]; }); if (!left.length) return null; return mythicCard(left[Math.floor(r() * left.length)], seed + "M"); }
+    var all = poolAll(), fresh = all.filter(function (p) { return !(own || {})[p.n]; }), fit = ratedPick(fresh, T.to, r) || ratedPick(all, T.to, r);
+    return fit ? setRated(makeCard(seed + "x", fit.pos, T.to), fit) : null; }
+  // a craft token: the same player +5 to his rating and every attribute, a new card (training on the old one is lost); the rarity moves
+  // up only when the new rating reaches the next rarity's range, never past Legend, like crafting
+  function tokenOk(c) { return !!(c && c.r !== "m" && !c.my && c.ovr < 99); }
+  function tokenCard(card) { if (!tokenOk(card)) return null; var c = JSON.parse(JSON.stringify(card)); delete c.plus; c.id = "tk" + h36("tk~" + card.id);
+    c.ovr = Math.min(99, card.ovr + TOKEN_PLUS); for (var k in c.at) c.at[k] = Math.min(99, c.at[k] + TOKEN_PLUS);
+    var b0 = ORDER.indexOf(card.r), b1 = ORDER.indexOf(bandOf(c.ovr)); c.r = ORDER[Math.min(ORDER.indexOf(CRAFT_TOP), Math.max(b0, b1))]; c.cr = (card.cr || 0) + 1; c.tk = (card.tk || 0) + 1; return c; }
   function teamDrops(cpuId, seed, v) { var out = [], seen = {}, sfx = ["", "~b", "~c", "~d", "~e", "~f", "~g", "~h"];
     for (var i = 0; i < sfx.length && out.length < 3; i++) { var c = teamDrop(cpuId, seed + sfx[i], v); if (!c) continue; var k = c.tm + "|" + c.n; if (seen[k]) continue; seen[k] = 1; out.push(c); }
     if (v >= BAL_V && out.length < 3 && REAL) {   // v29: a team with few listed players fills the pick with its kicker and punter (Common or Rare ones only)
@@ -2454,7 +2498,7 @@
   var API = { schools: schools, schoolOf: schoolOf, FAV_SHARE: FAV_SHARE, rng: rng, SLOTS: SLOTS, POS: POS, AT: AT, RAR: RAR, CAPTAIN_OPTIONS: CAPTAIN_OPTIONS, PACKS: PACKS, ORDER: ORDER, makeCard: makeCard, makeCaptain: makeCaptain, rollPack: rollPack, sellValue: sellValue,
     teamRatings: teamRatings, CPU: CPU, cpuTeam: cpuTeam, OFF_PLAYS: OFF_PLAYS, DEF_PLAYS: DEF_PLAYS, MATCH: MATCH, newGame: newGame, runPlay: runPlay, fourth: fourth, cpu4th: cpu4th, cpuCall: cpuCall, replay: replay, fgDist: fgDist,
     ladderReward: ladderReward, teamPackChoices: teamPackChoices, teamPackOk: teamPackOk, schoolKey: schoolKey, schoolTeams: schoolTeams, TP_IN: TP_IN, TP_SHOW: TP_SHOW, TP_KEEP: TP_KEEP, TP_ODDS: TP_ODDS, linkOf: linkOf, leanPack: leanPack, P_LINK: P_LINK, REAL: REAL, skinOf: skinOf, SKIN_REAL: SKIN_REAL, canCraft: canCraft, craft: craft, craftId: craftId, craftKey: craftKey, preferOf: preferOf, favor: favor, teamDrop: teamDrop, DROPS_PER_DAY: DROPS_PER_DAY, LADDER_N: LADDER_N, ALLSTARS: ALLSTARS, teamDrops: teamDrops, realize: realize, unrealize: unrealize, ROSTERS: ROSTERS, ARC: ARC, DIRS: DIRS, FW: FW, TICK: TICK, arcStart: arcStart, arcStep: arcStep, arcApply: arcApply, arcRun: arcRun, cpuDrive: cpuDrive, replayArcade: replayArcade, carrier: carrier, LEGENDS: LEGENDS, legendCard: legendCard, MYTHICS: MYTHICS, mythicCard: mythicCard, mythicOf: mythicOf, mythicsOf: mythicsOf, maybeMythic: maybeMythic,
-    MYTHIC_V: MYTHIC_V, MY_PACK: MY_PACK, MY_DROP: MY_DROP, MY_ALLSTAR: MY_ALLSTAR, CONVERT_LEGENDS: CONVERT_LEGENDS, convertLegend: convertLegend, CRAFT_TOP: CRAFT_TOP, REPEAT_WIN: REPEAT_WIN, REPEAT_GOLD_K: REPEAT_GOLD_K, REPEAT_GOLD_TIER: REPEAT_GOLD_TIER, repeatGoldAfter: repeatGoldAfter, SELL_LIVE: SELL_LIVE, liveSellValue: liveSellValue, REPEAT_PER_DAY: REPEAT_PER_DAY, TRAIN_MAX: TRAIN_MAX, trained: trained, boosted: boosted,
+    MYTHIC_V: MYTHIC_V, MY_PACK: MY_PACK, MY_DROP: MY_DROP, MY_ALLSTAR: MY_ALLSTAR, CONVERT_LEGENDS: CONVERT_LEGENDS, convertLegend: convertLegend, CRAFT_TOP: CRAFT_TOP, REPEAT_WIN: REPEAT_WIN, ASP_SHOW: ASP_SHOW, ASP_LAST: ASP_LAST, ASL_SHOW: ASL_SHOW, ASL_K: ASL_K, TOKEN_FROM: TOKEN_FROM, TOKEN_PLUS: TOKEN_PLUS, TRADE_UP: TRADE_UP, h36: h36, asPickChoices: asPickChoices, asLegendChoices: asLegendChoices, tradeUpPick: tradeUpPick, tokenOk: tokenOk, tokenCard: tokenCard, REPEAT_GOLD_K: REPEAT_GOLD_K, REPEAT_GOLD_TIER: REPEAT_GOLD_TIER, repeatGoldAfter: repeatGoldAfter, SELL_LIVE: SELL_LIVE, liveSellValue: liveSellValue, REPEAT_PER_DAY: REPEAT_PER_DAY, TRAIN_MAX: TRAIN_MAX, trained: trained, boosted: boosted,
     chemistry: chemistry, chemRatings: chemRatings, chemKey: chemKey, confOf: confOf, CONF: CONF, CHEM_V: CHEM_V, CHEM_TEAM: CHEM_TEAM, CHEM_CONF: CHEM_CONF, CHEM_DECADE: CHEM_DECADE, CHEM_MAX: CHEM_MAX, CHEM_BOOST: CHEM_BOOST, CHEM_INDY: CHEM_INDY,
     PLAYSTYLES: PLAYSTYLES, PS_V: PS_V, PS_PLUS: PS_PLUS, PS_SIM: PS_SIM, PS_LIVE: PS_LIVE, PS_RAR: PS_RAR, PS_ARCH: PS_ARCH, PS_CPU: PS_CPU, playStyles: playStyles, psLive: psLive, psSim: psSim,
     krApply: krApply, PLAY_NAMES: PLAY_NAMES, pat: pat, patSetup2: patSetup2, patApply: patApply, settle: settle, CHEW66_V: CHEW66_V, DOG67_V: DOG67_V, delayGame: delayGame, fgNeed: fgNeed, kickNeed: kickNeed, RATE_V: RATE_V, CPUR_V: CPUR_V, DEF_V: DEF_V, CLOCK_V: CLOCK_V, PLAYCLK: PLAYCLK, BAL_V: BAL_V, BAL29: BAL29, FIFA_V: FIFA_V, FOLD_V: FOLD_V, LINKPT_V: LINKPT_V, CHEMFIX_V: CHEMFIX_V, PBAL_V: PBAL_V, PB33: PB33, LAYOUT_V: LAYOUT_V, LINKS35: LINKS35, FORM_V: FORM_V, LINKS36: LINKS36, PERF_V: PERF_V, ICON_V: ICON_V, OPPCHEM_V: OPPCHEM_V, oppChem: oppChem, DEEP_V: DEEP_V, PB40: PB40, DEEP2_V: DEEP2_V, PB41: PB41, COVER_V: COVER_V, PB42: PB42, OPEN_V: OPEN_V, IMPROV_V: IMPROV_V, PLAYS_V: PLAYS_V, POS_V: POS_V, ICE_V: ICE_V, STREAK_V: STREAK_V, FILL_V: FILL_V, COACH_V: COACH_V, FLINK_V: FLINK_V, LINKS51: LINKS51, LINK52_V: LINK52_V, LINKS52: LINKS52, LINK53_V: LINK53_V, LINKS53: LINKS53, LINK54_V: LINK54_V, LINKS54: LINKS54, LINK55_V: LINK55_V, LINKS55: LINKS55, CFORM_V: CFORM_V, CPU_FORM: CPU_FORM, CCOACH_V: CCOACH_V, cpuTempo: cpuTempo, cpuDm: cpuDm, FBAL_V: FBAL_V, FORM_FX: FORM_FX, formR: formR, DOG_V: DOG_V, DOG_P: DOG_P, TOUCH_V: TOUCH_V, ONSIDE_V: ONSIDE_V, FORM62_V: FORM62_V, PLAYBOOK_V: PLAYBOOK_V, MATCH_V: MATCH_V, FIX65_V: FIX65_V, FDM: FDM, kickChoice: kickChoice, wxOf: wxOf, WX_FX: WX_FX, spikeBall: spikeBall, cpuTOwill: cpuTOwill, FORMS: FORMS, formSlots: formSlots, crossFit: crossFit, NH_SECS: NH_SECS, ROSTERS49: ROSTERS49, STK48: STK48, ICE_O: ICE_O, ARC45: ARC45, LINKS30: LINKS30, chemFifa: chemFifa, chemKey30: chemKey30, chemDelta: chemDelta, chemCards: chemCards, RATE_W: RATE_W, RATE: RATE, rateOf: rateOf, ratedPick: ratedPick, PSTAT: PSTAT, ownStats: ownStats, PLAYSTYLES: PLAYSTYLES, PS_BY_POS: PS_BY_POS, bandOf: bandOf, rateFit: rateFit, starterStars: starterStars, starterKP: starterKP, STAR_POS: STAR_POS, buildPool: buildPool, kickers: kickers, WALKON: WALKON, KICK_V: KICK_V, ST_PACK: ST_PACK, specPool: specPool, SPEC: SPEC, QLEN: QLEN, RUNOFF: RUNOFF, yl: yl, AI_V: AI_V, LINK_V: LINK_V, LINKS: LINKS, chemLinks: chemLinks, AI_LOOKS: AI_LOOKS, PASS_V: PASS_V, PASS_K: PASS_K, PURSUIT_V: PURSUIT_V, FIRE_V: FIRE_V };
