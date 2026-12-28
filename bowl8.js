@@ -646,25 +646,28 @@
     if (!T || T.as || RETIRED[p.team] || DUPE[p.team + ":" + p.n] || seen[key]) return; seen[key] = 1; out.push(p); }); }); return out; }
   function retroOf(p) { var T = teamOf(p.team); return !!(T && +String(T.n).slice(0, 4) < 2000); }
   function bandIs(p, b) { return bandOf(rateOf(p)) === b; }
-  // the 5 choices for an All-Star pick from school sc. avoid = names to leave out
+  // every player of school sc's seasons in the game that an All-Star pick can give (Commons to Epics, kickers and punters too)
+  function schoolPickPool(sc) { var st = schoolTeams(sc), sp = specPool().team, out = poolAll().filter(function (p) { return st.indexOf(p.team) >= 0 && rateOf(p) <= RAR.e.ovr[1]; });
+    st.forEach(function (tid) { var t = sp[tid] || {}; (t.K || []).concat(t.P || []).forEach(function (p) { if (rateOf(p) <= RAR.e.ovr[1] && !out.some(function (q) { return q.n === p.n; })) out.push(p); }); });
+    return out; }
+  // the 5 choices for an All-Star pick from school sc (Dec 28, 2026: the school's own players first, Commons included, so a school with
+  // one season in the game still offers its own roster; its conference, then anyone, only when the school runs out). avoid = names to leave out
   function asPickChoices(sc, seed, avoid) { var r = rng(seed + "~asp"), skip = avoid || {}, taken = {}, out = [], link = "";
     schoolTeams(sc).forEach(function (tid) { if (!link) { var k = chemKey30({ tm: tid }); link = k ? k.cl : ""; } });
-    var lists = [[], [], []], retro = [];
-    poolAll().forEach(function (p) { if (skip[p.n] || !(bandIs(p, "r") || bandIs(p, "e"))) return; var T = teamOf(p.team), k = chemKey30({ tm: p.team }), tier = schoolOf(T) === sc ? 0 : link && k && k.cl === link ? 1 : 2;
-      lists[tier].push(p); if (tier === 0 && retroOf(p)) retro.push(p); });
-    for (var i = 0; i < ASP_SHOW; i++) { var want = r() < 0.5 ? "e" : "r", tries = want === "e" ? ["e", "r"] : ["r", "e"], fit = null;
-      var srcs = i === 0 && retro.length ? [retro].concat(lists) : lists;
+    var own = schoolPickPool(sc).filter(function (p) { return !skip[p.n]; }), conf = [], any = [], retro = own.filter(retroOf);
+    poolAll().forEach(function (p) { if (skip[p.n] || !(bandIs(p, "r") || bandIs(p, "e")) || schoolOf(teamOf(p.team)) === sc) return; var k = chemKey30({ tm: p.team }); (link && k && k.cl === link ? conf : any).push(p); });
+    for (var i = 0; i < ASP_SHOW; i++) { var want = r() < 0.5 ? "e" : "r", tries = want === "e" ? ["e", "r", "c"] : ["r", "e", "c"], fit = null;
+      var srcs = (i === 0 && retro.length ? [retro] : []).concat([own, conf, any]);
       for (var li = 0; li < srcs.length && !fit; li++) { var L = srcs[li].filter(function (p) { return !taken[p.n]; }); for (var ti = 0; ti < tries.length && !fit; ti++) fit = ratedPick(L, tries[ti], r); }
       if (!fit) continue; taken[fit.n] = 1; out.push(setRated(makeCard(seed + "x" + i, fit.pos, bandOf(rateOf(fit))), fit)); }
-    return out; }
-  // the n highest-rated players an All-Star pick from school sc could offer (its own rosters, Rares and Epics), for the school wheel
-  // the n highest-rated players an All-Star pick from school sc could offer, for the school wheel: its own Rares and Epics first, then
-  // (when it has fewer than n) the best from its conference, which top up its choices the same way
-  function asPickTop(sc, n, seed) { n = n || 3; var link = "", own = [], conf = [];
+    return out.sort(function (a, b) { return b.ovr - a.ovr; }); }
+  // the n highest-rated players an All-Star pick from school sc could offer, for the school wheel: its own players, best first; its
+  // conference fills in only when the school has fewer than n
+  function asPickTop(sc, n, seed) { n = n || 3; var link = "", conf = [], by = function (a, b) { return (rateOf(b) - rateOf(a)) || (a.n < b.n ? -1 : 1); };
     schoolTeams(sc).forEach(function (tid) { if (!link) { var k = chemKey30({ tm: tid }); link = k ? k.cl : ""; } });
-    poolAll().forEach(function (p) { if (!(bandIs(p, "r") || bandIs(p, "e"))) return; var k = chemKey30({ tm: p.team }); if (schoolOf(teamOf(p.team)) === sc) own.push(p); else if (link && k && k.cl === link) conf.push(p); });
-    var by = function (a, b) { return (rateOf(b) - rateOf(a)) || (a.n < b.n ? -1 : 1); };
-    return own.sort(by).concat(conf.sort(by)).slice(0, n).map(function (p, i) { return setRated(makeCard(seed + "x" + i, p.pos, bandOf(rateOf(p))), p); }); }
+    var own = schoolPickPool(sc).sort(by);
+    if (own.length < n) poolAll().forEach(function (p) { if (!(bandIs(p, "r") || bandIs(p, "e")) || schoolOf(teamOf(p.team)) === sc) return; var k = chemKey30({ tm: p.team }); if (link && k && k.cl === link) conf.push(p); });
+    return own.concat(conf.sort(by)).slice(0, n).map(function (p, i) { return setRated(makeCard(seed + "x" + i, p.pos, bandOf(rateOf(p))), p); }); }
   // All-Stars IV: 3 Legends, the first from before 2000, ones you don't own first (own = names you own)
   function asLegendChoices(seed, own) { var r = rng(seed + "~asl"), have = own || {}, out = [], taken = {};
     var all = poolAll().filter(function (p) { return bandIs(p, "l"); }), fresh = all.filter(function (p) { return !have[p.n]; });
