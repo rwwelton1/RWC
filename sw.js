@@ -1,6 +1,6 @@
 /* Scorecery service worker — keeps the app files on the phone so pages open fast.
    Live data (Firebase, ESPN scores) always comes from the network. */
-var V = "scorecery-v7";
+var V = "scorecery-v8";   // v8 (Dec 28, 2026): drops the old saved pages once
 var STAMPS = "scorecery-stamps-v1";
 var STATIC = "scorecery-static-v1";
 
@@ -48,16 +48,19 @@ self.addEventListener("fetch", function(e){
   // Pages on this site: newest version first (so uploads show up right away), the saved
   // copy if the network is slow (2.5s) or offline.
   if(new URL(url).origin === self.location.origin && (req.mode === "navigate" || /\.html(\?|$)|\/$/.test(url))){
-    var key = url.split("?")[0].split("#")[0];
+    // A link with a version (8bitbowl.html?v=pass154) is saved under that exact address, so a slow network never
+    // swaps in an older version's saved copy; offline, any saved copy of the page is used.
+    var base = url.split("?")[0].split("#")[0], key = /[?&]v=/.test(url) ? url.split("#")[0] : base;
     e.respondWith(caches.open(V).then(function(c){
       var net = fetch(new Request(req.url, {cache:"no-cache", credentials:"same-origin"})).then(function(res){
-        if(res && res.ok && /html/i.test(res.headers.get("content-type")||"")) c.put(key, res.clone());
+        if(res && res.ok && /html/i.test(res.headers.get("content-type")||"")){ c.put(key, res.clone()); if(key !== base) c.put(base, res.clone()); }
         return res;
       });
+      var saved = function(){ return c.match(key).then(function(h){ return h || c.match(base); }); };
       var slow = new Promise(function(r){ setTimeout(r, 2500); }).then(function(){ return c.match(key); });
-      return Promise.race([net.catch(function(){ return c.match(key); }), slow.then(function(hit){ return hit || net; })])
+      return Promise.race([net.catch(saved), slow.then(function(hit){ return hit || net; })])
         .then(function(res){ if(res) { e.waitUntil(net.catch(function(){})); return res; } return net; })
-        .catch(function(){ return c.match(key).then(function(h){ return h || fetch(req); }); });
+        .catch(function(){ return saved().then(function(h){ return h || fetch(req); }); });
     }));
   }
 });
