@@ -575,6 +575,7 @@ function startCountdown(weekId){
     var el=document.getElementById("countdown-display");
     if(!el) { stopCountdown(); return; }
     var remaining=firstKickoff-Date.now();
+    if(window.scPool){ scPool.lock(el, remaining); if(remaining<=0) stopCountdown(); return; }   // the pools' shared lock pill
     if(remaining<=0){
       el.textContent="&#128274; Locked";
       el.style.color="var(--red2)";

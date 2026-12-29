@@ -96,6 +96,9 @@ window.scDefPic=function(){ return '<span class="pem pem-logo pem-def"><img src=
     group:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20a6.5 6.5 0 0 0-4-6"/>',
     scores:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14M7 10v4M17 10v4"/>',
     admin:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
+    gear:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+    football:'<path d="M3.5 20.5C3 12 8 4.5 20.5 3.5 21 12 16 19.5 3.5 20.5z"/><path d="M8.5 15.5l7-7"/>',
+    soccer:'<circle cx="12" cy="12" r="9"/><path d="M12 7.5l3.8 2.8-1.5 4.4H9.7l-1.5-4.4z"/><path d="M12 3v4.5M20.6 9.2l-4.8 1.1M17.3 19.4l-3-4.7M6.7 19.4l3-4.7M3.4 9.2l4.8 1.1"/>',
     chat:'<path d="M4 5h16v11H8l-4 4z"/>',
     teams:'<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
     field:'<circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/>',
@@ -108,10 +111,12 @@ window.scDefPic=function(){ return '<span class="pem pem-logo pem-def"><img src=
     t=(t||"").toLowerCase();
     if(/stand|leader|board|rank|pool/.test(t)) return IC.stand;
     if(/bracket/.test(t)) return IC.bracket;
-    if(/pick|ballot|lineup|roster|entry|my /.test(t)) return IC.picks;
+    // A pool shows its own ball on Picks; every pool shares the same gear for Admin.
+    var pool=document.documentElement.getAttribute("data-pool");
+    if(/pick|ballot|lineup|roster|entry|my /.test(t)) return pool==="nfl"||pool==="bowl"?IC.football:pool==="epl"?IC.soccer:IC.picks;
     if(/group|everyone|league|compare/.test(t)) return IC.group;
     if(/score|live|result|game/.test(t)) return IC.scores;
-    if(/admin|setting/.test(t)) return IC.admin;
+    if(/admin|setting/.test(t)) return document.documentElement.hasAttribute("data-pool")?IC.gear:IC.admin;
     if(/chat|talk/.test(t)) return IC.chat;
     if(/team/.test(t)) return IC.teams;
     if(/field|player|golfer|draft/.test(t)) return IC.field;

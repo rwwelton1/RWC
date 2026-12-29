@@ -21,6 +21,7 @@
   function block(signedIn){
     if(cover) return;
     var css="#scp-private{position:fixed;inset:0;z-index:99990;background:var(--bg,#f5f0e8);color:var(--text,#111);display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;font-family:var(--font-sans)}"+
+      "html[data-pool] #scp-private{top:62px}"+
       "#scp-private b{display:block;font-size:19px;font-weight:900;margin:10px 0 6px}#scp-private p{font-size:13px;font-weight:700;color:var(--muted,#777);max-width:320px;line-height:1.45;margin:0 auto 14px}"+
       "#scp-private a{display:inline-block;border:2px solid #111;border-radius:12px;padding:10px 18px;font-weight:900;color:#111;background:var(--gold,#e8c840);text-decoration:none;box-shadow:2px 2px 0 #111}";
     var s=document.createElement("style"); s.textContent=css; (document.head||document.documentElement).appendChild(s);

@@ -21,11 +21,49 @@
     ".scs-pt small{font-size:10px;font-weight:800;color:var(--muted,#777);margin-left:2px}"+
     ".scs-gap{font-size:10.5px;font-weight:800;color:var(--muted,#777);white-space:nowrap}"+
     ".scs-p.r1 .scs-gap{color:var(--gold-dark,#b89a00)}"+
+    ".scs-you{display:flex;align-items:center;gap:10px;margin:10px 10px 0;padding:8px 10px;border:2px solid var(--border,#111);border-radius:12px;background:var(--gold-bg,#fffbe8);box-shadow:2px 2px 0 var(--border,#111)}"+
+    ".scs-you .yr{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:52px;height:44px;border:2px solid var(--border,#111);border-radius:8px;background:#111;color:#fff}"+
+    ".scs-you .yr b{font:400 16px/20px var(--font-display,monospace);-webkit-font-smoothing:none}"+
+    ".scs-you .yr small{font:700 9px/10px var(--font-cond,sans-serif);letter-spacing:.06em;text-transform:uppercase;color:#e8c840}"+
+    ".scs-you .ym{min-width:0}"+
+    ".scs-you .yp{font:400 16px/24px var(--font-display,monospace);-webkit-font-smoothing:none}"+
+    ".scs-you .yp small{font:700 11px var(--font-sans,sans-serif);margin-left:4px}"+
+    ".scs-you .yg{font:600 12px/16px var(--font-sans,sans-serif);color:var(--muted,#6b6560)}"+
+    ".scs-you .yt{margin-left:auto;flex:none;font:700 10px/12px var(--font-cond,sans-serif);text-transform:uppercase;letter-spacing:.06em;color:var(--muted,#6b6560);text-align:right}"+
     ".scs-hide{display:none!important}"+
     "tr.scs-flash>td{animation:scsFlash 1.4s ease-out}"+
     "@keyframes scsFlash{0%{box-shadow:inset 0 0 0 999px rgba(232,200,64,.45)}100%{box-shadow:inset 0 0 0 999px rgba(232,200,64,0)}}";
   function addCss(){ if(document.getElementById("scs-css")) return; var s=document.createElement("style"); s.id="scs-css"; s.textContent=css; (document.head||document.documentElement).appendChild(s); }
   function num(v){ var n=parseFloat(v); return isNaN(n)?null:n; }
+  var MED=["","&#129351;","&#129352;","&#129353;"];
+  // Shared builders, also used directly by pools that draw a list rather than a table
+  // (Bowl Season's leaderboard, Deadpool's standings).
+  // rows: [{rank, total, name (html), me, attr}] sorted by rank.
+  function podiumHTML(rows){
+    var top=rows.filter(function(r){ return r.rank<=3; }).slice(0,3);
+    if(rows.length<2||!top.length) return "";
+    var lead=top[0].total||0;
+    if(!lead&&!top.some(function(r){ return r.total; })) return "";
+    var sec=rows.filter(function(r){ return r.rank===2; })[0];
+    return '<div class="scs-pod">'+top.map(function(r){
+      var gap;
+      if(r.rank===1) gap=!sec?"Leader":(lead-sec.total>0?"Leads by "+fmt(lead-sec.total):"Tied");
+      else gap=lead-r.total>0?fmt(lead-r.total)+" back":"Tied";
+      return '<button type="button" class="scs-p r'+r.rank+(r.me?' me':'')+'" '+(r.attr||'data-scs-row="'+r.rank+'"')+'><span class="scs-md">'+MED[r.rank]+'</span><span class="scs-nm">'+r.name+'</span><span class="scs-pt">'+fmt(r.total)+'<small>pts</small></span><span class="scs-gap">'+gap+'</span></button>';
+    }).join("")+'</div>';
+  }
+  // The You strip: your rank, points and the gap to the spot above, on every pool.
+  function youHTML(rows, extra){
+    var me=rows.filter(function(r){ return r.me; })[0]; if(!me||rows.length<2) return "";
+    if(!rows.some(function(r){ return r.total; })) return "";
+    var above=rows.filter(function(r){ return r.total>me.total; }).pop(), gap;
+    if(!above){ var nx=rows.filter(function(r){ return r.total<me.total; })[0]; gap=nx?"Leads by "+fmt(me.total-nx.total):"Tied for the lead"; }
+    else gap=fmt(above.total-me.total)+" back of #"+above.rank;
+    if(me.possible!=null&&me.possible>me.total) gap+=" &middot; "+fmt(me.possible)+" possible";
+    var tied=rows.filter(function(r){ return r.rank===me.rank; }).length>1;
+    return '<div class="scs-you"><div class="yr"><small>'+(tied?"Tied":"You")+'</small><b>#'+me.rank+'</b><small>of '+rows.length+'</small></div>'+
+      '<div class="ym"><div class="yp">'+fmt(me.total)+'<small>pts</small></div><div class="yg">'+gap+'</div></div>'+(extra?'<div class="yt">'+extra+'</div>':'')+'</div>';
+  }
   function fmt(n){ return (Math.round(n*10)/10).toString(); }
 
   // The standings table is the one with a Pts header that sorts by total.
@@ -43,27 +81,17 @@
 
   function podium(t){
     var wrap=t.closest(".gp-wrap"); if(!wrap||!wrap.parentNode) return;
-    var rows=Array.prototype.slice.call(t.querySelectorAll("tbody tr[data-rank]"));
-    var top=rows.filter(function(r){ return Number(r.getAttribute("data-rank"))<=3; }).sort(function(a,b){ return a.getAttribute("data-rank")-b.getAttribute("data-rank"); });
-    var old=wrap.previousElementSibling; if(old&&old.classList.contains("scs-pod")) old.remove();
-    // Nothing scored yet, or a pool of one: the table says it all.
-    if(rows.length<2||!top.length) return;
-    var lead=num(top[0].getAttribute("data-total"))||0;
-    if(!lead&&!top.some(function(r){ return num(r.getAttribute("data-total")); })) return;
-    var MED=["","&#129351;","&#129352;","&#129353;"];
-    var h=top.map(function(r){
-      var rk=Number(r.getAttribute("data-rank")), tot=num(r.getAttribute("data-total"))||0;
-      var nameTd=r.children[1], nm=nameTd?nameTd.innerHTML:"";
-      var me=/gold-bg/.test(r.getAttribute("style")||"");
-      var gap;
-      if(rk===1){ var sec=rows.filter(function(q){ return Number(q.getAttribute("data-rank"))===2; })[0], st=sec?num(sec.getAttribute("data-total")):null;
-        gap=st==null?"Leader":(lead-st>0?"Leads by "+fmt(lead-st):"Tied"); }
-      else gap=lead-tot>0?fmt(lead-tot)+" back":"Tied";
-      return '<button type="button" class="scs-p r'+rk+(me?' me':'')+'" data-scs-row="'+rk+'"><span class="scs-md">'+MED[rk]+'</span><span class="scs-nm">'+nm+'</span><span class="scs-pt">'+fmt(tot)+'<small>pts</small></span><span class="scs-gap">'+gap+'</span></button>';
-    }).join("");
-    var d=document.createElement("div"); d.className="scs-pod"; d.innerHTML=h;
+    var trs=Array.prototype.slice.call(t.querySelectorAll("tbody tr[data-rank]"));
+    var old=wrap.previousElementSibling; if(old&&old.classList.contains("scs-pod")) { old.remove(); old=wrap.previousElementSibling; }
+    if(old&&old.classList.contains("scs-you")) old.remove();
+    var rows=trs.map(function(r){ var nameTd=r.children[1];
+      return {rank:Number(r.getAttribute("data-rank")), total:num(r.getAttribute("data-total"))||0, possible:num(r.getAttribute("data-possible")),
+        name:nameTd?nameTd.innerHTML:"", me:/gold-bg/.test(r.getAttribute("style")||"")}; }).sort(function(a,b){ return a.rank-b.rank; });
+    // The You strip belongs to the shared pool skeleton (pages with <html data-pool>).
+    var h=(document.documentElement.hasAttribute("data-pool")?youHTML(rows):"")+podiumHTML(rows); if(!h) return;
+    var d=document.createElement("div"); d.innerHTML=h;
     Array.prototype.forEach.call(d.querySelectorAll("[data-stats-uid]"),function(e){ e.removeAttribute("data-stats-uid"); });
-    wrap.parentNode.insertBefore(d, wrap);
+    while(d.firstChild) wrap.parentNode.insertBefore(d.firstChild, wrap);
   }
 
   function pass(){
@@ -83,6 +111,7 @@
     try{ r.scrollIntoView({block:"center",behavior:"smooth"}); }catch(_){}
     r.classList.remove("scs-flash"); void r.offsetWidth; r.classList.add("scs-flash");
   });
+  window.scStand={podiumHTML:podiumHTML, youHTML:youHTML};
   var queued=false;
   var mo=new MutationObserver(function(){ if(queued) return; queued=true; Promise.resolve().then(function(){ queued=false; try{ pass(); }catch(e){} }); });
   function start(){ addCss(); pass(); mo.observe(document.body,{childList:true,subtree:true}); }

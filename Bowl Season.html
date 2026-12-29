@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-pool="bowl">
 <head>
 <meta charset="UTF-8"/>
 <script src="sccore.js?v=1"></script>
@@ -26,6 +26,7 @@
 <script src="scpast.js"></script>
 <script src="admin.js"></script>
 <script src="scstand.js"></script>
+<script src="sc-pool.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script src="scprivate.js"></script>
 <script src="scprofile.js"></script>
@@ -37,7 +38,7 @@
 <style>
 
 :root{/* Theme hooks. These defaults ARE the no-theme look; applyTeamTheme overrides
-     them per player and removes them again when the theme is cleared. */;--team-bar:#ffffff;--bar-ink:#111111;--bar-sub:#777777;--team-tab:var(--gold-bg);--team-tab-ink:#111111;--accent:#b89a00;--accent-soft:#e8c840;--accent-bg:#fffbe8;--logo-1:#4c1d95;--logo-2:#2e1158;--logo-3:#1a0a33
+     them per player and removes them again when the theme is cleared. */;--team-bar:#ffffff;--bar-ink:#111111;--bar-sub:#6b6560;--team-tab:var(--gold-bg);--team-tab-ink:#111111;--accent:#b89a00;--accent-soft:#e8c840;--accent-bg:#fffbe8;--logo-1:#4c1d95;--logo-2:#2e1158;--logo-3:#1a0a33
 }
 /* Page-scrolled screens sit under iOS Safari's floating toolbar, so reserve its
    height (48px) plus the home indicator below it. The Group grid caps its own
@@ -1673,6 +1674,7 @@ button.br-team:active{transform:scale(.94)}
 </style>
 <link rel="stylesheet" href="scorecery.css">
 <link rel="stylesheet" href="sc-look.css">
+<link rel="stylesheet" href="sc-pool.css">
 <script src="scretro.js" defer></script>
 </head>
 <body>
@@ -3467,7 +3469,8 @@ function startCountdown(weekId){
       stopCountdown();
       scheduleDraw();
     } else {
-      el.textContent=_countdownLabel(weekId, remaining);
+      if(window.scPool) scPool.lock(el, remaining, activeGames(weekId).some(function(g){ return isGameLocked(weekId,g); })?"Next lock":"Locks in");
+      else el.textContent=_countdownLabel(weekId, remaining);
     }
   }
   tick();
@@ -4345,7 +4348,7 @@ function renderGameCard(weekId,gid,g,canPick,viewerPicks,locked,result,N,usedCon
   h+='<div class="gc-head"><div class="gc-headL">';
   // Nickname is cosmetic only — the admin names the game for fun.
   if(g.nick) h+='<div class="gc-nick">'+x(g.nick)+'</div>';
-  h+='<div class="gc-label">'+x(g.kickoff||"")+(g.tv?' <span style="font-size:11px;font-weight:800;color:var(--blue);background:var(--blue-bg);border-radius:3px;padding:0 4px;margin-left:4px;letter-spacing:.02em">'+x(g.tv)+'</span>':'')+'</div>';
+  h+='<div class="gc-label">'+x(g.kickoff||"")+(g.tv?'<span class="gc-tv">'+x(g.tv)+'</span>':'')+'</div>';
   h+='</div><div id="tick-'+gid+'" style="min-width:20px;max-width:20px;overflow:hidden;line-height:1;display:flex;align-items:center;justify-content:center"></div>';
   if(effectiveLocked&&result){
     if(result==="push"){
@@ -4418,6 +4421,7 @@ function renderGameCard(weekId,gid,g,canPick,viewerPicks,locked,result,N,usedCon
 function renderPicks(){
   var h='';
   if(!ST._weekInit){
+    if(!ST.booting&&!ST.weekIds.length){ h+=scPool.empty({admin:typeof isGroupAdminByUid==="function"&&isGroupAdminByUid()}); return h; }
     h+='<div class="lb-note" style="display:flex;align-items:center;justify-content:center;gap:8px;padding:32px 16px"><span style="font-size:18px">&#127944;</span><span>Loading picks…</span></div>';
     return h;
   }
@@ -4474,7 +4478,7 @@ function renderPicks(){
     h+='<div class="pk-row1">';
     h+='<div class="pk-info" id="pk-info">'+_pickInfoHtml(st)+'</div>';
     var nextTs=_nextLockTs(weekId);
-    if(nextTs) h+='<span class="pk-lock" id="countdown-display">'+x(_countdownLabel(weekId,nextTs-Date.now()))+'</span>';
+    if(nextTs) h+=scPool.lockHTML(nextTs-Date.now(), activeGames(weekId).some(function(g){ return isGameLocked(weekId,g); })?"Next lock":"Locks in");
     else if(st.gamesLocked>0) h+='<span class="pk-lock live">&#128274; All kicked off</span>';
     h+='</div>';
     h+='<div class="pk-track"><i class="pk-fill-conf" id="pk-fill-conf" style="width:'+st.confPct+'%"></i>'+
@@ -6282,6 +6286,7 @@ document.addEventListener("click",function(e){
 
 function renderOverall(){
   if(!(PARTS||[]).length) return '';
+  if(!ST.booting&&(!ST.weekIds.length||!activeGames(bxWk()).length)) return scPool.empty({admin:typeof isGroupAdminByUid==="function"&&isGroupAdminByUid()});
   var rows=bxRows(), h='<div class="bx-st-wrap">';
   h+=bxHero();
   h+=bxPodium(rows);
@@ -6521,14 +6526,10 @@ function bxAfterPick(wk){
 // ── Standings ──
 function bxPodium(rows){
   if(!bxScored()||rows.length<2) return '';
-  var top=rows.slice(0,3), order=top.length===3?[top[1],top[0],top[2]]:top;
-  var h='<div class="bx-pod">';
-  order.forEach(function(r){
-    var pl=r.rank;
-    h+='<div class="bx-pc p'+Math.min(pl,3)+(r.u===ST.user?' me':'')+'"><div class="bx-pav">'+picOf(r.u)+'</div>'+
-       '<div class="bx-pn">'+x(nameOf(r.u))+'</div><div class="bx-pt">'+brFmt(r.tot)+'</div><div class="bx-pb">'+(pl===1?'&#129351;':pl===2?'&#129352;':'&#129353;')+'</div></div>';
-  });
-  return h+'</div>';
+  // The shared trading-card podium every pool uses (scstand.js).
+  if(window.scStand) return scStand.podiumHTML(rows.map(function(r){
+    return {rank:r.rank, total:r.tot, name:pem(r.u)+x(nameOf(r.u)), me:r.u===ST.user, attr:'data-bx-row="'+x(r.u)+'"'}; }));
+  return '';
 }
 function bxBoard(rows){
   var lead=rows.length?rows[0].tot:0, scored=bxScored(), locked=brLocked(), seeds=brSeeds();
@@ -6707,8 +6708,8 @@ function draw(){
   var h='';
   if(PUBLIC_VIEW)h+='<div style="display:flex;align-items:center;gap:8px;padding:8px 14px;background:var(--blue-bg);border-bottom:2px solid var(--border);font-size:11px;font-weight:800;color:var(--blue)">&#128065; Public View &mdash; read only</div>';
   h+='<div class="topbar">';
-  h+='<div class="topbar-left"><a href="index.html" id="b-hub" style="display:flex;align-items:center;gap:3px;text-decoration:none;color:var(--muted);font-size:11px;font-weight:600;padding:4px 8px;border:1px solid var(--border);border-radius:6px;white-space:nowrap">&#8592; Hub</a></div>';
-  h+='<div class="topbar-center"><div class="app-name"><span class="scorecery-logo">SCORECERY</span></div><div class="app-sub">Bowl Season &middot; '+BOWL_SEASON_LABEL+'</div></div>';
+  h+='<div class="topbar-left">'+scPool.hub()+'</div>';
+  h+='<div class="topbar-center"><div class="app-name"><span class="scorecery-logo">SCORECERY</span></div>'+scPool.sub(BOWL_SEASON_LABEL)+'</div>';
   h+='<div class="topbar-right">';
   if(ST.user){
     var _dispName = nameOf(ST.user);
@@ -6724,7 +6725,7 @@ function draw(){
   // ghost when closed. Click toggles (same behavior as the hub's ⚡ bolt).
   if(!PUBLIC_VIEW && isGroupAdminByUid()){
     var _adminOpen = (ST.page==="admin");
-    h+='<button class="btn pk-ic '+(_adminOpen?"btn-gold":"btn-ghost")+'" id="b-admin" aria-label="Admin" style="font-size:12px'+(_adminOpen?'':';color:#64748b')+'">'+PS_IC.gear+'</button>';
+    h+=scPool.gear(_adminOpen);
   }
   h+='</div></div>';
 
@@ -6759,7 +6760,7 @@ function draw(){
     tabs.push({id:"chat", lbl:"<svg class=\"tab-ic\" viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4 5h16v11h-9l-4 4v-4H4z\"/></svg>Chat"+(_mentN>0?'<span class="chat-at">@'+(_mentN>1?_mentN:"")+'</span>':
                                                (ST.page!=="chat"&&chatUnread()>0?'<span class="chat-dot"></span>':""))});
   }
-  if(ST.admin&&!PUBLIC_VIEW) tabs.push({id:"admin",lbl:"<svg class=\"tab-ic\" viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1\"/></svg>Admin"});
+  if(ST.admin&&!PUBLIC_VIEW) tabs.push({id:"admin",lbl:"<svg class=\"tab-ic\" viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z\"/></svg>Admin"});
   tabs.splice(2,0,{id:"bracket",lbl:"<svg class=\"tab-ic\" viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 5h5v5H3zM3 14h5v5H3zM16 9.5h5v5h-5zM8 7.5h4v9H8M12 12h4\"/></svg>Bracket"});
   h+='<div class="page-bar">';
   tabs.forEach(function(t){h+='<button class="ptab'+(ST.page===t.id?" active":"")+'" data-page="'+t.id+'">'+t.lbl+'</button>';});
