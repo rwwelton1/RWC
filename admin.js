@@ -44,18 +44,18 @@
     "html{overflow-x:hidden;overflow-x:clip}body{max-width:100vw}"+
     // Spacing stays each page's own; colours, borders, type and tap sizes are shared.
     ".adm-wrap{max-width:100%;box-sizing:border-box;padding-bottom:calc(16px + env(safe-area-inset-bottom,0px))}"+
-    ".adm-wrap .sca-head{display:flex;align-items:center;gap:8px;margin:8px 10px 4px;font:800 12px/1.35 Nunito,system-ui,sans-serif;color:var(--muted,#64748b)}"+
+    ".adm-wrap .sca-head{display:flex;align-items:center;gap:8px;margin:8px 10px 4px;font:800 12px/1.35 var(--font-sans);color:var(--muted,#64748b)}"+
     ".adm-wrap .adm-sec-label{font-size:11px;font-weight:900;color:var(--muted,#64748b);letter-spacing:.1em;text-transform:uppercase}"+
     ".adm-wrap .adm-game,.adm-wrap .adm-card{background:var(--card,#fff);border:2px solid var(--border,#111);border-radius:10px;box-shadow:3px 3px 0 var(--border,#111);box-sizing:border-box;max-width:100%}"+
     ".adm-wrap .adm-game-title,.adm-wrap .adm-title{font-size:11.5px;font-weight:900;color:var(--muted,#64748b);text-transform:uppercase;letter-spacing:.05em}"+
     ".adm-wrap .adm-btns{display:flex;gap:6px;flex-wrap:wrap}"+
-    ".adm-wrap .adm-btn{min-height:36px;padding:6px 12px;border-radius:8px;font:800 12px Nunito,system-ui,sans-serif;border:2px solid var(--border,#111);background:var(--card,#fff);color:var(--text,#111);cursor:pointer;box-shadow:2px 2px 0 var(--border,#111);max-width:100%}"+
+    ".adm-wrap .adm-btn{min-height:36px;padding:6px 12px;border-radius:8px;font:800 12px var(--font-sans);border:2px solid var(--border,#111);background:var(--card,#fff);color:var(--text,#111);cursor:pointer;box-shadow:2px 2px 0 var(--border,#111);max-width:100%}"+
     ".adm-wrap .adm-btn.sel{background:var(--green-bg,#ecfdf3);border-color:var(--border,#111);color:var(--green,#16a34a)}"+
     ".adm-wrap .adm-btn:active{transform:translate(1px,1px);box-shadow:1px 1px 0 var(--border,#111)}"+
     ".adm-wrap .adm-input,.adm-wrap input[type=text],.adm-wrap input[type=number],.adm-wrap input[type=datetime-local],.adm-wrap input:not([type]),.adm-wrap select,.adm-wrap textarea{font-size:16px;min-height:38px;border-radius:8px;max-width:100%;box-sizing:border-box;min-width:0}"+
     ".adm-wrap .adm-note{font-size:12px;font-weight:700;color:var(--muted,#64748b);background:var(--cream,#fdf8ee);border:1.5px solid var(--border2,#e5e7eb);border-radius:8px;padding:8px 10px;margin:6px 0 10px;line-height:1.4}"+
     // One line per item that opens to edit (<details class="sca-item"><summary class="sca-sum">)
-    "details.sca-item>summary.sca-sum{list-style:none;display:flex;align-items:center;gap:8px;cursor:pointer;min-height:30px;font:800 13px/1.3 Nunito,system-ui,sans-serif;color:var(--text,#111)}"+
+    "details.sca-item>summary.sca-sum{list-style:none;display:flex;align-items:center;gap:8px;cursor:pointer;min-height:30px;font:800 13px/1.3 var(--font-sans);color:var(--text,#111)}"+
     "details.sca-item>summary.sca-sum::-webkit-details-marker{display:none}"+
     "details.sca-item>summary.sca-sum::after{content:'\\203A';margin-left:auto;font-size:20px;line-height:1;color:var(--muted,#64748b);transition:transform .15s}"+
     "details.sca-item[open]>summary.sca-sum::after{transform:rotate(90deg)}"+
@@ -131,7 +131,7 @@
     d.innerHTML='<div class="adm-game-title">Reminders</div><div class="adm-btns">'+
       (CAN_TELL_MISSING[PID]?'<button type="button" class="adm-btn" data-sca-rem="missing">&#9200; Remind who hasn&rsquo;t picked</button>':'')+
       '<button type="button" class="adm-btn" data-sca-rem="all">&#128227; Message everyone</button></div>'+
-      '<div id="sca-rem-status" style="font:700 12px/1.4 Nunito,system-ui,sans-serif;color:var(--muted,#64748b);margin-top:8px">'+remStatus()+'</div>';
+      '<div id="sca-rem-status" style="font:700 12px/1.4 var(--font-sans);color:var(--muted,#64748b);margin-top:8px">'+remStatus()+'</div>';
     var h=w.querySelector(".sca-head");
     if(h&&h.nextSibling) w.insertBefore(d,h.nextSibling); else w.insertBefore(d,w.firstChild);
   }

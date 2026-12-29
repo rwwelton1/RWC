@@ -59,7 +59,7 @@
     silver:  { n: "Silver Pack",  cards: 4,  price: 450,  odds: { c: .86, r: .128, e: .01, l: .002 }, odds2: { c: .80, r: .175, e: .02, l: .005 }, odds1: { c: .68, r: .27, e: .042, l: .008 }, min: null, min2: "r", min1: "r",  col: "#b8c0cc" },
     gold:    { n: "Gold Pack",    cards: 5,  price: 1150, odds: { c: .75, r: .215, e: .03, l: .005 }, odds2: { c: .65, r: .285, e: .055, l: .01 }, odds1: { c: .50, r: .37, e: .11, l: .02 }, min: null, min2: "r", min1: "r",  col: "#f2c230" },
     elite:   { n: "Elite Pack",   cards: 5,  price: 2800, odds: { c: .52, r: .40, e: .068, l: .012 }, odds2: { c: .40, r: .455, e: .12, l: .025 }, odds1: { c: .22, r: .46, e: .25, l: .07 }, min: "r", min2: "r", min1: "e",  col: "#a855f7" },
-    starter: { n: "Starter Squad", cards: 16, price: 0,   odds: null, min: null, col: "#5dba4a" }
+    starter: { n: "Starter Squad", cards: 16, price: 0,   odds: null, min: null, col: "#7a5f00" }
   };
   var ORDER = ["c", "r", "e", "l", "m"];
   var CRAFT_MAX = 98;   // Dec 28, 2026 (Ryan): two copies of the same Legend can be crafted too, up to 98, so a crafted card never reaches a Mythic's 99

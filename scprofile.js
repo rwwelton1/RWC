@@ -23,7 +23,7 @@
   var css=
   ".scp-ov{position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,0);display:flex;align-items:flex-end;justify-content:center;transition:background .2s}"+
   ".scp-ov.in{background:rgba(0,0,0,.45)}"+
-  ".scp-sh{width:100%;max-width:560px;max-height:88vh;max-height:88dvh;display:flex;flex-direction:column;background:var(--bg,#f5f0e8);color:var(--text,#111);border:3px solid var(--border,#111);border-bottom:0;border-radius:18px 18px 0 0;box-shadow:0 -4px 0 var(--border,#111);transform:translateY(100%);transition:transform .22s cubic-bezier(.2,.8,.2,1);font-family:Nunito,system-ui,sans-serif;overflow:hidden}"+
+  ".scp-sh{width:100%;max-width:560px;max-height:88vh;max-height:88dvh;display:flex;flex-direction:column;background:var(--bg,#f5f0e8);color:var(--text,#111);border:3px solid var(--border,#111);border-bottom:0;border-radius:18px 18px 0 0;box-shadow:0 -4px 0 var(--border,#111);transform:translateY(100%);transition:transform .22s cubic-bezier(.2,.8,.2,1);font-family:var(--font-sans);overflow:hidden}"+
   ".scp-ov.in .scp-sh{transform:none}"+
   ".scp-top{background:var(--card,#fff);border-bottom:2px solid var(--border,#111);padding:12px 14px 0}"+
   ".scp-tt{display:flex;align-items:center;gap:11px}"+

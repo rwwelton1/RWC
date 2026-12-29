@@ -148,8 +148,8 @@ function showProfileModal() {
       '<div class="auth-err" id="pm-err"></div>' +
       '<button class="auth-btn" id="pm-save" style="margin-bottom:10px">Save Username</button>' +
       '<button class="auth-btn" id="pm-store" style="margin-bottom:10px;background:var(--gold-bg);color:var(--text)">Change your look in the Store &rsaquo;</button>' +
-      (isRootMaster(ME()) ? '<button id="pm-prophescore" style="width:100%;padding:10px;border-radius:10px;font-size:13px;font-weight:800;border:2px solid var(--border);cursor:pointer;background:var(--gold-bg);color:var(--gold-dark);font-family:Nunito,sans-serif;box-shadow:3px 3px 0 var(--border);margin-bottom:10px">&#128201; Prophescore</button>' : '') +
-      '<button id="pm-signout" style="width:100%;padding:10px;border-radius:10px;font-size:13px;font-weight:800;border:2px solid var(--border);cursor:pointer;background:var(--red-bg);color:var(--red);font-family:Nunito,sans-serif;box-shadow:3px 3px 0 var(--border)">Sign Out</button>' +
+      (isRootMaster(ME()) ? '<button id="pm-prophescore" style="width:100%;padding:10px;border-radius:10px;font-size:13px;font-weight:800;border:2px solid var(--border);cursor:pointer;background:var(--gold-bg);color:var(--gold-dark);font-family:var(--font-sans);box-shadow:3px 3px 0 var(--border);margin-bottom:10px">&#128201; Prophescore</button>' : '') +
+      '<button id="pm-signout" style="width:100%;padding:10px;border-radius:10px;font-size:13px;font-weight:800;border:2px solid var(--border);cursor:pointer;background:var(--red-bg);color:var(--red);font-family:var(--font-sans);box-shadow:3px 3px 0 var(--border)">Sign Out</button>' +
     "</div>";
   document.body.appendChild(el);
   _pmRenderBadges();
