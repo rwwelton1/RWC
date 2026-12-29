@@ -17,7 +17,7 @@
   function uid(){ try{ var u=firebase.auth().currentUser; if(u&&u.uid) return u.uid; }catch(e){} return null; }
   function say(t){ try{ if(typeof window.toast==="function"){ window.toast(t); return; } }catch(e){} }
   function logoSrc(v){ v=String(v||""); return v.indexOf("/")>=0?encodeURI(v):"https://a.espncdn.com/i/teamlogos/ncaa/500/"+encodeURIComponent(v)+".png"; }
-  function avatar(){ if(S.logo) return '<img src="'+esc(logoSrc(S.logo))+'" alt="">'; return '<img src="'+(window.SC_DEF_PIC||"")+'" alt="" style="border-radius:50%">'; }
+  function avatar(){ if(S.logo) return '<img src="'+esc(logoSrc(S.logo))+'" alt="">'; if(!window.SC_DEF_PIC) return '<span style="font-size:28px;line-height:1">'+esc(S.emoji||"🎯")+'</span>'; return '<img src="'+(window.SC_DEF_PIC||"")+'" alt="" style="border-radius:50%">'; }
   function isNflPage(){ try{ return !!(window.TEAM_COLORS&&TEAM_COLORS["Chicago Bears"]); }catch(e){ return false; } }
 
   var css=
