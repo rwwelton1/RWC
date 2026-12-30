@@ -28,8 +28,10 @@
     var n=el.querySelector(".tp-name"); if(n) return n.textContent;
     var b=el.querySelector("b"); return b?b.textContent:"";
   }
+  var SEL=".team-pick:not(.draw-row),.mp-t:not(.dr)";
   function paint(root){
-    (root||document).querySelectorAll(".team-pick:not(.draw-row),.mp-t:not(.dr)").forEach(function(el){
+    root=root||document; var list=[].slice.call(root.querySelectorAll(SEL)); if(root.matches&&root.matches(SEL)) list.push(root);
+    list.forEach(function(el){
       var c=find(nameOf(el));
       if(!c){ if(el.hasAttribute("data-tc")){ el.removeAttribute("data-tc"); el.style.removeProperty("--tc"); el.style.removeProperty("--tc-ink"); } return; }
       if(el.getAttribute("data-tc")===c) return;
@@ -37,8 +39,10 @@
     });
   }
   window.scTeam={color:find,paint:paint};
-  var t=null; function soon(){ if(t) return; t=setTimeout(function(){ t=null; paint(); },30); }
-  function start(){ paint(); if(window.MutationObserver) new MutationObserver(soon).observe(document.body,{childList:true,subtree:true}); }
+  // Paint new picks inside the observer callback, which runs before the browser draws the frame,
+  // so a redrawn pick never shows without its color.
+  function added(recs){ recs.forEach(function(r){ r.addedNodes.forEach(function(n){ if(n.nodeType===1) paint(n); }); }); }
+  function start(){ paint(); if(window.MutationObserver) new MutationObserver(added).observe(document.body,{childList:true,subtree:true}); }
   if(document.body) start(); else document.addEventListener("DOMContentLoaded",start);
 })();
 
@@ -85,7 +89,10 @@
     });
   }
   window.scIcons={swap:swap,svg:function(k){return P[k]?sv(P[k]):"";}};
-  var t=null; function soon(){ if(t) return; t=setTimeout(function(){ t=null; swap(); },30); }
-  function start(){ swap(); if(window.MutationObserver) new MutationObserver(soon).observe(document.body,{childList:true,subtree:true,characterData:true}); }
+  // Same for icons: swap inside the observer callback, only in what changed, so no emoji flashes first.
+  function changed(recs){ recs.forEach(function(r){
+    if(r.type==="characterData"){ if(r.target.parentElement) swap(r.target.parentElement); return; }
+    r.addedNodes.forEach(function(n){ if(n.nodeType===1) swap(n); else if(n.nodeType===3&&n.parentElement) swap(n.parentElement); }); }); }
+  function start(){ swap(); if(window.MutationObserver) new MutationObserver(changed).observe(document.body,{childList:true,subtree:true,characterData:true}); }
   if(document.body) start(); else document.addEventListener("DOMContentLoaded",start);
 })();
