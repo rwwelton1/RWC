@@ -12,7 +12,7 @@
     "#b-hub{background:var(--card,#fff)!important;color:var(--text,#111)!important;border:1.5px solid var(--border,#111)!important;font-weight:800!important;opacity:1!important}"+
     ".scs-pod{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;padding:9px 10px 10px;background:var(--cream,#fdf8ee);border-bottom:1px solid var(--border2,#ddd)}"+
     ".scs-p{position:relative;min-width:0;display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 6px 7px;border:2px solid var(--border,#111);border-radius:12px;background:var(--card,#fff);box-shadow:2px 2px 0 var(--border,#111);cursor:pointer;font-family:inherit;color:var(--text,#111)}"+
-    ".scs-p.r1{background:var(--gold-bg,#fffbe8);box-shadow:2px 2px 0 var(--gold-dark,#b89a00)}"+
+    ".scs-p.r1{background:var(--card,#fff);border-color:var(--gold-dark,#b89a00);box-shadow:inset 0 -3px 0 var(--gold,#e8c840)}"+
     ".scs-p.me{outline:2.5px solid var(--blue,#2563eb);outline-offset:1px}"+
     ".scs-md{font-size:19px;line-height:1}"+
     ".scs-nm{max-width:100%;font-size:12.5px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"+
@@ -21,10 +21,10 @@
     ".scs-pt small{font-size:10px;font-weight:800;color:var(--muted,#777);margin-left:2px}"+
     ".scs-gap{font-size:10.5px;font-weight:800;color:var(--muted,#777);white-space:nowrap}"+
     ".scs-p.r1 .scs-gap{color:var(--gold-dark,#b89a00)}"+
-    ".scs-you{display:flex;align-items:center;gap:10px;margin:10px 10px 0;padding:8px 10px;border:2px solid var(--border,#111);border-radius:12px;background:var(--gold-bg,#fffbe8);box-shadow:2px 2px 0 var(--border,#111)}"+
-    ".scs-you .yr{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:52px;height:44px;border:2px solid var(--border,#111);border-radius:8px;background:#111;color:#fff}"+
+    ".scs-you{display:flex;align-items:center;gap:10px;margin:10px 10px 0;padding:8px 10px;border:1.5px solid var(--line,#d6cdbd);border-radius:12px;background:var(--card,#fff);box-shadow:inset 4px 0 0 var(--you,#1d4ed8),var(--shadow-sm,0 1px 0 rgba(17,17,17,.12))}"+
+    ".scs-you .yr{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:52px;height:44px;border:0;border-radius:8px;background:var(--you,#1d4ed8);color:var(--on-you,#fff)}"+
     ".scs-you .yr b{font:400 16px/20px var(--font-display,monospace);-webkit-font-smoothing:none}"+
-    ".scs-you .yr small{font:700 9px/10px var(--font-cond,sans-serif);letter-spacing:.06em;text-transform:uppercase;color:#e8c840}"+
+    ".scs-you .yr small{font:700 9px/10px var(--font-cond,sans-serif);letter-spacing:.06em;text-transform:uppercase;color:inherit;opacity:.85}"+
     ".scs-you .ym{min-width:0}"+
     ".scs-you .yp{font:400 16px/24px var(--font-display,monospace);-webkit-font-smoothing:none}"+
     ".scs-you .yp small{font:700 11px var(--font-sans,sans-serif);margin-left:4px}"+
@@ -86,7 +86,7 @@
     if(old&&old.classList.contains("scs-you")) old.remove();
     var rows=trs.map(function(r){ var nameTd=r.children[1];
       return {rank:Number(r.getAttribute("data-rank")), total:num(r.getAttribute("data-total"))||0, possible:num(r.getAttribute("data-possible")),
-        name:nameTd?nameTd.innerHTML:"", me:/gold-bg/.test(r.getAttribute("style")||"")}; }).sort(function(a,b){ return a.rank-b.rank; });
+        name:nameTd?nameTd.innerHTML:"", me:/gold-bg|you-bg/.test(r.getAttribute("style")||"")}; }).sort(function(a,b){ return a.rank-b.rank; });
     // The You strip belongs to the shared pool skeleton (pages with <html data-pool>).
     var h=(document.documentElement.hasAttribute("data-pool")?youHTML(rows):"")+podiumHTML(rows); if(!h) return;
     var d=document.createElement("div"); d.innerHTML=h;
