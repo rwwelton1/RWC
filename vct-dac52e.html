@@ -368,7 +368,8 @@ function makePick(n, uid, name, born, qid, auto){
   qid=realQid(qid); var err=checkPick(n, uid, name, born, qid); if(err) return err;
   name=String(name||"").trim().replace(/\s+/g," ");
   var rec={uid:uid, name:name, born:born, at:Date.now(), by:auto?"auto":ST.me}; if(qid) rec.qid=qid;
-  var kd=pickKind(rec); if(kd==="Other"&&qid&&ST.pkSug&&ST.pkSug[qid]&&ST.pkSug[qid].cat) kd=bbCatOf({knownFor:ST.pkSug[qid].cat}); if(kd!=="Other") rec.kind=kd;
+  var prev=ST.picks[n]; if(prev&&prev.kindSet&&normName(prev.name)===normName(name)) rec.kindSet=prev.kindSet;   // keep the commissioner's category on a re-save
+  var kd=pickKind(rec), sg=qid&&ST.pkSug&&ST.pkSug[qid]; if(kd==="Other"&&sg&&(sg.desc||sg.cat)) kd=bbCatOf({knownFor:sg.desc||"", category:sg.cat||""}); if(kd!=="Other") rec.kind=kd;
   savePick(n, rec); queueDrop(uid, name);
   return "";
 }
@@ -488,8 +489,11 @@ function teamSlots(u){
   return out;
 }
 // A quick read on a roster: what kinds of people, how old, from where, and how it's scoring.
-function boardEntry(p){ var nn=normName(p.name); return (ST.board||[]).filter(function(e){ return e&&normName(e.name)===nn; })[0]||null; }
+var _bIdx=null, _bIdxOf=null;
+function boardEntry(p){ if(!ST.board) return null; if(_bIdxOf!==ST.board){ _bIdx={}; ST.board.forEach(function(e){ if(e&&e.name){ var k=normName(e.name); if(!_bIdx[k]) _bIdx[k]=e; } }); _bIdxOf=ST.board; }
+  return _bIdx[normName(p&&p.name)]||null; }
 function teamStats(u){
+  setTimeout(fillKinds,0);
   var ps=picksOf(u); if(!ps.length) return '';
   var kinds={}, ages=[], bands={"Under 60":0,"60s":0,"70s":0,"80s":0,"90+":0}, ctry={}, deaths=0, pts=0;
   ps.forEach(function(p){ var kd=pickKind(p); kinds[kd]=(kinds[kd]||0)+1; var a=draftAge(p);
@@ -533,9 +537,48 @@ function struckList(u){ var L=struckOf(u); if(!L.length) return '';
 // Draft board: one column per team, one row per round, each pick a tile coloured by what the person is known for.
 var KIND_COLORS={"Acting":"#7dd3fc","Music":"#f9a8d4","Sports":"#86efac","Comedy":"#fde047","TV and news":"#c4b5fd","Politics":"#fca5a5","Business":"#fdba74","Arts and science":"#5eead4","Other":"#d4d4d8"};
 var KIND_ORDER=["Acting","Music","Sports","Comedy","TV and news","Politics","Business","Arts and science","Other"];
-function pickKind(p){ if(!p) return "Other"; var nn=normName(p.name), b=(ST.board||[]).filter(function(e){ return e&&normName(e.name)===nn; })[0];
-  if(b) return bbCatOf(b); if(p.kind&&KIND_COLORS[p.kind]) return p.kind; return p.cat?bbCatOf({knownFor:p.cat}):"Other"; }
+// A few people Wikidata can't place on its own (a page under another name, or a shared name).
+var KIND_FIX={"jack doherty":"TV and news","teddi mellencamp":"TV and news","teddi mellencamp arroyave":"TV and news"};
+// In order: the commissioner's own choice, the short fix list, the big board, what was saved with
+// the pick, then what Wikidata says they're known for (looked up in the background by fillKinds).
+function pickKind(p){ if(!p) return "Other"; if(p.kindSet&&KIND_COLORS[p.kindSet]) return p.kindSet;
+  var nn=normName(p.name); if(KIND_FIX[nn]) return KIND_FIX[nn];
+  var b=boardEntry(p), k=b?bbCatOf(b):"Other"; if(k!=="Other") return k;
+  if(p.kind&&KIND_COLORS[p.kind]&&p.kind!=="Other") return p.kind;
+  k=p.cat?bbCatOf({knownFor:p.cat}):"Other"; if(k!=="Other") return k;
+  return (_kindWD&&_kindWD[nn])||"Other"; }
+// Picks that still come out as Other get one more look, in the browser only (nothing is saved):
+// the person's Wikidata description and occupations, found by the pick's Wikidata id, else its
+// Wikipedia title or name, else a name search whose birth date matches the pick.
+var _kindWD={}, _kindBusy=false;
+function wdKindOf(e){ var ds=((e.descriptions||{}).en||{}).value||""; return bbCatOf({knownFor:ds, category:catOf(e)}); }
+function kindAgeOk(p,e){ var b=wdDate(e,"P569"); if(!b) return false; if(p.born) return p.born===b.date;
+  if(p.age==null) return false; var a=b.exact?ageOn(b.date,draftDay()):Number(draftDay().slice(0,4))-Number(b.date.slice(0,4)); return a!=null&&Math.abs(a-Number(p.age))<=1; }
+function fillKinds(){
+  if(_kindBusy||typeof fetch!=="function"||!ST.picks) return;
+  var todo=Object.keys(ST.picks).map(function(n){ return ST.picks[n]; }).filter(function(p){ return p&&p.name&&!(normName(p.name) in _kindWD)&&pickKind(p)==="Other"; });
+  if(!todo.length) return;
+  _kindBusy=true; todo.forEach(function(p){ _kindWD[normName(p.name)]=""; });
+  var found=0, put=function(p,e){ if(!e||!wdHuman(e)) return false; var k=wdKindOf(e); if(k==="Other") return true; _kindWD[normName(p.name)]=k; found++; return true; };
+  function get(q){ return fetch(WD+"action=wbgetentities&props=claims|descriptions|sitelinks&sitefilter=enwiki&languages=en"+q).then(function(r){ return r.json(); }).then(function(j){ return (j&&j.entities)||{}; }).catch(function(){ return {}; }); }
+  function chunks(a){ var o=[]; for(var i=0;i<a.length;i+=40) o.push(a.slice(i,i+40)); return o; }
+  var left=[];
+  var byId=todo.filter(function(p){ return realQid(p.qid); }), rest=todo.filter(function(p){ return !realQid(p.qid); });
+  var step1=Promise.all(chunks(byId).map(function(c){ return get("&ids="+c.map(function(p){ return p.qid; }).join("|")).then(function(E){ c.forEach(function(p){ if(!put(p,E[p.qid])) rest.push(p); }); }); }));
+  var step2=step1.then(function(){ return Promise.all(chunks(rest).map(function(c){
+    var T={}; c.forEach(function(p){ [p.wiki,p.name].forEach(function(t){ if(t) T[t]=1; }); });
+    return get("&sites=enwiki&titles="+Object.keys(T).map(encodeURIComponent).join("|")).then(function(E){ var byT={};
+      Object.keys(E).forEach(function(id){ var e=E[id], t=enTitle(e); if(t&&/^Q\d+$/.test(id)) byT[normName(t)]=e; });
+      c.forEach(function(p){ var e=byT[normName(p.wiki||"")]||byT[normName(p.name)]; if(!e||!put(p,e)) left.push(p); }); }); })); });
+  // Last try, for up to 12 names: a Wikidata search, kept only when the birth date fits the pick.
+  var step3=step2.then(function(){ return Promise.all(left.slice(0,12).map(function(p){
+    return fetch(WD+"action=wbsearchentities&type=item&limit=5&language=en&search="+encodeURIComponent(p.name)).then(function(r){ return r.json(); }).then(function(j){
+      var ids=((j&&j.search)||[]).map(function(r){ return r.id; }); if(!ids.length) return;
+      return get("&ids="+ids.join("|")).then(function(E){ for(var i=0;i<ids.length;i++){ var e=E[ids[i]]; if(e&&wdHuman(e)&&kindAgeOk(p,e)){ put(p,e); return; } } }); }).catch(function(){}); })); });
+  step3.then(function(){ _kindBusy=false; if(found) scheduleDraw(); }, function(){ _kindBusy=false; });
+}
 function renderBoard(){
+  setTimeout(fillKinds,0);
   var o=order(), k=o.length, R=N("rounds"), np=nextPick(), cols={};
   for(var n=0;n<k*R;n++){ var sl=slotOf(n); cols[sl.uid+"|"+sl.round]=n; }
   var W=108, used={};
@@ -650,14 +693,16 @@ function fameScore(e){ if(e&&e._local) return 1e9; return e._views==null?null:Ma
 ST.board=null; ST.bbInfo=null; ST.bbShow=50; ST.bbq=""; ST.bbAge=""; ST.bbCat="";
 // Big board groups, worked out from what each person is known for: the word that comes first wins,
 // so "Actress and activist" is Acting and "Comedian and political commentator" is Comedy.
-var BB_CATS=[["Politics",/president|senator|governor|secretary of|speaker|mayor|prime minister|representative|chancellor|justice|congress|politic|king of the united|queen of the united|princess royal|duchess|\bpope\b|dalai|cuban leader|spiritual leader|statesman|general and|federal reserve|activist|lawyer|judge|laureate/i],
-  ["Sports",/nfl|nba|mlb|nhl|baseball|basketball|football|golf|tennis|box(ing|er)|wrestl|olympic|soccer|coach|quarterback|pitcher|outfielder|catcher|running back|hockey|racing|indycar|formula 1|nascar|decathl|gymnast|athlete|grand slam|heavyweight|hall of fame|sportscaster|jockey|skater|swimmer|indy 500|f1|open winner|sprinter|track and field/i],
-  ["Music",/sing|music|guitar|band|composer|songwriter|rapper|drummer|bass|jazz|rock|pianist|tenor|soprano|violin|cellist|lyricist|motown|record producer|conductor|folk|blues|soul|r&b|country (music|singer)|opera|frontman|vocalist|hip-hop|rap |rap$|dj|bluegrass|banjo|mandolin|dobro|punk|bandleader/i],
-  ["Comedy",/comedian|comic|comedy|snl|sctv|satirist|humorist/i],
-  ["TV and news",/host|anchor|journalist|broadcast|talk show|news|tv personality|television personality|commentator|correspondent|editor/i],
-  ["Acting",/actor|actress|voice of|voice act|star trek|bond/i],
-  ["Business",/founder|ceo|investor|business|mogul|executive|entrepreneur|restaurateur|billionaire|industrialist|hedge fund|fashion designer|designer|chef/i],
-  ["Arts and science",/creator|producer|magician|illusionist|entertainer|geneticist|immunologist|primatologist|anthropologist|oceanographer|moonwalker|space shuttle|biotech|author|novelist|writer|poet|artist|painter|architect|photographer|filmmaker|director|sculptor|playwright|historian|cartoonist|illustrator|scientist|physicist|biologist|astronaut|inventor|engineer|economist|philosopher|linguist/i]];
+// Short words are matched whole, so "ambassador" isn't a bass player and "husband" isn't a band.
+// Sports broadcasters and writers count as Sports ("college football coach and broadcaster").
+var BB_CATS=[["Politics",/president|senator|governor|secretary of|speaker of|mayor|prime minister|\bminister of|representative|chancellor|justice|congress|politic|\b(king|queen|emperor|empress|prince|princess|duke|grand duke|sultan|emir) of (?!country|soul|pop|rock|comedy|late|the blues|swing|jazz|rap|r&b|hip|salsa|reggae|talk|all media)|crown prince|emperor|monarch|royal|duchess|sultan|\bemir\b|\bpope\b|dalai|supreme leader|head of state|dictator|cuban leader|spiritual leader|civil rights|statesman|general and|federal reserve|activist|lawyer|attorney|judge|laureate|diplomat|first lady|alt-right|white nationalist|militant|hamas|hezbollah|taliban/i],
+  ["Sports",/sportswriter|sports ?(broadcast|commentat|analyst|writer|journalist|talk|radio|executive|agent)|sportscaster|\bnfl\b|\bnba\b|\bmlb\b|\bnhl\b|\bufc\b|\bwwe\b|baseball|basketball|football|golf|tennis|box(ing|er)|wrestl|olympi|soccer|\bcoach|quarterback|pitcher|outfielder|infielder|catcher|running back|linebacker|hockey|racing|indycar|formula (1|one)|nascar|decathl|gymnast|athlete|grand slam|heavyweight|hall of fame|jockey|skater|swimmer|indy 500|\bf1\b|open winner|sprinter|track and field|bodybuild|cyclist|snowboard|skier|surfer|skateboard|mixed martial|\bmma\b|rugby|cricket|volleyball|lacrosse|softball|umpire|referee|marathon|chess|poker player|horse trainer|mountaineer/i],
+  ["Music",/\bsing|music|guitar|\bband\b|composer|songwriter|rapper|\brap\b|drummer|\bbass(ist)?\b|jazz|\brock\b|pianist|keyboardist|saxophon|trumpet|organist|tenor|soprano|violin|cellist|lyricist|motown|record (producer|executive|label)|conductor|\bfolk\b|blues|\bsoul\b|r&b|country (music|singer)|opera|frontman|vocalist|hip-hop|hip hop|\bdj\b|bluegrass|banjo|mandolin|dobro|\bpunk\b|bandleader|beatles/i],
+  ["Comedy",/comedian|\bcomic\b(?! book| strip| artist)|comedy|\bsnl\b|sctv|satirist|humorist|stand-up/i],
+  ["TV and news",/\bhost\b|anchor|journalist|broadcast|talk show|game show|news|presenter|reality|tv personality|television personality|media personality|internet personality|television producer|tv producer|youtuber|youtube|influencer|streamer|tiktok|podcast|radio personality|commentator|correspondent|pundit|columnist|meteorologist|editor/i],
+  ["Acting",/actor|actress|voice of|voice act|star trek|james bond|filmmaker|film director|film producer|film and (tv|television) producer|movie|screenwriter|stunt|pornographic|adult film/i],
+  ["Business",/founder|\bceo\b|investor|business|mogul|executive|entrepreneur|restaurateur|billionaire|industrialist|hedge fund|fashion designer|designer|\bchef\b|publisher|media proprietor|real estate|heiress|\bheir\b|socialite/i],
+  ["Arts and science",/documentar|creator|producer|magician|illusionist|entertainer|geneticist|immunologist|primatologist|anthropologist|oceanographer|moonwalker|space shuttle|biotech|author|novelist|writer|poet|artist|painter|architect|photographer|director|sculptor|playwright|historian|cartoonist|illustrator|scientist|physicist|chemist|biologist|zoologist|naturalist|conservationist|astronomer|mathematician|astronaut|inventor|engineer|economist|philosopher|linguist|theologian|surgeon|physician|psychologist|explorer|aviator|dancer|choreograph|ballet|\b(super)?model\b/i]];
 var BB_AGES=[["","Any age"],["u60","Under 60"],["60","60s"],["70","70s"],["80","80s"],["90","90+"]];
 function bbCatOf(p){ var k=String(p.knownFor||"")+" | "+String(p.category||""), best="Other", at=1e9;
   for(var i=0;i<BB_CATS.length;i++){ var m=BB_CATS[i][1].exec(k); if(m&&m.index<at){ at=m.index; best=BB_CATS[i][0]; } } return best; }
@@ -749,7 +794,7 @@ function paintSug(q,H){
       var row=function(e){
         var nm=((e.labels||{}).en||{}).value||e.id, ds=((e.descriptions||{}).en||{}).value||"", bo=wdDate(e,"P569"), cat=catOf(e);
         var age=bo?(bo.exact?ageOn(bo.date,draftDay()):Number(draftDay().slice(0,4))-Number(bo.date.slice(0,4))):null;
-        ST.pkSug[e.id]={name:nm, born:bo&&bo.exact?bo.date:"", dead:""}; var tk=takenBy(nm, e.id);
+        ST.pkSug[e.id]={name:nm, born:bo&&bo.exact?bo.date:"", dead:"", desc:ds}; var tk=takenBy(nm, e.id);
         if(tk) return '<div class="li" style="opacity:.5"><div class="grow" style="min-width:0"><div class="nm" style="font-weight:900">'+x(nm)+(age!=null?' &middot; '+age:'')+'</div><div class="sub">Already drafted by '+x(nameOf(tk.uid))+'</div></div><span class="chip bad">Taken</span></div>';
         // Three lines: name and age, the category, then what they're known for.
         ST.pkSug[e.id].cat=cat;
@@ -944,7 +989,11 @@ function renderDraft(){
   }
   if(ST.editN!=null&&ST.picks[ST.editN]){
     var ep=ST.picks[ST.editN];
+    var auto=pickKind(Object.assign({},ep,{kindSet:null}));
     h+='<div class="card"><div class="h">Edit pick '+(ST.editN+1)+' &middot; '+x(nameOf(ep.uid))+'</div>'+pickForm(ST.editN, ep.uid, ep.name, ep.born)+
+       '<div class="row" style="margin-top:9px"><label class="sub" for="pk-kind" style="flex-shrink:0">Category</label><select class="in grow" id="pk-kind" data-kind-n="'+ST.editN+'">'+
+       '<option value="">Automatic ('+x(auto)+')</option>'+KIND_ORDER.map(function(c){ return '<option value="'+x(c)+'"'+(ep.kindSet===c?' selected':'')+'>'+x(c)+'</option>'; }).join('')+'</select></div>'+
+       '<div class="note" style="margin-top:4px">Sets the colour on the board and in roster breakdowns. It saves as soon as you pick one.</div>'+
        '<div class="row" style="margin-top:8px"><button class="btn red sm" data-del="'+ST.editN+'">Remove pick</button><button class="btn sm" data-cancel="1">Cancel</button></div></div>';
   }
   h+=draftTabs();
@@ -1361,6 +1410,9 @@ document.addEventListener("change",function(e){
     if(isNaN(v)){ t.value=M(k); return; } v=Math.max(lim[0],Math.min(lim[1],v)); saveMeta(k,v); return; }
   if(t.id==="rule-house"){ saveMeta("house",String(t.value||"").slice(0,2000)); return; }
   if(t.id==="m-draft") saveMeta("draftDate",t.value||null);
+  if(t.id==="pk-kind"&&!PAST){ var kn=+t.getAttribute("data-kind-n"), kp=ST.picks[kn], kv=KIND_COLORS[t.value]?t.value:null; if(!kp) return;
+    var was=kp.kindSet||null; if(kv) kp.kindSet=kv; else delete kp.kindSet; draw();
+    DB.ref(BASE+"/picks/"+kn+"/kindSet").set(kv).then(function(){ toast("&#10003; Category saved"); }).catch(function(){ if(was) kp.kindSet=was; else delete kp.kindSet; draw(); toast("Couldn&rsquo;t save the category"); }); return; }
 });
 document.addEventListener("input",function(e){
   var t=e.target; if(t&&t.id==="pk-name"){
