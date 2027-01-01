@@ -238,8 +238,14 @@ function renderRepick(){ if(PAST) return ''; var np=nextPick(); if(np<0||!reopen
 function draftClosed(){ if(PAST||seasonOver()) return true; if(ST.meta.live&&nextPick()>=0) return false; return !!(ST.meta.draftDate&&todayStr()>ST.meta.draftDate); }
 
 // ── Draft order (snake) ──────────────────────────────────
-function order(){ if(seats()) return (ST.meta.order||[]).filter(function(u){ return typeof u==="string"&&u; });
-  var o=(ST.meta.order||[]).filter(function(u){ return ST.players.indexOf(u)>=0; }); ST.players.forEach(function(u){ if(o.indexOf(u)<0) o.push(u); }); return o; }
+// The snake is drawn for the teams in the draft when it starts (meta.draftOrder, saved by Start). Anyone who
+// joins the group after that is added at the end with a turn block of their own (see slotOf), so a late
+// joiner still gets a full team and nobody else's turns move.
+function liveOrder(){ var o=(ST.meta.order||[]).filter(function(u){ return ST.players.indexOf(u)>=0; }); ST.players.forEach(function(u){ if(o.indexOf(u)<0) o.push(u); }); return o; }
+function lockedOrder(){ var L=ST.meta.draftOrder; if(seats()||!L) return null; L=(Array.isArray(L)?L:Object.keys(L).map(function(k){ return L[k]; })).filter(function(u){ return typeof u==="string"&&u; }); return L.length?L:null; }
+function baseOrder(){ if(seats()) return (ST.meta.order||[]).filter(function(u){ return typeof u==="string"&&u; }); return lockedOrder()||liveOrder(); }
+function lateOnes(){ var L=lockedOrder(); return L?ST.players.filter(function(u){ return L.indexOf(u)<0; }):[]; }
+function order(){ return baseOrder().concat(lateOnes()); }
 // Bench players (a commissioner setting, off unless turned on): extra rounds after everyone's main picks.
 function benchN(){ return Math.max(0,Math.min(3,N("bench")||0)); }
 // Keepers (also off unless turned on): each team keeps K people, entered by the commissioner. They fill
@@ -247,15 +253,20 @@ function benchN(){ return Math.max(0,Math.min(3,N("bench")||0)); }
 // Keeper picks are numbered after every draft pick, so the draft itself starts with the first team as usual.
 function keepN(){ return Math.max(0,Math.min(2,N("keepers")||0,N("rounds")-1)); }
 function mainRounds(){ return N("rounds")-keepN(); }
-function totalPicks(){ return (mainRounds()+benchN())*order().length; }
-function keeperPick(u,j){ var o=order(), i=o.indexOf(u); return i<0?-1:totalPicks()+i*keepN()+j; }
+function mainPicks(){ return (mainRounds()+benchN())*baseOrder().length; }
+function lateStart(){ return mainPicks()+baseOrder().length*keepN(); }
+function totalPicks(){ var L=lateOnes().length; return L?lateStart()+L*(mainRounds()+benchN()):mainPicks(); }
+function keeperPick(u,j){ var o=baseOrder(), i=o.indexOf(u); return i<0?-1:mainPicks()+i*keepN()+j; }
 function isKeeperPick(n){ var sl=slotOf(n); return !!(sl&&sl.keeper); }
 function isBenchPick(n){ var sl=slotOf(n); return !!(sl&&!sl.keeper&&sl.round>mainRounds()); }
-function slotOf(n){ var o=order(), k=o.length; if(!k) return null;
+function slotOf(n){ var o=baseOrder(), k=o.length; if(!k) return null;
+  var R0=mainRounds()+benchN(), LS=lateStart(); if(n>=LS){ var li=n-LS, lt=lateOnes()[Math.floor(li/R0)]; return lt?{round:li%R0+1, uid:lt, late:true}:null; }
   var T=(N("rounds")-Math.max(0,Math.min(2,N("keepers")||0,N("rounds")-1))+Math.max(0,Math.min(3,N("bench")||0)))*k, K=Math.max(0,Math.min(2,N("keepers")||0,N("rounds")-1));
   if(K&&n>=T){ var idx=n-T, t=Math.floor(idx/K); return t<k?{round:0, uid:o[t], keeper:true}:null; }
   var r=Math.floor(n/k), i=n%k; return {round:r+1, uid:o[r%2===0?i:k-1-i]}; }
-function nextPick(){ var t=totalPicks(); for(var n=0;n<t;n++){ if(!ST.picks[n]) return n; } return -1; }
+function nextPick(){ var t=totalPicks(), m=mainPicks(), ls=lateStart(); for(var n=0;n<t;n++){ if(n>=m&&n<ls) continue; if(!ST.picks[n]) return n; } return -1; }
+// A pick that can be made any time, with no clock: a slot reopened by a vote after the draft, or a late joiner's turns.
+function freePick(n){ if(n<0||ST.picks[n]) return false; if(reopenAfter(n)) return true; var sl=slotOf(n); return !!(sl&&sl.late); }
 function picksOf(u){ var out=[]; Object.keys(ST.picks).forEach(function(n){ var p=ST.picks[n]; if(p&&p.uid===u) out.push(Object.assign({n:+n},p)); }); return out.sort(function(a,b){return a.n-b.n;}); }
 function draftCheck(u){ var ps=picksOf(u).filter(function(p){ return !isBenchPick(p.n); }), d=draftDay(); var u40=ps.filter(function(p){ var a=ageOn(p.born,d); return a!=null&&a<N("youngMax"); }).length;
   var u21=ps.filter(function(p){ var a=ageOn(p.born,d); return a!=null&&a<N("minAge"); }).length;
@@ -304,7 +315,7 @@ function setKeeper(u,j,name,born){ var n=keeperPick(u,j); if(n<0) return "No suc
 function clearKeeper(n){ var keep=ST.picks[n]; delete ST.picks[n]; draw(); DB.ref(BASE+"/picks/"+n).remove().catch(function(){ ST.picks[n]=keep; draw(); }); DB.ref(BASE+"/deaths/"+n).remove().catch(function(){}); }
 function renderKeepers(){
   if(!keepN()) return '';
-  var o=order(), K=keepN(), prev=ST.prevRoster||{};
+  var o=baseOrder(), K=keepN(), prev=ST.prevRoster||{};
   var h='<div class="adm-card"><div class="adm-game-title">Keepers</div><div class="note" style="margin:6px 0 8px">Each team keeps '+K+' living '+(K>1?'people':'person')+' from last season. Type a name and birth date, or tap someone from last season&rsquo;s team.</div>';
   o.forEach(function(u,ti){ for(var j=0;j<K;j++){ var n=keeperPick(u,j), p=ST.picks[n], a=p?draftAge(p):null;
     h+='<div style="border-top:1px solid var(--border2,#ddd);padding:8px 0"><div class="row" style="gap:8px">'+avatar(u,26)+'<b class="grow">'+x(nameOf(u))+(K>1?' &middot; keeper '+(j+1):'')+'</b>'+(p?'<span>'+x(p.name)+(a!=null?' &middot; '+a:'')+'</span><button class="btn sm" data-kp-clear="'+n+'">Change</button>':'')+'</div>';
@@ -343,7 +354,7 @@ function syncScores(){
 // ── Saving ───────────────────────────────────────────────
 function checkPick(n, uid, name, born, qid){
   if(PAST) return "Past seasons are view-only.";
-  if(draftClosed()&&!ST.admin&&!(reopenAfter(n)&&uid===ST.me)) return "Picks closed at the end of draft day.";
+  if(draftClosed()&&!ST.admin&&!(freePick(n)&&uid===ST.me)) return "Picks closed at the end of draft day.";
   name=String(name||"").trim().replace(/\s+/g," ");
   if(name.length<2) return "Type the person's full name.";
   if(!pd(born)) return "Add their birth date.";
@@ -405,7 +416,7 @@ function lastPickAt(){ var m=0; Object.keys(ST.picks).forEach(function(k){ var p
 function madeOrder(){ return Object.keys(ST.picks).map(Number).filter(function(n){ var p=ST.picks[n]; return p&&!p.keeper&&!isKeeperPick(n); }).sort(function(a,b){ return (Number(ST.picks[b].at)||0)-(Number(ST.picks[a].at)||0)||b-a; }); }
 function lastMadeN(){ var L=madeOrder(); return L.length?L[0]:-1; }
 function draftLive(){ return !!ST.meta.live&&!ST.meta.paused&&nextPick()>=0&&!draftClosed(); }
-function clockLeft(){ if(!clockMins()||!draftLive()||reopenAfter(nextPick())) return null; var from=Math.max(Number(ST.meta.live)||0, Number(ST.meta.resumedAt)||0, lastPickAt(), lastStrikeAt()); return from+clockMins()*60e3-Date.now(); }
+function clockLeft(){ if(!clockMins()||!draftLive()||freePick(nextPick())) return null; var from=Math.max(Number(ST.meta.live)||0, Number(ST.meta.resumedAt)||0, lastPickAt(), lastStrikeAt()); return from+clockMins()*60e3-Date.now(); }
 function fmtLeft(ms){ if(ms<=0) return "0:00"; var s=Math.ceil(ms/1000), h=Math.floor(s/3600), m=Math.floor((s%3600)/60), ss=s%60; return h?h+":"+String(m).padStart(2,"0")+":"+String(ss).padStart(2,"0"):m+":"+String(ss).padStart(2,"0"); }
 // When the clock runs out, the player on the clock gets the first person in their queue who
 // can still be drafted. Any open page can make that pick; the empty-pick check stops doubles.
@@ -416,7 +427,7 @@ function inPerson(){ return !!ST.meta.inPerson; }
 // At 0:00 the queue picks first; if no one there can be picked, the top available person on the
 // Big board (in list order) who fits the team's rules is picked. This runs in person too.
 function autoPick(){
-  var np=nextPick(); if(np<0||!ST.meta.live||ST.meta.paused||draftClosed()||reopenAfter(np)) return;
+  var np=nextPick(); if(np<0||!ST.meta.live||ST.meta.paused||draftClosed()||freePick(np)) return;
   var sl=slotOf(np); if(!sl) return;
   var qsig=JSON.stringify(ST.queues[sl.uid]||[])+"|"+boardList().length;   // try again when the queue or the Big board changes
   if(ST._auto[np]&&!(ST._auto[np]==="empty"&&clockLeft()!=null&&clockLeft()<=0)&&!(ST._autoFail[np]!=null&&ST._autoFail[np]!==qsig)) return;
@@ -854,7 +865,7 @@ function startNewSeason(){
   DB.ref(BASE).update(up).then(function(){ return DB.ref(BASE+"/past/"+yr+"/picks").once("value"); }).then(function(sn){
     var got=sn.val()||{}, want=Object.keys(ST.picks).length, have=Object.keys(got).filter(function(k){ return got[k]; }).length;
     if(have!==want) throw new Error("check");
-    var meta=JSON.parse(JSON.stringify(ST.meta)); meta.season=next; delete meta.draftDate;
+    var meta=JSON.parse(JSON.stringify(ST.meta)); meta.season=next; delete meta.draftDate; delete meta.draftOrder;
     return DB.ref(BASE).update({picks:null, deaths:null, promos:null, scores:null, meta:meta});
   }).then(function(){ ST.picks={}; ST.deaths={}; ST.promos={}; ST.page="draft"; toast("&#10003; "+yr+" saved. The "+next+" season is ready to draft."); draw(); })
     .catch(function(){ toast("Couldn&rsquo;t save "+yr+" first, so nothing was cleared"); });
@@ -911,7 +922,7 @@ function dpSeason(D, S){
     (D.seats||[]).forEach(function(s){ if(!isSeat(s.id)) return; ids.push(s.id); SE[s.id]={name:String(s.name)}; });
     if(ids.length<2) throw new Error("seats");
     var meta=Object.assign({}, D.meta||{}); meta.seats=SE; meta.order=ids; meta.imported={from:S.label, at:now, by:ST.me};
-    delete meta.live; delete meta.paused;
+    delete meta.live; delete meta.paused; delete meta.draftOrder;
     picks.forEach(function(p,n){ if(!p||ids.indexOf(p.seat)<0||!p.name) return;
       var rec={uid:p.seat, name:String(p.name), at:now, by:ST.me, sheet:true};
       if(p.born) rec.born=p.born; if(p.age!=null) rec.age=+p.age; if(p.keeper) rec.keeper=true;
@@ -951,7 +962,7 @@ function dpImport(y){
       cur.meta.seats[k].uid=u; cur.meta.order=cur.meta.order.map(function(v){ return v===k?u:v; });
       Object.keys(cur.picks).forEach(function(n){ if(cur.picks[n].uid===k) cur.picks[n].uid=u; }); });
     Object.keys(cur.meta).forEach(function(k){ up["meta/"+k]=cur.meta[k]; });
-    up["meta/live"]=null; up["meta/paused"]=null;
+    up["meta/live"]=null; up["meta/paused"]=null; up["meta/draftOrder"]=null;
     // Replacing a board: the old picks and deaths the new season doesn't have are cleared, one by one.
     if(replace){ Object.keys(ST.picks).forEach(function(n){ if(!cur.picks[n]) up["picks/"+n]=null; });
       Object.keys(ST.deaths||{}).forEach(function(n){ if(!cur.deaths[n]) up["deaths/"+n]=null; }); }
@@ -1032,7 +1043,7 @@ function renderDraft(){
   h+=renderChals()+renderRepick();
   if(!PAST) h+='<div class="row" style="margin:0 2px 8px;gap:8px"><div class="grow sub">'+(inPerson()?'<b>In-person draft.</b> '+(ST.admin?'You enter each pick for whoever is on the clock.':'The commissioner enters the picks.'):'')+'</div><button class="btn sm" data-tv="1">Big screen</button></div>';
   if(np>=0){
-    var sl=slotOf(np), mine=sl.uid===ST.me, can=(mine&&(reopenAfter(np)||(!draftClosed()&&!inPerson())))||(ST.admin&&!PAST), ed=ST.editN!=null&&ST.editN!==np;
+    var sl=slotOf(np), mine=sl.uid===ST.me, can=(mine&&(freePick(np)||(!draftClosed()&&!inPerson())))||(ST.admin&&!PAST), ed=ST.editN!=null&&ST.editN!==np;
     h+=draftRoomTop(np, t, sl);
     if(can&&!ed) h+='<div class="card" style="margin-top:8px"><b>'+(mine?'Make your pick':'Enter the pick for '+x(nameOf(sl.uid)))+'</b>'+pickForm(np, sl.uid, "", "")+'</div>';
     else if(!can) h+='<div class="card" style="margin-top:8px;padding:10px 12px"><div class="note">'+(inPerson()&&!PAST&&!draftClosed()?'This draft is in person. Tell the commissioner your pick and they&rsquo;ll enter it.':draftClosed()&&!PAST?'Picks closed at the end of draft day ('+fmtDate(ST.meta.draftDate)+'). The commissioner can still add or fix one.':PAST?'This season is over.':'Star people on Players to line them up in your queue.')+'</div>'+pickSearchOnly(can)+'</div>';
@@ -1453,7 +1464,7 @@ function renderRulesEditor(){
   h+='<button class="btn sm" data-rule-reset="1" style="margin-top:10px">Put back the sheet&rsquo;s rules</button></div>';
   return h;
 }
-function myTurnNow(){ if(!ST.loaded||!ST.allowed||PAST||seasonOver()) return false; var np=nextPick(); if(np>=0&&reopenAfter(np)){ var rs=slotOf(np); return !!(rs&&rs.uid===ST.me); } if(!ST.meta.live) return false; if(np<0||(draftClosed()&&!ST.admin)) return false; var sl=slotOf(np); return !!(sl&&sl.uid===ST.me); }
+function myTurnNow(){ if(!ST.loaded||!ST.allowed||PAST||seasonOver()) return false; var np=nextPick(); if(np>=0&&freePick(np)){ var rs=slotOf(np); return !!(rs&&rs.uid===ST.me); } if(!ST.meta.live) return false; if(np<0||(draftClosed()&&!ST.admin)) return false; var sl=slotOf(np); return !!(sl&&sl.uid===ST.me); }
 function draw(){
   var root=document.getElementById("root"); if(!root) return;
   // While you're on the clock the whole page turns red, on every tab.
@@ -1542,7 +1553,7 @@ document.addEventListener("click",function(e){
     if(dr.hasAttribute("data-qd")){ var np2=nextPick(), it=myQueue()[+dr.getAttribute("data-qd")]; if(!it||np2<0||slotOf(np2).uid!==ST.me){ toast("It isn&rsquo;t your turn"); return; }
       var er=makePick(np2, ST.me, it.name, it.born, it.qid); if(er) toast(er); else toast("&#10003; Drafted "+x(it.name)); return; }
     if(dr.hasAttribute("data-dl")&&ST.admin&&!PAST){ var act=dr.getAttribute("data-dl");
-      if(act==="start"){ saveMeta("live",Date.now()); saveMeta("paused",null); toast("The draft is live"); }
+      if(act==="start"){ if(!seats()&&!lockedOrder()) saveMeta("draftOrder",liveOrder()); saveMeta("live",Date.now()); saveMeta("paused",null); toast("The draft is live"); }
       // Pause keeps the time the player had left; Resume carries on from there (a pick made while paused starts fresh).
       else if(act==="pause"){ var lf=clockLeft(); saveMeta("pausedLeft",lf==null?null:Math.max(0,Math.round(lf))); saveMeta("paused",Date.now()); }
       else if(act==="resume"){ var pl=ST.meta.pausedLeft, tot=clockMins()*60e3, pAt=Number(ST.meta.paused)||0;
@@ -1554,8 +1565,8 @@ document.addEventListener("click",function(e){
       else if(act==="reset"){ if(!confirm("Reset the draft? Every pick and death is cleared. Players, draft order, rules and queues stay.")) return;
         if(!confirm("This can't be undone. Reset the draft now?")) return;
         ST.picks={}; ST.deaths={}; ST._auto={}; ST.promos={};
-        DB.ref(BASE).update({picks:null, deaths:null, promos:null, scores:null, "meta/live":null, "meta/paused":null, "meta/resumedAt":null}).then(function(){ toast("The draft was reset"); }).catch(function(){ toast("Only the commissioner can reset the draft"); });
-        ST.meta.live=null; ST.meta.paused=null; ST.meta.resumedAt=null; draw(); }
+        DB.ref(BASE).update({picks:null, deaths:null, promos:null, scores:null, "meta/live":null, "meta/paused":null, "meta/resumedAt":null, "meta/draftOrder":null}).then(function(){ toast("The draft was reset"); }).catch(function(){ toast("Only the commissioner can reset the draft"); });
+        ST.meta.live=null; ST.meta.paused=null; ST.meta.resumedAt=null; ST.meta.draftOrder=null; draw(); }
       return; }
   }
   var wd=e.target&&e.target.closest?e.target.closest("[data-wd],[data-wd-ok],[data-wd-skip]"):null;
@@ -1683,6 +1694,7 @@ function start(user){
     DB.ref(BASE+"/meta").on("value",function(s){ ST.meta=s.val()||{}; seatNames(); scheduleDraw(); });
     DB.ref(BASE+"/picks").on("value",function(s){ var v=s.val()||{}; ST.picks={}; Object.keys(v).forEach(function(k){ if(v[k]) ST.picks[+k]=v[k]; });
       tidyQueue(); if(ST.board==null&&!ST._bbLoading){ ST._bbLoading=true; loadBoard(); }
+      if(ST.admin&&!PAST&&!seats()&&!lockedOrder()&&Object.keys(ST.picks).some(function(k){ return ST.picks[k]&&!ST.picks[k].keeper; })) saveMeta("draftOrder",liveOrder());
       if(!ST._pageSet){ ST._pageSet=true; ST.page=(ST.meta.live&&nextPick()>=0&&!seasonOver())?"draft":"standings"; } scheduleDraw(); });
     DB.ref(BASE+"/deaths").on("value",function(s){ ST.deaths=s.val()||{}; scheduleDraw(); });
     DB.ref(BASE+"/promos").on("value",function(s){ ST.promos=s.val()||{}; scheduleDraw(); });
