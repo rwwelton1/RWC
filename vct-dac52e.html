@@ -856,18 +856,16 @@ function startNewSeason(){
 }
 
 // ── A season from a spreadsheet ──────────────────────────
-// The commissioner can bring in a finished draft from a sheet (the 2026 Ventry Court Deathpool, and the
-// Dads Pool's 2017 to 2020 seasons): players by name, every pick, and the deaths with their dates.
-// It goes in only while this board is empty. To build a group's history, bring in the oldest season,
-// start the next season, then bring in the next one.
+// The commissioner can bring in a finished draft from a sheet: players by name, every pick, and the
+// deaths with their dates. It goes in only while this board is empty. An entry with several files
+// (the Dads Pool workbook, 2017 to 2021) brings in the last season on the board and saves each earlier
+// season to the group's past seasons, the same way Start the next season does.
 var DP_SHEETS={"2026":{file:"dp-2026.json", label:"2026 Ventry Court Deathpool", season:2026},
-  "dads-2017":{file:"dp-dads-2017.json", label:"2017 Dads Pool", season:2017},
-  "dads-2018":{file:"dp-dads-2018.json", label:"2018 Dads Pool", season:2018},
-  "dads-2019":{file:"dp-dads-2019.json", label:"2019 Dads Pool", season:2019},
-  "dads-2020":{file:"dp-dads-2020.json", label:"2020 Dads Pool", season:2020}};
+  "dads":{files:["dp-dads-2017.json","dp-dads-2018.json","dp-dads-2019.json","dp-dads-2020.json","dp-dads-2021.json"],
+          label:"Dads Pool, 2017 to 2021", season:2021}};
 function renderImport(){
   if(PAST||Object.keys(ST.picks).length) return '';
-  var h='<div class="adm-card"><div class="adm-game-title">Bring in a season from the sheet</div><div class="note" style="margin:6px 0 8px">Fills this board with a finished draft: each player from the sheet by name, every pick and the deaths with their dates. Standings are worked out here from the birth and death dates. Pair each name with a Scorecery account once that person joins the group. For several seasons, bring in the oldest first, start the next season, then bring in the next one.</div>';
+  var h='<div class="adm-card"><div class="adm-game-title">Bring in a season from the sheet</div><div class="note" style="margin:6px 0 8px">Fills this board with a finished draft: each player from the sheet by name, every pick and the deaths with their dates. Standings are worked out here from the birth and death dates. Pair each name with a Scorecery account once that person joins the group.</div>';
   h+='<div style="display:flex;flex-direction:column;align-items:flex-start;gap:6px">';
   Object.keys(DP_SHEETS).forEach(function(y){ h+='<button class="btn gold" data-dp-import="'+y+'"'+(ST._importing?' disabled':'')+'>'+(ST._importing===y?'Bringing in&hellip;':'Bring in the '+x(DP_SHEETS[y].label))+'</button>'; });
   return h+'</div></div>';
@@ -891,30 +889,53 @@ function dpFillFromWikidata(picks, draftDate){
   }));
   return Promise.race([job.then(function(){ return filled; }), new Promise(function(res){ setTimeout(function(){ res(filled); },9000); })]);
 }
+// One season from a sheet file: meta, picks and deaths in the shape this board keeps them.
+function dpSeason(D, S){
+  var picks=(D.picks||[]).map(function(p){ return Object.assign({},p); }), dd=(D.meta&&D.meta.draftDate)||todayStr();
+  return dpFillFromWikidata(picks, dd).then(function(){
+    var ids=[], SE={}, P={}, DE={}, now=Date.now();
+    (D.seats||[]).forEach(function(s){ if(!isSeat(s.id)) return; ids.push(s.id); SE[s.id]={name:String(s.name)}; });
+    if(ids.length<2) throw new Error("seats");
+    var meta=Object.assign({}, D.meta||{}); meta.seats=SE; meta.order=ids; meta.imported={from:S.label, at:now, by:ST.me};
+    delete meta.live; delete meta.paused;
+    picks.forEach(function(p,n){ if(!p||ids.indexOf(p.seat)<0||!p.name) return;
+      var rec={uid:p.seat, name:String(p.name), at:now, by:ST.me, sheet:true};
+      if(p.born) rec.born=p.born; if(p.age!=null) rec.age=+p.age; if(realQid(p.qid)) rec.qid=p.qid; if(p.wiki) rec.wiki=String(p.wiki); if(p.sheet) rec.sheetName=String(p.sheet);
+      var kd=pickKind(rec); if(kd!=="Other") rec.kind=kd;
+      P[n]=rec; });
+    Object.keys(D.deaths||{}).forEach(function(n){ var d=D.deaths[n]; if(d&&pd(d.died)&&P[n]) DE[n]={died:d.died, at:now, by:ST.me}; });
+    return {meta:meta, picks:P, deaths:DE, ids:ids};
+  });
+}
+// Final points for a season that isn't on the board, worked out by the same rules as the standings.
+function dpScoresFor(sea){
+  var keep={meta:ST.meta, picks:ST.picks, deaths:ST.deaths, promos:ST.promos}, o={};
+  try{ ST.meta=sea.meta; ST.picks={}; Object.keys(sea.picks).forEach(function(k){ ST.picks[+k]=sea.picks[k]; }); ST.deaths=sea.deaths; ST.promos={};
+    table().forEach(function(r){ o[r.uid]=r.pts; }); }
+  finally{ ST.meta=keep.meta; ST.picks=keep.picks; ST.deaths=keep.deaths; ST.promos=keep.promos; }
+  return o;
+}
 function dpImport(y){
   var S=DP_SHEETS[y]; if(!S||!ST.admin||PAST||ST._importing) return;
   if(Object.keys(ST.picks).length){ toast("This board already has picks"); return; }
-  if(!confirm("Bring in the "+S.label+"? This sets this board to the "+(S.season||y)+" season with the sheet's players, picks and deaths.")) return;
+  var files=S.files||[S.file], hist=files.length>1;
+  if(!confirm("Bring in the "+S.label+"? This sets this board to the "+(S.season||y)+" season with the sheet's players, picks and deaths."+
+    (hist?" The earlier seasons are saved to this group's past seasons.":""))) return;
   ST._importing=y; draw();
-  fetch(S.file+"?v="+Date.now()).then(function(r){ if(!r.ok) throw new Error("file"); return r.json(); }).then(function(D){
-    var picks=(D.picks||[]).map(function(p){ return Object.assign({},p); }), dd=(D.meta&&D.meta.draftDate)||todayStr();
-    return dpFillFromWikidata(picks, dd).then(function(){ return D; }).then(function(D){
-      var up={}, ids=[], SE={};
-      (D.seats||[]).forEach(function(s){ if(!isSeat(s.id)) return; ids.push(s.id); SE[s.id]={name:String(s.name)}; });
-      if(ids.length<2) throw new Error("seats");
-      var meta=Object.assign({}, D.meta||{}); meta.seats=SE; meta.order=ids; meta.imported={from:S.label, at:Date.now(), by:ST.me};
-      delete meta.live; delete meta.paused;
-      Object.keys(meta).forEach(function(k){ up["meta/"+k]=meta[k]; });
-      up["meta/live"]=null; up["meta/paused"]=null;
-      picks.forEach(function(p,n){ if(!p||ids.indexOf(p.seat)<0||!p.name) return;
-        var rec={uid:p.seat, name:String(p.name), at:Date.now(), by:ST.me, sheet:true};
-        if(p.born) rec.born=p.born; if(p.age!=null) rec.age=+p.age; if(realQid(p.qid)) rec.qid=p.qid; if(p.wiki) rec.wiki=String(p.wiki); if(p.sheet) rec.sheetName=String(p.sheet);
-        var kd=pickKind(rec); if(kd!=="Other") rec.kind=kd;
-        up["picks/"+n]=rec; });
-      Object.keys(D.deaths||{}).forEach(function(n){ var d=D.deaths[n]; if(d&&pd(d.died)&&up["picks/"+n]) up["deaths/"+n]={died:d.died, at:Date.now(), by:ST.me}; });
-      up.scores=null; up.promos=null;
-      return DB.ref(BASE).update(up);
-    });
+  Promise.all(files.map(function(f){ return fetch(f+"?v="+Date.now()).then(function(r){ if(!r.ok) throw new Error("file"); return r.json(); }); }))
+  .then(function(Ds){ return Promise.all(Ds.map(function(D){ return dpSeason(D, S); })); })
+  .then(function(list){
+    var up={}, cur=list[list.length-1], now=Date.now();
+    list.slice(0,-1).forEach(function(sea){ var yr=String(sea.meta.season), names={};
+      sea.ids.forEach(function(k){ names[k]=sea.meta.seats[k].name; });
+      up["past/"+yr]={meta:sea.meta, picks:sea.picks, deaths:sea.deaths, promos:{}, scores:dpScoresFor(sea), players:sea.ids, names:names, savedAt:now};
+      up["pastIndex/"+yr]={current:false, savedAt:now, label:yr}; });
+    Object.keys(cur.meta).forEach(function(k){ up["meta/"+k]=cur.meta[k]; });
+    up["meta/live"]=null; up["meta/paused"]=null;
+    Object.keys(cur.picks).forEach(function(n){ up["picks/"+n]=cur.picks[n]; });
+    Object.keys(cur.deaths).forEach(function(n){ up["deaths/"+n]=cur.deaths[n]; });
+    up.scores=null; up.promos=null;
+    return DB.ref(BASE).update(up);
   }).then(function(){ ST._importing=null; ST.page="standings"; toast("&#10003; "+x(S.label)+" is in. Pair each player below once they join."); draw(); })
     .catch(function(){ ST._importing=null; draw(); toast("Couldn&rsquo;t bring the sheet in, so nothing changed"); });
 }
