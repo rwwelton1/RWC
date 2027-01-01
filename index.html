@@ -1143,7 +1143,7 @@ body.has-tabbar .tb-me{display:inline-flex}
 .gcard-grid .gcard-pools>span{padding:2px 6px!important}
 .gcard-grid .gcard-arrow{display:none}
 .gcard-grid .gcard [style*="padding:4px 10px"]{padding:4px 7px!important;gap:4px!important}
-.gcard-grid .gcard-share-btn,.gcard-grid .gcard-invite-btn,.gcard-grid .gcard-picks-btn{padding:5px 7px!important;min-height:32px}
+.gcard-grid .gcard-share-btn,.gcard-grid .gcard-invite-btn,.gcard-grid .gcard-picks-btn,.gcard-grid .gcard-rename-btn{padding:5px 7px!important;min-height:32px}
 /* skinny-card tidy-ups: rank line on one line; the blue row already marks you */
 .gcard-grid .gcard-head [style*="flex-wrap:nowrap"]{white-space:nowrap}
 .gcard-grid .gcard-head [style*="flex-wrap:nowrap"] span{white-space:nowrap}
@@ -4389,6 +4389,8 @@ function renderProfile() {
       gh += '<div style="padding:6px 8px 8px;border-top:1px solid var(--border2);display:flex;gap:6px;justify-content:center;margin-top:auto">';
       var _btnStyle = "flex:0 1 auto;min-width:0;display:flex;align-items:center;justify-content:center;gap:3px;border-radius:7px;padding:5px 10px;font-size:11px;font-weight:800;cursor:pointer;font-family:inherit;border:1.5px solid var(--border2);box-shadow:1px 1px 0 var(--border2);white-space:nowrap";
       gh += '<button class="gcard-share-btn" data-gid="'+x(g.id)+'" data-gname="'+x(g.name)+'" data-standings="'+shareStandingsData+'" style="'+_btnStyle+';background:var(--cream);color:var(--muted)">📤 Share</button>';
+      // Group admins can rename the group right from its card.
+      if(_gcIsAdmin) gh += '<button class="gcard-rename-btn" data-gid="'+x(g.id)+'" data-gname="'+x(g.name||"")+'" aria-label="Rename '+x(g.name||"group")+'" style="'+_btnStyle+';background:var(--cream);color:var(--muted)">📝 Rename</button>';
       if(_showInvite) gh += '<button class="gcard-invite-btn" data-gid="'+x(g.id)+'" style="'+_btnStyle+';background:var(--green-bg);color:var(--green)">🔗 Invite</button>';
       // Direct link to this week's picks, for people already in the group.
       // Season pools only: it exists to nudge people before a weekly lock, which
@@ -4524,7 +4526,7 @@ function renderProfile() {
         var card = ev.target.closest && ev.target.closest(".gcard");
         if(!card || !container.contains(card)) return;
         // Ignore clicks on interactive children (share/invite/status buttons, links).
-        if(ev.target.closest("button, a, .gcst-btn, .gcard-share-btn, .gcard-invite-btn, .gcard-picks-btn, .gcard-final-btn")) return;
+        if(ev.target.closest("button, a, .gcst-btn, .gcard-share-btn, .gcard-invite-btn, .gcard-picks-btn, .gcard-rename-btn, .gcard-final-btn")) return;
         var gid = card.getAttribute("data-gid");
         if(!gid || !DB) return;
         // Open the group's pool page directly (e.g. cfbpool.html?group=...&user=...).
@@ -4560,6 +4562,12 @@ function renderProfile() {
           }
         }catch(ex){}
         openStandingsShareModal(gname, standings, poolId);
+      });
+    });
+    container.querySelectorAll(".gcard-rename-btn").forEach(function(btn){
+      btn.addEventListener("click", function(e){
+        e.stopPropagation();
+        renameGroupFromCard(this.getAttribute("data-gid"), this.getAttribute("data-gname")||"", function(){ container.__sig=null; if(_allGroupsCache) renderGroupCards(_allGroupsCache, container); });
       });
     });
     container.querySelectorAll(".gcard-picks-btn").forEach(function(btn){
@@ -8633,15 +8641,49 @@ function saveResults() {
   toast("Results saved &#10003;");
 }
 
+// Rename a group: admins only (the Save is refused by the database for anyone else).
+// The name lives at groups/<id>/name, which Home cards, the hub, Find a group and the pool pages all read.
+function _cleanGroupName(s){ return String(s==null?"":s).replace(/\s+/g," ").trim().slice(0,40).trim(); }
+function _applyGroupName(gid, nm){
+  (_allGroupsCache||[]).forEach(function(g){ if(g&&g.id===gid) g.name=nm; });
+  (_groupsCache||[]).forEach(function(g){ if(g&&g.id===gid) g.name=nm; });
+  (_dirCache||[]).forEach(function(g){ if(g&&g.id===gid) g.name=nm; });
+  if(_grpCache[gid]) delete _grpCache[gid];
+  if(SC.group&&SC.group.id===gid) SC.group.name=nm;
+  try{ if(_allGroupsCache) sessionStorage.setItem("sc_groups_cache", JSON.stringify(_allGroupsCache)); }catch(e){}
+  try{ if(_allGroupsCache) _saveSlimGroups(_allGroupsCache); }catch(e){}
+}
+async function renameGroupFromCard(gid, cur, redraw){
+  if(!gid||!DB) return;
+  var g=(_allGroupsCache||[]).filter(function(x){ return x&&x.id===gid; })[0]||{id:gid,name:cur};
+  if(!isGroupAdmin(g)){ toast("Only the group admin can do that","err"); return; }
+  var v=await scPrompt("Rename group", g.name||cur, {okLabel:"Save", placeholder:"Group name", message:"Everyone in the group sees the new name."});
+  if(v===false) return;
+  var nm=_cleanGroupName(v);
+  if(!nm){ toast("Group name can't be empty","err"); return; }
+  if(nm===_cleanGroupName(g.name||cur)) return;
+  DB.ref("groups/"+gid+"/name").set(nm, function(err){
+    if(err){ toast("Couldn't save the name. Try again.","err"); return; }
+    _applyGroupName(gid, nm);
+    toast("Group renamed &#10003;","ok");
+    if(typeof redraw==="function") redraw(); else draw();
+  });
+}
+
 function saveGroupSettings() {
   if(!SC.group || (!SC.groupAdmin && !SC.isAdmin && !SC.isMaster)) return;
   if(SC.group.pools.length===0){ toast("Select at least one competition"); return; }
   var nameInput = document.getElementById("group-name-input");
-  var newName = nameInput ? nameInput.value.trim() : SC.group.name;
+  var newName = nameInput ? _cleanGroupName(nameInput.value) : SC.group.name;
   if(!newName){ toast("Group name can't be empty"); return; }
   SC.group.name = newName;
   if(DB) {
-    DB.ref("groups/"+SC.group.id).update({pools: SC.group.pools, name: newName}, function(){ toast("Settings saved &#10003;"); });
+    var _gid = SC.group.id;
+    DB.ref("groups/"+_gid).update({pools: SC.group.pools, name: newName}, function(err){
+      if(err){ toast("Couldn't save settings. Try again.","err"); return; }
+      _applyGroupName(_gid, newName);
+      toast("Settings saved &#10003;");
+    });
   }
   SC.showGroupSettings = false;
   draw();

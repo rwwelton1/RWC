@@ -5,6 +5,7 @@
    • the "Locks in" pill text
    • the empty card for a pool with nothing set up yet
    • the offline warning
+   • the Group name card in Admin (rename, admins only)
    Styles live in sc-pool.css. */
 (function(){
   if(window.scPool) return;
@@ -106,6 +107,67 @@
     var b=e.target&&e.target.closest?e.target.closest("[data-sc-empty-admin]"):null; if(!b) return;
     var g=document.getElementById("b-admin")||document.querySelector("[data-gear]"); if(g) g.click();
   });
+
+  // ── Group name: one card in each pool's Admin, for the group's admins only ──
+  // The page calls initRename({db, gid, canEdit(), onSaved(name)}) once, then puts
+  // nameCard(currentName) in its Admin screen. The name lives at groups/<gid>/name,
+  // the same place Home reads it, so every card and list picks it up.
+  var REN=null, NAME_MAX=40;
+  function cleanName(s){ return String(s==null?"":s).replace(/\s+/g," ").trim(); }
+  function nameCard(cur, o){
+    o=o||{};
+    return '<div class="'+(o.card||"adm-game")+'" data-sc-name-card="1">'+
+      '<div class="adm-game-title">Group name</div>'+
+      '<div class="'+(o.row||"adm-row")+'" style="margin-top:8px;margin-bottom:0;display:flex;gap:6px;align-items:center">'+
+        '<input class="'+(o.input||"adm-input")+'" id="sc-group-name" maxlength="'+NAME_MAX+'" value="'+esc(cur||"")+'" placeholder="Group name" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Group name" style="flex:1;min-width:0">'+
+        '<button type="button" class="'+(o.btn||"adm-btn sel")+'" id="sc-group-name-save" style="flex-shrink:0">Save</button>'+
+      '</div>'+
+      '<div style="font-size:11px;font-weight:700;color:var(--muted);margin-top:6px">Everyone in the group sees the new name on Home and in their lists.</div>'+
+    '</div>';
+  }
+  function patchCaches(gid, nm){
+    // Home paints from these before it refreshes, so fix them here to avoid showing the old name.
+    try{
+      var raw=sessionStorage.getItem("sc_groups_cache");
+      if(raw){ var a=JSON.parse(raw); if(Array.isArray(a)){ a.forEach(function(g){ if(g&&g.id===gid) g.name=nm; }); sessionStorage.setItem("sc_groups_cache", JSON.stringify(a)); } }
+    }catch(e){}
+    try{
+      for(var i=0;i<localStorage.length;i++){
+        var k=localStorage.key(i); if(!k||k.indexOf("sc_groups_slim_")!==0) continue;
+        var b=JSON.parse(localStorage.getItem(k)||"null");
+        if(Array.isArray(b)){ var hit=false; b.forEach(function(g){ if(g&&g.id===gid){ g.name=nm; hit=true; } }); if(hit) localStorage.setItem(k, JSON.stringify(b)); }
+      }
+    }catch(e){}
+  }
+  function say(m){ try{ if(typeof toast==="function") toast(m); }catch(e){} }
+  function saveName(){
+    if(!REN) return;
+    var inp=document.getElementById("sc-group-name"), btn=document.getElementById("sc-group-name-save");
+    if(!inp) return;
+    var nm=cleanName(inp.value);
+    if(!REN.canEdit||!REN.canEdit()){ say("Only the group admin can do that"); return; }
+    if(!nm){ say("Group name can't be empty"); inp.focus(); return; }
+    if(nm.length>NAME_MAX) nm=nm.slice(0,NAME_MAX).trim();
+    if(nm===cleanName(REN.name)){ say("That's already the name"); return; }
+    if(!REN.db||!REN.gid){ say("Not connected"); return; }
+    if(btn){ btn.disabled=true; btn.textContent="Saving\u2026"; }
+    REN.db.ref("groups/"+REN.gid+"/name").set(nm, function(err){
+      var b=document.getElementById("sc-group-name-save");
+      if(b){ b.disabled=false; b.textContent="Save"; }
+      if(err){ say("Couldn't save the name. Try again."); return; }
+      REN.name=nm; patchCaches(REN.gid, nm);
+      say("&#10003; Group name saved");
+      try{ if(REN.onSaved) REN.onSaved(nm); }catch(e){}
+    });
+  }
+  function initRename(o){ REN=o||null; }
+  document.addEventListener("click",function(e){
+    var b=e.target&&e.target.closest?e.target.closest("#sc-group-name-save"):null; if(b){ e.preventDefault(); saveName(); }
+  });
+  document.addEventListener("keydown",function(e){
+    if(e.key==="Enter"&&e.target&&e.target.id==="sc-group-name"){ e.preventDefault(); saveName(); }
+  });
   window.scPool={youLine:youLine, statusLine:statusLine, pool:POOL, name:NAME[POOL], longName:LONG[POOL], season:season, sub:sub, hub:hub, gear:gear, gearSvg:GEAR,
-    emblem:emblem, lock:lock, lockHTML:lockHTML, lockParts:lockParts, empty:empty, offline:offline};
+    emblem:emblem, lock:lock, lockHTML:lockHTML, lockParts:lockParts, empty:empty, offline:offline,
+    nameCard:nameCard, initRename:initRename, setGroupName:function(n){ if(REN) REN.name=n; }};
 })();
