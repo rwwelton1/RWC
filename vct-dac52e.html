@@ -1614,6 +1614,8 @@ document.addEventListener("input",function(e){
 });
 
 // ── Load ─────────────────────────────────────────────────
+// The group's player list (uids). Firebase can hand back an array or an object.
+function playerList(v){ v=v||[]; return (Array.isArray(v)?v:Object.keys(v).map(function(k){ return v[k]; })).filter(function(u){ return typeof u==="string"&&u; }); }
 function loadNames(){
   ST.players.forEach(function(u){
     DB.ref("users/"+u).once("value").then(function(sn){ var v=sn.val()||{}; ST.names[u]=v.username||ST.names[u]||"Player"; _EM[u]=v.emoji||""; USER_DIR[u]={username:ST.names[u], emoji:_EM[u]}; scheduleDraw(); }).catch(function(){});
@@ -1623,12 +1625,15 @@ function start(user){
   ST.me=user?user.uid:null;
   if(!GROUP_ID||!DB){ ST.loaded=true; draw(); return; }
   DB.ref("groups/"+GROUP_ID).once("value").then(function(sn){
-    var g=sn.val()||{}; ST.group=g; ST.players=(g.players||[]).filter(function(u){ return typeof u==="string"; });
+    var g=sn.val()||{}; ST.group=g; ST.players=playerList(g.players);
     var adm=g.adminUids||{};
     ST.admin=!!ST.me&&(ST.me===MASTER_UID||g.ownerUid===ST.me||g.createdByUid===ST.me||!!adm[ST.me]);
     if(window.scPool&&scPool.initRename) scPool.initRename({db:DB, gid:GROUP_ID, name:g.name||"", canEdit:function(){ return !!ST.admin&&!PAST; }, onSaved:function(n){ if(ST.group) ST.group.name=n; draw(); }});
-    ST.allowed=!!ST.me&&(ST.admin||ST.players.indexOf(ST.me)>=0)&&(g.pools||[]).indexOf("deathpool")>=0;
-    if(!ST.allowed){ ST.loaded=true; draw(); return; }
+    var hasPool=(g.pools||[]).indexOf("deathpool")>=0;
+    ST.allowed=!!ST.me&&(ST.admin||ST.players.indexOf(ST.me)>=0)&&hasPool;
+    // Opened before the group finished adding you: open the pool the moment you're on the list.
+    if(!ST.allowed){ ST.loaded=true; draw(); if(ST.me&&hasPool&&!ST._waitJoin){ ST._waitJoin=true; var wr=DB.ref("groups/"+GROUP_ID+"/players");
+      var wf=function(s){ if(playerList(s.val()).indexOf(ST.me)<0) return; wr.off("value",wf); ST._waitJoin=false; start(user); }; wr.on("value",wf); } return; }
     // A Deadpool runs only for a group started by the site owner or someone the owner allows.
     var owner=g.ownerUid||g.createdByUid||"";
     var ownerOk=owner===MASTER_UID?Promise.resolve(true):DB.ref("globalSettings/poolMakers/"+owner).once("value").then(function(s){ return !!s.val(); }).catch(function(){ return false; });
@@ -1645,6 +1650,14 @@ function start(user){
         ST.page="standings"; scheduleDraw(); });
       return;
     }
+    // Someone who joins the group while this page is open is in the draft order straight away on every
+    // phone. Reading the list only once left the commissioner's page without the new player, so it
+    // showed the wrong team on the clock, let the commissioner enter picks in the new player's slot
+    // and made auto picks for the wrong team.
+    if(!ST._playersLive){ ST._playersLive=true; DB.ref("groups/"+GROUP_ID+"/players").on("value",function(s){ var L=playerList(s.val());
+      if(JSON.stringify(L)===JSON.stringify(ST.players)) return; ST.players=L;
+      if(!ST.admin&&L.indexOf(ST.me)<0) ST.allowed=false;
+      loadNames(); scheduleDraw(); }); }
     DB.ref(BASE+"/meta").on("value",function(s){ ST.meta=s.val()||{}; seatNames(); scheduleDraw(); });
     DB.ref(BASE+"/picks").on("value",function(s){ var v=s.val()||{}; ST.picks={}; Object.keys(v).forEach(function(k){ if(v[k]) ST.picks[+k]=v[k]; });
       tidyQueue(); if(ST.board==null&&!ST._bbLoading){ ST._bbLoading=true; loadBoard(); }
