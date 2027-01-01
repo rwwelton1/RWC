@@ -53,7 +53,7 @@ input,select{font-size:16px}
 .btn.red{background:var(--red-bg);color:var(--red)}
 .btn.sm{padding:4px 9px;font-size:11px}
 .btn[disabled]{opacity:.45;box-shadow:none}
-.in{width:100%;height:40px;border:2px solid var(--border);border-radius:10px;padding:0 11px;font-weight:800;color:var(--text);background:var(--card,#fff);-webkit-appearance:none;appearance:none;min-width:0}
+input.in,select.in,textarea.in{width:100%;height:40px;border:2px solid var(--border);border-radius:10px;padding:0 11px;font-weight:800;color:var(--text);background:var(--card,#fff);-webkit-appearance:none;appearance:none;min-width:0}
 .row{display:flex;align-items:center;gap:8px}
 .grow{flex:1;min-width:0}
 .clock{background:var(--gold-bg);border-color:var(--gold-dark)}
@@ -452,6 +452,13 @@ function fmtLeft(ms){ if(ms<=0) return "0:00"; var s=Math.ceil(ms/1000), h=Math.
 ST.autoOn={}; ST._autoFail={};
 // In-person draft: everyone is in one room and the commissioner enters each pick, so nothing picks automatically.
 function inPerson(){ return !!ST.meta.inPerson; }
+// The commissioner can put any player on auto draft (meta.autoBy/<uid>). Then their pick is made the moment
+// their turn comes, online or in person: their queue first, else the top of the Big board who fits.
+function forcedAuto(u){ var a=ST.meta.autoBy; return !!(u&&a&&typeof a==="object"&&a[u]); }
+function setForcedAuto(u, on){ if(!ST.admin||PAST||!u) return; var a=Object.assign({}, (ST.meta.autoBy&&typeof ST.meta.autoBy==="object")?ST.meta.autoBy:{}); if(on) a[u]=true; else delete a[u];
+  ST.meta.autoBy=Object.keys(a).length?a:null; delete ST._auto[nextPick()]; delete ST._autoFail[nextPick()]; draw();
+  DB.ref(BASE+"/meta/autoBy/"+u).set(on?true:null).catch(function(){ toast("Only the commissioner can change that"); });
+  toast(on?x(nameOf(u))+" is on auto draft":"Auto draft is off for "+x(nameOf(u))); }
 // At 0:00 the queue picks first; if no one there can be picked, the top available person on the
 // Big board (in list order) who fits the team's rules is picked. This runs in person too.
 function autoPick(){
@@ -459,7 +466,7 @@ function autoPick(){
   var sl=slotOf(np); if(!sl) return;
   var qsig=JSON.stringify(ST.queues[sl.uid]||[])+"|"+boardList().length;   // try again when the queue or the Big board changes
   if(ST._auto[np]&&!(ST._auto[np]==="empty"&&clockLeft()!=null&&clockLeft()<=0)&&!(ST._autoFail[np]!=null&&ST._autoFail[np]!==qsig)) return;
-  var left=clockLeft(), byAuto=!inPerson()&&!!ST.autoOn[sl.uid], timeUp=left!=null&&left<=0;
+  var left=clockLeft(), forced=forcedAuto(sl.uid), byAuto=forced||(!inPerson()&&!!ST.autoOn[sl.uid]), timeUp=left!=null&&left<=0;
   if(!byAuto&&!timeUp) return;
   ST._auto[np]=true; delete ST._autoFail[np];
   var q=ST.queues[sl.uid]||[];
@@ -467,13 +474,13 @@ function autoPick(){
     var rec={uid:sl.uid, name:it.name, born:it.born, at:Date.now(), by:"auto"}; if(it.qid) rec.qid=it.qid;
     savePick(np, rec, true).then(function(ok){ if(ok) tidyQueue(); if(ok) toast((byAuto?"Auto draft picked ":"&#9200; Time ran out, so "+x(nameOf(sl.uid))+"&rsquo;s queue picked ")+x(it.name)+(byAuto?" for "+x(nameOf(sl.uid)):"")); });
     return; } }
-  if(timeUp){ var L=boardList(); for(var b=0;b<L.length;b++){ var it2=L[b]; if(!checkPick(np, sl.uid, it2.name, it2.born, it2.qid)){
+  if(timeUp||forced){ var L=boardList(); for(var b=0;b<L.length;b++){ var it2=L[b]; if(!checkPick(np, sl.uid, it2.name, it2.born, it2.qid)){
       var rec2={uid:sl.uid, name:it2.name, born:it2.born, at:Date.now(), by:"auto", src:"board"}; if(it2.qid) rec2.qid=it2.qid; if(it2.cat&&it2.cat!=="Other") rec2.kind=it2.cat;
-      savePick(np, rec2, true).then(function(ok){ if(ok) toast("&#9200; Time ran out, so "+x(it2.name)+" was picked for "+x(nameOf(sl.uid))+" from the Big board"); });
+      savePick(np, rec2, true).then(function(ok){ if(ok) toast((timeUp?"&#9200; Time ran out, so ":"Auto draft: ")+x(it2.name)+" was picked for "+x(nameOf(sl.uid))+" from the Big board"); });
       return; } } }
   // Nothing in the queue or on the Big board could be picked: leave it to the player (or the commissioner), and try again if the queue changes.
-  if(byAuto&&!timeUp){ ST._auto[np]="empty"; }
-  if(timeUp){ ST._autoFail[np]=qsig; scheduleDraw(); }
+  if(byAuto&&!timeUp&&!forced){ ST._auto[np]="empty"; }
+  if(timeUp||forced){ ST._autoFail[np]=qsig; scheduleDraw(); }
 }
 var _lastNp=null;
 // A big analog pick clock: the red slice is the time left, and the hand sweeps round as it runs.
@@ -658,6 +665,7 @@ function renderBoard(){
 function renderQueue(){
   var q=myQueue(), np=nextPick(), sl=np>=0?slotOf(np):null, myTurn=sl&&sl.uid===ST.me&&!draftClosed();
   var on=!!ST.autoOn[ST.me];
+  if(forcedAuto(ST.me)) return renderQueueList(q, myTurn, '<div class="note" style="margin:0 2px 8px">The commissioner put you on auto draft. When your turn comes, the first person here who can still be drafted is picked for you right away, or the top of the Big board if no one here can be.</div>');
   if(inPerson()) return renderQueueList(q, myTurn, '<div class="note" style="margin:0 2px 8px">The draft is in person, so line up who you want and tell the commissioner when you&rsquo;re up.</div>');
   var h='<div class="card" style="padding:10px 12px"><div class="row"><div class="grow"><b style="font-size:14px">Auto draft</b><div class="sub">'+(on?'On: when your turn comes, the first person here who can still be drafted is picked for you right away.':'Off: you pick yourself. Turn it on if you&rsquo;ll be away during the draft.')+'</div></div>'+
     '<button class="btn sm'+(on?' gold':'')+'" data-auto="'+(on?'0':'1')+'" aria-pressed="'+on+'">'+(on?'On':'Off')+'</button></div></div>';
@@ -893,7 +901,7 @@ function startNewSeason(){
   DB.ref(BASE).update(up).then(function(){ return DB.ref(BASE+"/past/"+yr+"/picks").once("value"); }).then(function(sn){
     var got=sn.val()||{}, want=Object.keys(ST.picks).length, have=Object.keys(got).filter(function(k){ return got[k]; }).length;
     if(have!==want) throw new Error("check");
-    var meta=JSON.parse(JSON.stringify(ST.meta)); meta.season=next; delete meta.draftDate; delete meta.draftOrder;
+    var meta=JSON.parse(JSON.stringify(ST.meta)); meta.season=next; delete meta.draftDate; delete meta.draftOrder; delete meta.autoBy;
     return DB.ref(BASE).update({picks:null, deaths:null, promos:null, scores:null, meta:meta});
   }).then(function(){ ST.picks={}; ST.deaths={}; ST.promos={}; ST.page="draft"; toast("&#10003; "+yr+" saved. The "+next+" season is ready to draft."); draw(); })
     .catch(function(){ toast("Couldn&rsquo;t save "+yr+" first, so nothing was cleared"); });
@@ -1073,7 +1081,8 @@ function renderDraft(){
   if(np>=0){
     var sl=slotOf(np), mine=sl.uid===ST.me, can=(mine&&(freePick(np)||(!draftClosed()&&!inPerson())))||(ST.admin&&!PAST), ed=ST.editN!=null&&ST.editN!==np;
     h+=draftRoomTop(np, t, sl);
-    if(can&&!ed) h+='<div class="card" style="margin-top:8px"><b>'+(mine?'Make your pick':'Enter the pick for '+x(nameOf(sl.uid)))+'</b>'+pickForm(np, sl.uid, "", "")+'</div>';
+    if(can&&!ed) h+='<div class="card" style="margin-top:8px">'+(ST.admin&&!PAST&&!freePick(np)?'<div class="row" style="gap:8px"><b class="grow">'+(mine?'Make your pick':'Enter the pick for '+x(nameOf(sl.uid)))+'</b>'+autoBtn(sl.uid)+'</div>':'<b>'+(mine?'Make your pick':'Enter the pick for '+x(nameOf(sl.uid)))+'</b>')+
+      (forcedAuto(sl.uid)&&!freePick(np)?'<div class="note" style="margin-top:4px">'+x(sl.uid===ST.me?'You are':nameOf(sl.uid)+' is')+' on auto draft'+(ST.meta.live&&!ST.meta.paused?', so this pick is being made now.':'. The pick is made as soon as the draft is running.')+'</div>':'')+pickForm(np, sl.uid, "", "")+'</div>';
     else if(!can) h+='<div class="card" style="margin-top:8px;padding:10px 12px"><div class="note">'+(inPerson()&&!PAST&&!draftClosed()?'This draft is in person. Tell the commissioner your pick and they&rsquo;ll enter it.':draftClosed()&&!PAST?'Picks closed at the end of draft day ('+fmtDate(ST.meta.draftDate)+'). The commissioner can still add or fix one.':PAST?'This season is over.':'Star people on Players to line them up in your queue.')+'</div>'+pickSearchOnly(can)+'</div>';
   } else {
     h+='<div class="card"><b>The draft is done.</b><div class="note">All '+t+' picks are in. Tap a player on Standings to see their picks.</div></div>';
@@ -1185,13 +1194,15 @@ function renderAdmin(){
   h+=renderRulesEditor();
   return h+'</div>';
 }
+function autoBtn(u){ var on=forcedAuto(u); return '<button class="btn sm'+(on?' gold':'')+'" data-force-auto="'+x(u)+'" data-on="'+(on?'0':'1')+'" aria-pressed="'+on+'" title="Auto draft for '+x(nameOf(u))+'">Auto'+(on?' on':'')+'</button>'; }
 function renderSetup(){
   var o=order(), started=Object.keys(ST.picks).length>0;
   var h='<div class="adm-card"><div class="adm-game-title">Draft</div>';
   h+='<div class="row" style="margin-top:8px"><span class="sub" style="width:84px">Draft day</span><input class="in grow" type="date" id="m-draft" value="'+x(ST.meta.draftDate||"")+'"></div>';
   h+='<div class="note" style="margin:5px 0 8px">Ages are checked on this day, and picks close when it ends. Until it&rsquo;s set, today counts.</div>';
   if(seasonOver()&&!PAST) h='<div class="adm-card" style="background:var(--gold-bg)"><b>The '+x(String(M("season")))+' season is over.</b><div class="note" style="margin:4px 0 8px">Starting '+(N("season")+1)+' saves this season to your group&rsquo;s past seasons, then clears the picks, deaths and draft day. Players, draft order and rules stay.</div><button class="btn gold" data-new-season="1">Start the '+(N("season")+1)+' season</button></div>'+h;
-  h+='<div class="h">Draft order</div><div class="list">'+o.map(function(u,i){ return '<div class="li"><span class="num">'+(i+1)+'</span><div class="grow nm">'+pem(u)+x(nameOf(u))+'</div>'+(started?'':'<button class="btn sm" data-up="'+i+'"'+(i?'':' disabled')+'>&#9650;</button>')+'</div>'; }).join('')+'</div>';
+  h+='<div class="h">Draft order</div><div class="list">'+o.map(function(u,i){ return '<div class="li"><span class="num">'+(i+1)+'</span><div class="grow nm">'+pem(u)+x(nameOf(u))+'</div>'+autoBtn(u)+(started?'':'<button class="btn sm" data-up="'+i+'"'+(i?'':' disabled')+'>&#9650;</button>')+'</div>'; }).join('')+'</div>'+
+    '<div class="note" style="margin:4px 2px 8px">Tap Auto to put a player on auto draft. Their pick is made the moment their turn comes, from their queue or else the top of the Big board.</div>';
   if(!started) h+='<button class="btn" data-hat="1">Draw the order from the hat</button>';
   else h+='<div class="note">The order is set once the first pick is in.</div>';
   // Live draft controls
@@ -1574,6 +1585,8 @@ document.addEventListener("click",function(e){
   var pmb=e.target&&e.target.closest?e.target.closest("[data-promote],[data-unpromote]"):null;
   if(pmb){ if(pmb.hasAttribute("data-promote")){ var pn=+pmb.getAttribute("data-promote"), pp=ST.picks[pn]; if(pp&&confirm("Move "+pp.name+" up to the roster? From today, a death scores for "+(pp.uid===ST.me?"you":nameOf(pp.uid))+".")) promote(pn); }
     else if(confirm("Undo this promotion?")) unpromote(+pmb.getAttribute("data-unpromote")); return; }
+  var fab=e.target&&e.target.closest?e.target.closest("[data-force-auto]"):null;
+  if(fab){ setForcedAuto(fab.getAttribute("data-force-auto"), fab.getAttribute("data-on")==="1"); return; }
   var tvb=e.target&&e.target.closest?e.target.closest("[data-tv]"):null;
   if(tvb){ setTV(tvb.getAttribute("data-tv")==="1"); return; }
   var ipb=e.target&&e.target.closest?e.target.closest("[data-inperson]"):null;
