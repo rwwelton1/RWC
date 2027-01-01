@@ -1278,7 +1278,7 @@ function histSeason(yr, v, isCur){
     ST.deaths=v.deaths||{}; ST.promos=v.promos||{}; if(v.players&&v.players.length) ST.players=v.players;
     var rows=table(), picks=Object.keys(ST.picks).map(Number).sort(function(a,b){ return a-b; }).map(function(n){ var p=ST.picks[n], sl=slotOf(n), d=ST.deaths[n];
       return {n:n, uid:p.uid, name:p.name, qid:realQid(p.qid), keeper:!!p.keeper, round:sl?sl.round:null, bench:isBenchPick(n), score:scoreOf(n), died:d&&d.died&&deathOf(n)?d.died:null, age:draftAge(p)}; });
-    out={year:+yr, rows:rows, picks:picks, meta:ST.meta, names:v.names||{}, cur:!!isCur};
+    out={year:+yr, rows:rows, picks:picks, meta:ST.meta, names:v.names||{}, cur:!!isCur, live:!!isCur&&!(todayStr()>(+yr)+"-12-31")};
   } finally { ST.meta=keep.meta; ST.picks=keep.picks; ST.deaths=keep.deaths; ST.promos=keep.promos; ST.players=keep.players; }
   return out;
 }
@@ -1299,8 +1299,8 @@ function histCalc(){
   function pl(k){ return players[k]=players[k]||{k:k, seasons:0, titles:0, second:0, pts:0, deaths:0, best:null, years:[], picks:0}; }
   S.forEach(function(s){
     var rk=0; s.rows.forEach(function(r,i){ if(i===0||r.pts!==s.rows[i-1].pts||r.tb!==s.rows[i-1].tb) rk=i+1; r.rank=rk; r.key=key(r.uid);
-      var o=pl(r.key); o.seasons++; o.pts+=r.pts; o.deaths+=r.deaths; o.picks+=r.picks; if(rk===1&&r.deaths) o.titles++; if(rk===2) o.second++;
-      if(!o.best||r.pts>o.best.pts) o.best={pts:r.pts, year:s.year}; o.years.push({year:s.year, rank:rk, pts:r.pts, deaths:r.deaths, of:s.rows.length}); });
+      var o=pl(r.key); o.seasons++; o.pts+=r.pts; o.deaths+=r.deaths; o.picks+=r.picks; if(rk===1&&r.deaths&&!s.live) o.titles++; if(rk===2&&!s.live) o.second++;
+      if(!o.best||r.pts>o.best.pts) o.best={pts:r.pts, year:s.year}; o.years.push({year:s.year, rank:rk, pts:r.pts, deaths:r.deaths, of:s.rows.length, live:s.live}); });
     // One person, however the sheet spelled them: by name, joined up by Wikidata id where a pick has one.
     s.picks.forEach(function(p){ var nn=normName(p.name), id=(p.qid&&byQid[p.qid])||nn; if(!id) return; if(p.qid&&!byQid[p.qid]) byQid[p.qid]=id; var e=people[id]=people[id]||{id:id, names:{}, picks:[]};
       e.names[p.name]=(e.names[p.name]||0)+1; e.picks.push({year:s.year, key:key(p.uid), round:p.round, keeper:p.keeper, bench:p.bench, score:p.score, died:p.died}); });
@@ -1332,11 +1332,11 @@ function histYearChips(S){ var cur=String(HIST.year||"");
     return '<button class="'+(cur===o[0]?'on':'')+'" data-hjump="'+o[0]+'" aria-pressed="'+(cur===o[0])+'">'+o[1]+'</button>'; }).join('')+'</div>'; }
 function histOneSeason(H, s){
   var w=s.rows.filter(function(r){ return r.rank===1&&r.deaths; }), dn=s.rows.reduce(function(a,r){ return a+r.deaths; },0);
-  var h='<div class="card" style="padding:12px 14px"><div class="nm" style="font-size:17px">'+s.year+(s.cur?' <span class="chip">On the board</span>':'')+'</div>'+
-    '<div class="sub" style="margin-top:2px">'+(w.length?'&#127942; '+w.map(function(r){ return x(H.name(r.key)); }).join(' &amp; ')+' &middot; ':'')+s.rows.length+' players &middot; '+dn+' death'+(dn===1?'':'s')+'</div>'+
+  var h='<div class="card" style="padding:12px 14px"><div class="nm" style="font-size:17px">'+s.year+(s.live?' <span class="chip">Leading</span>':'')+'</div>'+
+    '<div class="sub" style="margin-top:2px">'+(w.length?(s.live?'Leading: ':'&#127942; ')+w.map(function(r){ return x(H.name(r.key)); }).join(' &amp; ')+' &middot; ':'')+s.rows.length+' players &middot; '+dn+' death'+(dn===1?'':'s')+'</div>'+
     (s.cur?'':'<div style="margin-top:6px">'+histYearLink(s)+'</div>')+'</div>';
-  h+='<div class="h">Final standings &middot; tap a player for their seasons</div><div class="list">';
-  s.rows.forEach(function(r){ h+='<div class="stand" data-hp="'+x(r.key)+'" style="cursor:pointer"><span class="rk">'+r.rank+'</span><div class="grow"><div class="nm">'+x(H.name(r.key))+(r.rank===1&&r.deaths?' <span class="chip ok">Champion</span>':'')+'</div>'+
+  h+='<div class="h">'+(s.live?'Standings so far':'Final standings')+' &middot; tap a player for their seasons</div><div class="list">';
+  s.rows.forEach(function(r){ h+='<div class="stand" data-hp="'+x(r.key)+'" style="cursor:pointer"><span class="rk">'+r.rank+'</span><div class="grow"><div class="nm">'+x(H.name(r.key))+(r.rank===1&&r.deaths?' <span class="chip ok">'+(s.live?'Leading':'Champion')+'</span>':'')+'</div>'+
     '<div class="sub">'+r.deaths+' death'+(r.deaths===1?'':'s')+' &middot; '+r.picks+' picks</div></div><div class="pts">'+r.pts+'<small>pts</small></div></div>'; });
   return h+'</div>';
 }
@@ -1344,7 +1344,7 @@ function histSeasons(H){
   var h='<div class="list">';
   H.seasons.forEach(function(s){ var w=s.rows.filter(function(r){ return r.rank===1&&r.deaths; }), r2=s.rows.filter(function(r){ return r.rank===2; })[0];
     var dn=s.rows.reduce(function(a,r){ return a+r.deaths; },0), open=HIST.open[s.year];
-    h+='<div class="stand" id="hy-'+s.year+'" data-hjump="'+s.year+'" style="cursor:pointer"><span class="rk">'+String(s.year).slice(2)+'</span><div class="grow"><div class="nm">'+(w.length?'&#127942; '+w.map(function(r){ return x(H.name(r.key)); }).join(' &amp; '):'No deaths')+(s.cur?'<span class="chip">On the board</span>':'')+'</div>'+
+    h+='<div class="stand" id="hy-'+s.year+'" data-hjump="'+s.year+'" style="cursor:pointer"><span class="rk">'+String(s.year).slice(2)+'</span><div class="grow"><div class="nm">'+(w.length?(s.live?'':'&#127942; ')+w.map(function(r){ return x(H.name(r.key)); }).join(' &amp; '):'No deaths')+(s.live?'<span class="chip">Leading</span>':'')+'</div>'+
       '<div class="sub">'+s.year+' &middot; '+s.rows.length+' players &middot; '+dn+' death'+(dn===1?'':'s')+(r2?' &middot; 2nd '+x(H.name(r2.key))+' '+r2.pts:'')+'</div></div>'+
       '<div class="pts">'+(w[0]?w[0].pts:0)+'<small>pts</small></div></div>';
     if(open&&false){ h+='<div style="background:var(--cream);border-bottom:1px solid var(--border2);padding:4px 0">';
@@ -1356,7 +1356,7 @@ function histSeasons(H){
   var yrs=H.seasons.map(function(s){ return s.year; }).reverse(), ks=Object.keys(H.players).sort(function(a,b){ return H.players[b].pts-H.players[a].pts; });
   h+='<div class="h">Points by season</div><div class="list" style="overflow-x:auto"><table class="dp-hist"><thead><tr><th>Player</th>'+yrs.map(function(y){ return '<th>'+String(y).slice(2)+'</th>'; }).join('')+'<th>All</th></tr></thead><tbody>';
   ks.forEach(function(k){ var o=H.players[k], by={}; o.years.forEach(function(q){ by[q.year]=q; });
-    h+='<tr><td>'+x(H.name(k))+'</td>'+yrs.map(function(y){ var q=by[y]; return '<td'+(q&&q.rank===1&&q.deaths?' class="win"':'')+'>'+(q?q.pts:'&middot;')+'</td>'; }).join('')+'<td><b>'+o.pts+'</b></td></tr>'; });
+    h+='<tr><td>'+x(H.name(k))+'</td>'+yrs.map(function(y){ var q=by[y]; return '<td'+(q&&q.rank===1&&q.deaths&&!q.live?' class="win"':'')+'>'+(q?q.pts:'&middot;')+'</td>'; }).join('')+'<td><b>'+o.pts+'</b></td></tr>'; });
   h+='</tbody></table></div><div class="note" style="margin:-4px 2px 12px">Gold is that season&rsquo;s winner. A dot means the player wasn&rsquo;t in the pool that year.</div>';
   return h;
 }
