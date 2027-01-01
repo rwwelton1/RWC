@@ -6341,6 +6341,8 @@ function renderHub() {
         } else {
           h += '<button data-grant-admin="'+x(player)+'" style="font-size:12px;padding:6px 11px;min-height:34px;border-radius:8px;border:2px solid var(--border2);background:transparent;color:var(--gold-dark);cursor:pointer;font-family:inherit;font-weight:700">&#9889;</button>';
         }
+        // The group's owner (or the site owner) can hand the group to another member.
+        if(ME()===g.ownerUid||ME()===g.createdByUid||isRootMaster(ME())) h += '<button data-make-owner="'+x(player)+'" style="font-size:11px;padding:6px 9px;min-height:34px;border-radius:8px;border:2px solid var(--border2);background:transparent;color:var(--text);cursor:pointer;font-family:inherit;font-weight:700;white-space:nowrap">Make owner</button>';
         h += '<button class="btn btn-ghost btn-sm" data-remove-player="'+x(player)+'" style="font-size:11px;padding:3px 8px;border-color:var(--border);color:var(--red)">Remove</button>';
       }
       h += '</div>';
@@ -6724,6 +6726,33 @@ function renderHub() {
         toast(nameOf(player) + " admin access revoked");
         draw();
       });
+    });
+  });
+
+  // Make owner: the group, its admin rights and the commissioner role (Deadpool) move to another member.
+  // The old owner stays in the group as a player. A Deadpool only runs for an owner the site owner allows,
+  // so handing one to someone else needs that too (the site owner's own handover grants it in the same step).
+  document.querySelectorAll("[data-make-owner]").forEach(function(btn){
+    btn.addEventListener("click", async function(){
+      var player = this.getAttribute("data-make-owner");   // uid
+      if(!DB) { toast("Firebase unavailable"); return; }
+      var g = SC.group, gid = g.id, who = nameOf(player), me = ME(), master = isRootMaster(me);
+      if(!(me===g.ownerUid||me===g.createdByUid||master)) return;
+      if((g.players||[]).indexOf(player)<0){ toast(x(who)+" isn't in this group","err"); return; }
+      var dp = (g.pools||[]).indexOf("deathpool")>=0, needMaker = dp && !isRootMaster(player) && !POOL_MAKERS[player];
+      if(needMaker && !master){ await scConfirm("The Deadpool only runs for an owner the site owner allows. Ask them to allow "+who+" to start a Deadpool first, then try again.", {title:"Can't hand over yet", okLabel:"OK"}); return; }
+      var wasMe = me===g.ownerUid||me===g.createdByUid;
+      if(!await scConfirm("Make "+who+" the owner of "+(g.name||"this group")+"? "+who+" gets the owner's admin rights"+(dp?" and becomes the Deadpool commissioner":"")+". "+(wasMe?"You stay in the group as a player and can't undo this yourself.":"The current owner stays in the group as a player.")+(needMaker?" "+who+" is also allowed to run a Deadpool.":""),
+                          {title:"Make "+who+" the owner?", okLabel:"Make owner", danger:true})) return;
+      var au = g.adminUids||[]; au = (Array.isArray(au)?au.slice():Object.keys(au)).filter(function(u){ return u!==g.ownerUid && u!==g.createdByUid && u!==player; });
+      au.unshift(player);
+      var up = {ownerUid:player, createdByUid:player, createdByName:who, adminUids:au};
+      var grant = needMaker ? DB.ref("globalSettings/poolMakers/"+player).set(true).then(function(){ POOL_MAKERS[player]=true; }) : Promise.resolve();
+      grant.then(function(){ return DB.ref("groups/"+gid).update(up); }).then(function(){
+        g.ownerUid=player; g.createdByUid=player; g.createdByName=who; g.adminUids=au;
+        if(wasMe && !master){ SC.groupAdmin=false; SC.showGroupSettings=false; }
+        toast(x(who)+" is now the owner &#10003;","ok"); draw();
+      }).catch(function(){ toast("Couldn't change the owner. Nothing was changed.","err"); });
     });
   });
 
