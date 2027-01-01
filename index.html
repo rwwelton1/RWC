@@ -6911,11 +6911,11 @@ function _admOverview(){
   POOL_LIBRARY.forEach(function(pool){
     var pd=(SC._poolDates&&SC._poolDates[pool.id])||{}, nm=x(pool.shortName||pool.name);
     if(pd.rolloverError) items.push(['&#9888;&#65039;', nm+' new season hasn&rsquo;t started: '+x(pd.rolloverError), 'past']);
-    else if(pd.rollover) items.push(['&#8635;', nm+' new season is starting: saving each group&rsquo;s season, then clearing. Up to 5 minutes.', 'past']);
+    else if(pd.rollover) items.push(['&#8635;', nm+' new season is starting'+(pd.rollover.by==="auto"?' on its own':'')+': saving each group&rsquo;s season, then clearing. Up to 5 minutes.', 'past']);
     var fin=poolFinishedAt(pool.id);
     if(fin!=null && !poolGloballyArchived(pool.id)){
       var d=Math.max(1,Math.ceil((fin+ARCHIVE_GRACE_MS-Date.now())/86400000));
-      items.push(['&#127937;', nm+' is Final and moves to Past in '+d+' day'+(d!==1?'s':''), 'past']);
+      items.push(['&#127937;', nm+' is Final and moves to Past in '+d+' day'+(d!==1?'s':'')+(PAST_NODES[pool.id]&&pool.id!=="deathpool"&&poolRenewMode(pool.id)==="auto"?'; its new season starts on its own after that':''), 'past']);
     }
   });
   var live=0, open=0, past=0;
@@ -6949,6 +6949,8 @@ function _admPast(list){
   h+=_admCard('Final', 'A finished pool stays on Home with its winner for 3 days, then moves to Past. Each group&rsquo;s season is saved to its history as soon as it&rsquo;s Final.',
     fin.length ? fin.map(function(pool){ return '<div style="padding:4px 0">'+'<div style="font-size:12px;font-weight:900;margin-bottom:4px">'+pool.icon+' '+x(pool.shortName||pool.name)+'</div>'+_archGraceNote(pool)+'</div>'; }).join('')
                : '<div style="font-size:12px;font-weight:700;color:var(--muted)">No pools are in Final right now.</div>');
+  h+=_admCard('New seasons', 'A pool set to <b>On its own</b> starts its new season by itself once it moves to Past, or on its Next date when you set one in Pools. Every group&rsquo;s season is saved to its history first, then picks, games and results are cleared; members, settings and chat stay. Each Deadpool is set by its commissioner on the Deadpool page.',
+    POOL_LIBRARY.filter(function(p){ return PAST_NODES[p.id]&&p.id!=="deathpool"; }).map(_renewRow).join(''));
   var was=SC._archOpen; SC._archOpen=true;
   var fold=_archivedFold(list);
   SC._archOpen=was;
@@ -6958,6 +6960,41 @@ function _admPast(list){
     list.length ? fold : '<div style="font-size:12px;font-weight:700;color:var(--muted)">No pools are in Past.</div>');
   return h;
 }
+// Renew each year: "auto" (the background job starts the new season once the pool is in
+// Past, or on its Next date) or "ask" (waits for the New season button). The World Cup
+// isn't yearly, so it asks unless set otherwise. Stored at poolDates/<pool>/renew.
+var RENEW_DEFAULT={wc:"ask"};
+function poolRenewMode(pid){ var pd=(SC._poolDates&&SC._poolDates[pid])||{}; return pd.renew||RENEW_DEFAULT[pid]||"auto"; }
+function _renewWhen(pool){
+  var pd=(SC._poolDates&&SC._poolDates[pool.id])||{}, auto=poolRenewMode(pool.id)==="auto";
+  var fmt=function(ts){ return new Date(ts).toLocaleDateString(undefined,{month:"short",day:"numeric"}); };
+  if(pd.rollover) return "New season starting now";
+  if(!auto) return "Waits for your New season button";
+  var fin=poolFinishedAt(pool.id), nx=_pdTs(pd.nextOpenDate);
+  if(fin==null) return "Starts its next season on its own once this one is Final";
+  var at=pd.archivedAt?Number(pd.archivedAt):fin+ARCHIVE_GRACE_MS;
+  if(nx&&nx>at) at=nx;
+  return at<=Date.now() ? "Starts its new season on its own within 5 minutes" : "Starts its new season on its own "+fmt(at);
+}
+function _renewRow(pool){
+  var pd=(SC._poolDates&&SC._poolDates[pool.id])||{}, m=poolRenewMode(pool.id);
+  var prev=pd.prevDates&&!pd.openDate&&pd.prevDates.openDate?' &middot; last season opened '+x(_psdShort(pd.prevDates.openDate))+', set new dates in Pools':'';
+  var b=function(v,t){ return '<button class="pcr-btn'+(m===v?' sel-open':'')+'" data-renew-set="'+pool.id+'" data-v="'+v+'" style="padding:4px 9px;font-size:11px">'+t+'</button>'; };
+  return '<div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--border2)"><span style="font-size:14px">'+pool.icon+'</span>'+
+    '<div style="flex:1;min-width:0"><div style="font-size:12px;font-weight:900">'+x(pool.shortName||pool.name)+'</div><div style="font-size:11px;font-weight:700;color:var(--muted)">'+_renewWhen(pool)+prev+'</div></div>'+
+    '<div style="display:flex;gap:4px;flex-shrink:0">'+b("auto","On its own")+b("ask","Ask me")+'</div></div>';
+}
+document.addEventListener("click",function(e){
+  var t=e.target&&e.target.closest?e.target.closest("[data-renew-set]"):null;
+  if(!t||!DB||!SC.isMaster) return;
+  var pid=t.getAttribute("data-renew-set"), v=t.getAttribute("data-v"), pool=poolById(pid); if(!pool||(v!=="auto"&&v!=="ask")) return;
+  if(!SC._poolDates) SC._poolDates={}; if(!SC._poolDates[pid]) SC._poolDates[pid]={};
+  var was=SC._poolDates[pid].renew; SC._poolDates[pid].renew=v; draw();
+  DB.ref("globalSettings/poolDates/"+pid+"/renew").set(v,function(err){
+    if(err){ if(was) SC._poolDates[pid].renew=was; else delete SC._poolDates[pid].renew; }
+    _savePoolDates(); toast(err?"Could not save that":(v==="auto"?"&#8635; "+x(pool.shortName||pool.name)+" renews on its own":x(pool.shortName||pool.name)+" waits for you"),err?"":"ok"); draw();
+  });
+},false);
 // Site: owner-only settings that used to sit in Profile.
 function _admSite(){
   if(!isRootMaster(ME())) return _admCard('Site','','<div style="font-size:12px;font-weight:700;color:var(--muted)">Only the site owner can change these.</div>');
@@ -7117,10 +7154,10 @@ function renderAdmin() {
       var _yr=new Date().getFullYear()+(new Date().getMonth()===11?1:0);
       h += '<details class="psd-fold" data-psd="'+pool.id+'"'+((SC._psdOpen||{})[pool.id]?' open':'')+'><summary>&#128197; Jan 1 (or draft day) to Dec 31, each group<span>See dates</span></summary>';
       h += '<div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;font-size:12px;font-weight:700">';
-      [["Opens","#22c55e","Jan 1, "+_yr],["Locks","#ef4444","End of draft day (the commissioner sets it)"],["Ends","#94a3b8","Dec 31, "+_yr],["&#9851; Next","#a78bfa","The commissioner starts "+(_yr+1)]].forEach(function(r){
+      [["Opens","#22c55e","Jan 1, "+_yr],["Locks","#ef4444","End of draft day (the commissioner sets it)"],["Ends","#94a3b8","Dec 31, "+_yr],["&#9851; Next","#a78bfa",(_yr+1)+" starts on its own Jan 1 (a commissioner can choose to start it)"]].forEach(function(r){
         h += '<div style="display:flex;align-items:center;gap:8px"><span style="width:6px;height:6px;border-radius:50%;background:'+r[1]+';flex-shrink:0"></span><span style="width:46px;flex-shrink:0;font-weight:900;color:'+r[1]+'">'+r[0]+'</span><span style="color:var(--text)">'+r[2]+'</span></div>';
       });
-      h += '<div style="font-size:11px;color:var(--muted);margin-top:2px">Each group runs its own Deadpool season. The commissioner sets draft day and starts the next season on the Deadpool page. Keep this pool on Open so you can add it to groups.</div>';
+      h += '<div style="font-size:11px;color:var(--muted);margin-top:2px">Each group runs its own Deadpool season. The commissioner sets draft day on the Deadpool page; after Dec 31 the season is saved to the group&rsquo;s history and the next one starts on its own, unless the commissioner chose I start it. Keep this pool on Open so you can add it to groups.</div>';
       h += '</div></details></div>';
       return;
     }
@@ -9036,6 +9073,7 @@ function _archivedFold(list){
          '<div style="font-size:11px;font-weight:700;color:var(--muted)">Final'+(when?' &middot; moved to Past '+new Date(when).toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"}):'')+'</div>'+
          (pd.rollover?'<div style="font-size:11px;font-weight:800;color:var(--green)">New season starting: each group&rsquo;s season is being saved to its history, then cleared. Takes up to 5 minutes.</div>':'')+
          (pd.rolloverError?'<div style="font-size:11px;font-weight:800;color:var(--red2)">Not started yet: '+x(pd.rolloverError)+' It tries again on the next pass.</div>':'')+
+         (!pd.rollover&&!pd.rolloverError&&PAST_NODES[pool.id]&&pool.id!=="deathpool"?'<div style="font-size:11px;font-weight:800;color:var(--muted)">'+_renewWhen(pool)+'</div>':'')+
          '</div>'+
          (PAST_NODES[pool.id]&&pool.id!=="deathpool"   // the Deadpool's commissioner starts its next season on the pool page
            ? (pd.rollover?'':'<button class="btn btn-ghost btn-sm" data-arch-new="'+pool.id+'" style="padding:4px 10px;font-size:11px">&#8635; New season</button>')
@@ -9444,24 +9482,11 @@ function autoSnapStatuses() {
     var endDate  = dates.endDate;
     var st = (SC.globalStatuses||{})[pool.id] || "coming-soon";
 
-    // Never auto-snap away from complete — UNLESS nextOpenDate has passed
-    if(st === "complete"){
-      var nextOpenDate = dates.nextOpenDate;
-      if(nextOpenDate){
-        var nextTs = _ts(nextOpenDate);
-        if(nextTs && now >= nextTs){
-          // Archive this pool's results before resetting
-          _archivePoolResults(pool.id);
-          dbUpdates["globalSettings/statuses/"+pool.id] = "coming-soon";
-          // Clear dates so the cycle starts fresh
-          dbUpdates["globalSettings/poolDates/"+pool.id+"/openDate"] = "";
-          dbUpdates["globalSettings/poolDates/"+pool.id+"/lockDate"] = "";
-          dbUpdates["globalSettings/poolDates/"+pool.id+"/endDate"] = "";
-          dbUpdates["globalSettings/poolDates/"+pool.id+"/nextOpenDate"] = "";
-        }
-      }
-      return;
-    }
+    // Never auto-snap away from complete. A new season (on its Next date, or when it
+    // moves to Past) is started by the background job (seasons.mjs), which saves every
+    // group's season to its history before clearing it; flipping the status here would
+    // skip that and leave last season's picks in place.
+    if(st === "complete") return;
 
     // If NO dates are configured for this pool, leave it alone entirely
     if(!openDate && !lockDate && !endDate) return;

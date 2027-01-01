@@ -121,16 +121,17 @@ html.dp-myturn #dp-turn{display:block;position:sticky;top:0;z-index:50;backgroun
 // breaks ties. $15 bonuses for the first death, the youngest death and the most
 // deaths; the winner takes the rest of the pot.
 // Data: groups/<gid>/data/deathpool/{meta, picks/<n>, deaths/<n>, scores}
-// A season runs from Jan 1 (or draft day, if later) to Dec 31, then it's over. The
-// commissioner starts the next one, which saves the finished season to past/<year>
-// (listed in pastIndex) and clears the board. ?past=<year> opens a saved season, view-only.
+// A season runs from Jan 1 (or draft day, if later) to Dec 31, then it's over. The next
+// one starts on its own after Dec 31 (seasons.mjs, meta.renew "auto") or when the
+// commissioner starts it (meta.renew "ask", or the button any time after Dec 31). Either
+// way the finished season is saved to past/<year> (listed in pastIndex) and the board cleared. ?past=<year> opens a saved season, view-only.
 // =====================================================
 var GROUP_ID=(function(){var m=location.search.match(/[?&]group=([^&]+)/);return m?decodeURIComponent(m[1]):null;})();
 var MASTER_UID="SJr0tv9puDcNZLAcNy1ErOUGijg1";
 var BASE=GROUP_ID?"groups/"+GROUP_ID+"/data/deathpool":null;
 // Each pool's rules live at <base>/meta and the commissioner edits them on the Rules tab.
 // These defaults come from the 2027 Ventry Court sheet.
-var DEF={season:2027, rounds:11, bench:0, keepers:0, buyIn:25, base:100, minAge:21, youngMax:40, youngCount:1, over:"neg", fame:"wiki", challenges:"on", clock:0,
+var DEF={season:2027, renew:"auto", rounds:11, bench:0, keepers:0, buyIn:25, base:100, minAge:21, youngMax:40, youngCount:1, over:"neg", fame:"wiki", challenges:"on", clock:0,
   bonusFirst:15, bonusYoung:15, bonusMost:15,
   house:"Celebrity status needs 5 of the other 9 players to agree.\nHumans only.\nSecond place keeps the spreadsheet next year.\nThe draft order is drawn from a hat.\nA player who scores nothing brings beer to the next poker night.\nNo killing."};
 var ST={page:"standings", me:null, group:null, players:[], names:{}, meta:{}, picks:{}, deaths:{}, loaded:false, allowed:false, admin:false, q:"", status:"all", sort:"pts", open:{}};
@@ -803,7 +804,7 @@ function startNewSeason(){
   DB.ref(BASE).update(up).then(function(){ return DB.ref(BASE+"/past/"+yr+"/picks").once("value"); }).then(function(sn){
     var got=sn.val()||{}, want=Object.keys(ST.picks).length, have=Object.keys(got).filter(function(k){ return got[k]; }).length;
     if(have!==want) throw new Error("check");
-    var meta=JSON.parse(JSON.stringify(ST.meta)); meta.season=next; delete meta.draftDate;
+    var meta=JSON.parse(JSON.stringify(ST.meta)); meta.season=next; ["draftDate","live","paused","pausedLeft","resumedAt","wdSkip"].forEach(function(k){ delete meta[k]; });
     return DB.ref(BASE).update({picks:null, deaths:null, promos:null, scores:null, meta:meta});
   }).then(function(){ ST.picks={}; ST.deaths={}; ST.promos={}; ST.page="draft"; toast("&#10003; "+yr+" saved. The "+next+" season is ready to draft."); draw(); })
     .catch(function(){ toast("Couldn&rsquo;t save "+yr+" first, so nothing was cleared"); });
@@ -1049,7 +1050,7 @@ function renderSetup(){
   var h='<div class="adm-card"><div class="adm-game-title">Draft</div>';
   h+='<div class="row" style="margin-top:8px"><span class="sub" style="width:84px">Draft day</span><input class="in grow" type="date" id="m-draft" value="'+x(ST.meta.draftDate||"")+'"></div>';
   h+='<div class="note" style="margin:5px 0 8px">Ages are checked on this day, and picks close when it ends. Until it&rsquo;s set, today counts.</div>';
-  if(seasonOver()&&!PAST) h='<div class="adm-card" style="background:var(--gold-bg)"><b>The '+x(String(M("season")))+' season is over.</b><div class="note" style="margin:4px 0 8px">Starting '+(N("season")+1)+' saves this season to your group&rsquo;s past seasons, then clears the picks, deaths and draft day. Players, draft order and rules stay.</div><button class="btn gold" data-new-season="1">Start the '+(N("season")+1)+' season</button></div>'+h;
+  if(seasonOver()&&!PAST) h='<div class="adm-card" style="background:var(--gold-bg)"><b>The '+x(String(M("season")))+' season is over.</b><div class="note" style="margin:4px 0 8px">'+(M("renew")==="ask"?'':'The '+(N("season")+1)+' season starts on its own within 15 minutes, or start it now. ')+'Starting '+(N("season")+1)+' saves this season to your group&rsquo;s past seasons, then clears the picks, deaths and draft day. Players, draft order and rules stay.</div><button class="btn gold" data-new-season="1">Start the '+(N("season")+1)+' season</button></div>'+h;
   h+='<div class="h">Draft order</div><div class="list">'+o.map(function(u,i){ return '<div class="li"><span class="num">'+(i+1)+'</span><div class="grow nm">'+pem(u)+x(nameOf(u))+'</div>'+(started?'':'<button class="btn sm" data-up="'+i+'"'+(i?'':' disabled')+'>&#9650;</button>')+'</div>'; }).join('')+'</div>';
   if(!started) h+='<button class="btn" data-hat="1">Draw the order from the hat</button>';
   else h+='<div class="note">The order is set once the first pick is in.</div>';
@@ -1197,6 +1198,7 @@ function renderRulesEditor(){
     (benchN()?'<div class="note" style="margin-top:4px">Each team drafts '+benchN()+' bench player'+(benchN()>1?'s':'')+' after everyone&rsquo;s main picks. When someone on a roster dies, that team promotes a bench player of their choosing, who scores from then on.</div>':'');
   h+='<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px 10px"><span class="sub">Picks under</span>'+num("","youngMax",70,1)+'<span class="sub">needed</span>'+num("","youngCount",70,1)+'<span class="sub">(0 for none)</span></div>';
   h+='<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px"><span class="sub">Name suggestions:</span>'+seg("fame",[["wiki","On Wikipedia"],["known","Well known"],["famous","Very famous"]])+'</div><div class="note" style="margin-top:4px">On Wikipedia offers anyone with an English Wikipedia page, best known first. Well known means at least 300 views a day on English Wikipedia over the past year, and very famous at least 2,000. People who aren&rsquo;t US citizens count at a quarter of their views. The top three show first, and the rest wait behind More matches. Anyone can still be drafted by typing their birth date.</div>';
+  h+='<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px"><span class="sub">Next season:</span>'+seg("renew",[["auto","Starts on its own"],["ask","I start it"]])+'</div><div class="note" style="margin-top:4px">'+(M("renew")==="ask"?'After December 31 you start the next season from Admin.':'Within 15 minutes of January 1 this season is saved to your group&rsquo;s past seasons and the board is cleared for a new draft. Players, draft order and these rules stay.')+'</div>';
   h+='<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px"><span class="sub">Challenge votes:</span>'+seg("challenges",[["on","On"],["off","Off"]])+'</div><div class="note" style="margin-top:4px">Each player gets one challenge a season, kept if the pick is struck and lost if it stays. You can settle a challenge yourself, and give a lost challenge back on that player&rsquo;s team.</div>';
   h+='<div class="h">House rules <span style="text-transform:none;letter-spacing:0">&middot; one per line</span></div><textarea class="in" id="rule-house" style="height:140px;padding:9px 11px;line-height:1.4">'+x(String(M("house")))+'</textarea>';
   h+='<button class="btn sm" data-rule-reset="1" style="margin-top:10px">Put back the sheet&rsquo;s rules</button></div>';

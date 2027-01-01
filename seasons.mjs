@@ -9,8 +9,18 @@
 //  2. Start a new season. The owner's "New season" button on Home writes
 //     globalSettings/poolDates/<pool>/rollover. For every group in that pool this job
 //     saves the season one more time, checks the copy, then clears the pool node
-//     (picks, games, results, locks) so the new season starts empty. Settings and
-//     chat stay. Then the pool goes back to Soon / Preseason.
+//     (picks, games, results, locks) so the new season starts empty. Settings, members
+//     and chat stay. Then the pool goes back to Soon / Preseason, and last season's
+//     dates that have passed are cleared (kept in prevDates) so it can't snap back to Final.
+//  3. Renew on its own. A pool set to renew on its own (poolDates/<pool>/renew, "auto"
+//     unless the owner picks "ask" in Admin > Past) starts its new season by itself once
+//     it has moved to Past (Final + 3 days), or on its Next date when one is set. It goes
+//     through step 2 exactly like the button. The World Cup waits for the owner by default.
+//  4. Deadpool. Each group runs its own Deadpool season (Jan 1 to Dec 31). Once the
+//     year is over, a group set to renew on its own (meta.renew, "auto" unless the
+//     commissioner picks "I start it") has its season saved to past/<year> the same way
+//     the page's "Start the next season" button does, checked, then the board is cleared
+//     for a new draft. Players, draft order, rules and keepers setting stay.
 //
 // Years: a season is filed under the year it ended (the year of its last game, else
 // its end date), which is also the year the hub stamps on its trophies.
@@ -45,8 +55,13 @@ export const POOLS = {
   hrderby:  { node: "hrderby" },
   usopen:   { node: "usopen",  global: { base: "globalSettings/results", keys: ["usopen"] }, clearGlobal: true },
   rwc:      { node: "rwc",     global: { base: "pools/rwc", keys: ["results", "confLocked"] }, clearGlobal: true, keep: ["chat"] },
-  wc:       { node: "wc2026",  global: { base: "wc2026", keys: ["results", "stageOpen", "liveResults", "liveGroupResults", "liveGroupFinal", "games"] } },
+  wc:       { node: "wc2026",  global: { base: "wc2026", keys: ["results", "stageOpen", "liveResults", "liveGroupResults", "liveGroupFinal", "games"] }, renew: "ask" },
 };
+// How long a Final pool stays on Home before it moves to Past (the hub's ARCHIVE_GRACE_MS).
+const GRACE_MS = 3 * 864e5;
+const DP_NODE = "deathpool", DP_DEF_SEASON = 2027;   // the Deadpool page's DEF.season
+// Deadpool meta that belongs to one season's draft and is cleared for the next one.
+const DP_SEASON_META = ["draftDate", "live", "paused", "pausedLeft", "resumedAt", "wdSkip"];
 // "seasons" is the older layout some pools used for whole seasons; the other jobs
 // still read it when a pool has no games at its root, so saves go under "past".
 const NEVER_COPY = ["seasons", "past", "pastIndex", "chat", "typing"];
@@ -119,6 +134,37 @@ function firstYear(data) {
   const games = (data && data.games) || {};
   for (const wk of Object.keys(games)) { const w = games[wk] || {}; for (const id of Object.keys(w)) { const k = Number(w[id] && w[id].kickoffTs) || 0; if (k && (!min || k < min)) min = k; } }
   return min ? etYear(min) : 0;
+}
+
+// A date or date-time box value from Admin ("2027-03-18" or "2027-03-18T12:00"), read as
+// New York time like the owner typed it. Date-only values mean noon.
+function etParse(v) {
+  if (!v) return 0;
+  const s = String(v).indexOf("T") >= 0 ? String(v) : String(v) + "T12:00";
+  const guess = Date.parse(s + "Z");
+  if (isNaN(guess)) return 0;
+  const shown = Date.parse(new Date(guess).toLocaleString("en-US", { timeZone: "America/New_York" }) + " UTC");
+  return guess + (guess - shown);
+}
+// When a pool became Final, the way the hub works it out (poolFinishedAt), or null.
+function finalAt(pid, def, g) {
+  const pd = g.poolDates[pid] || {};
+  if (def.season) return pd.seasonStatus === "done" ? Number(pd.seasonDoneAt || 0) : null;
+  if ((g.statuses[pid] || "") !== "complete") return null;
+  const end = etParse(pd.endDate);
+  return end && end <= NOW ? end : (pd.archivedAt ? 0 : null);
+}
+// Should this pool start its new season by itself now? Returns a reason, or "".
+export function autoRenewDue(pid, def, g) {
+  const pd = g.poolDates[pid] || {};
+  if ((pd.renew || def.renew || "auto") !== "auto" || pd.rollover) return "";
+  const fin = finalAt(pid, def, g);
+  if (fin == null) return "";
+  const arch = Number(pd.archivedAt) || 0;
+  if (!arch && NOW < fin + GRACE_MS) return "";                  // still Final on Home
+  if (pd.rolledAt && !(Math.max(fin, arch) > Number(pd.rolledAt))) return "";   // this season was already renewed
+  if (pd.nextOpenDate) { const nx = etParse(pd.nextOpenDate); if (nx && NOW < nx) return ""; return "its Next date came"; }
+  return "it moved to Past";
 }
 
 // Copy one group's pool into seasons/<year>. Returns {year, status}.
@@ -195,6 +241,54 @@ async function rollGroup(gid, pid, def, g) {
   return r.year;
 }
 
+// One group's Deadpool: once the ET year is past its season, save it to past/<year> in
+// the same shape as the page's "Start the next season" button, check the copy, then
+// clear the board for the next draft. Returns what it did, or "".
+async function renewDeadpool(gid) {
+  const root = `groups/${gid}/data/${DP_NODE}`;
+  const meta = (await val(`${root}/meta`)) || {};
+  if (meta.renew === "ask") return "";
+  const season = Number(meta.season) || DP_DEF_SEASON, now = etYear(NOW);
+  if (now <= season) return "";
+  const picksRaw = (await val(`${root}/picks`)) || {};
+  const picks = {};
+  for (const k of Object.keys(picksRaw)) if (picksRaw[k]) picks[k] = picksRaw[k];
+  const next = Object.keys(picks).length ? season + 1 : now;   // an empty board just catches up
+  const nmeta = { ...meta, season: next, renewedAt: NOW };
+  for (const k of DP_SEASON_META) delete nmeta[k];
+  if (!Object.keys(picks).length) {
+    await write(root, { meta: nmeta, deaths: null, promos: null, scores: null });
+    return `had no picks, moved to ${next}`;
+  }
+  const yr = String(season);
+  const [deaths, promosRaw, scores, group] = await Promise.all([val(`${root}/deaths`), val(`${root}/promos`), val(`${root}/scores`), val(`groups/${gid}`)]);
+  const promos = { ...(promosRaw || {}) };
+  for (const k of Object.keys(picks)) if (picks[k].promo) promos[k] = picks[k].promo;
+  const seats = meta.seats && typeof meta.seats === "object" && Object.keys(meta.seats).length ? meta.seats : null;
+  const players = seats ? (meta.order || []).filter((u) => typeof u === "string" && u)
+                        : ((group && group.players) || []).filter((u) => typeof u === "string");
+  const names = {};
+  if (seats) for (const k of Object.keys(seats)) if (seats[k] && seats[k].name) names[k] = String(seats[k].name);
+  for (const u of players) if (!names[u]) { const n = await val(`users/${u}/username`); if (n) names[u] = String(n); }
+  const save = canon({ meta, picks, deaths: deaths || {}, promos, scores: scores || {}, players, names, savedAt: NOW, auto: true });
+  const hash = hashOf(save);
+  const had = await val(`${root}/pastIndex/${yr}`);
+  if (had) {
+    // Already saved (the page's button saved it, then something stopped the clear).
+    // Only clear if the saved picks are the ones on the board; never overwrite it.
+    const old = (await val(`${root}/past/${yr}/picks`)) || {};
+    if (hashOf(old) !== hashOf(picks)) throw new Error(`${yr} is already saved with different picks, so nothing was cleared`);
+  } else {
+    await write(root, { [`past/${yr}`]: save, [`pastIndex/${yr}`]: { current: false, savedAt: NOW, label: yr, hash, auto: true } });
+    if (!DRY) {
+      const copy = await val(`${root}/past/${yr}`);
+      if (hashOf(copy) !== hash) throw new Error("the saved copy didn't check out, so nothing was cleared");
+    }
+  }
+  await write(root, { picks: null, deaths: null, promos: null, scores: null, meta: nmeta });
+  return `saved ${yr} and started ${next}`;
+}
+
 async function main() {
   const g = {
     poolDates: (await val("globalSettings/poolDates")) || {},
@@ -202,13 +296,26 @@ async function main() {
     globals: {},
   };
   const pending = Object.keys(POOLS).filter((pid) => g.poolDates[pid] && g.poolDates[pid].rollover);
+  // 0. Pools that renew on their own: ask for a new season the same way the button does,
+  //    so the owner sees it in Admin and a failure retries on the next pass.
+  const renewed = [];
+  for (const pid of Object.keys(POOLS)) {
+    if (pending.indexOf(pid) >= 0) continue;
+    const why = autoRenewDue(pid, POOLS[pid], g);
+    if (!why) continue;
+    const ro = { at: NOW, by: "auto", why };
+    await write(`globalSettings/poolDates/${pid}`, { rollover: ro, rolloverError: null });
+    g.poolDates[pid] = { ...(g.poolDates[pid] || {}), rollover: ro };
+    pending.push(pid); renewed.push(pid);
+    console.log(`renew: ${pid} starts its new season on its own (${why})`);
+  }
   if (!FULL && !pending.length) { console.log("seasons: nothing waiting; full sweep runs each quarter hour"); return; }
   for (const pid of Object.keys(POOLS)) {
     const gl = POOLS[pid].global; if (!gl) continue;
     for (const k of gl.keys) g.globals[`${pid}/${k}`] = await val(`${gl.base}/${k}`);
   }
   const gids = await keys("groups");
-  const health = { at: NOW, saved: 0, updated: 0, rolled: 0, errors: [] };
+  const health = { at: NOW, saved: 0, updated: 0, rolled: 0, renewed, deadpools: 0, errors: [] };
 
   // 1. New season requests
   for (const pid of pending) {
@@ -234,6 +341,17 @@ async function main() {
     }
     const pd = { rollover: null, rolloverError: null, archivedAt: null, rolledAt: NOW };
     if (def.season) { pd.seasonStatus = "preseason"; pd.seasonDoneAt = null; }
+    else {
+      // Dates from the season that just ended would snap the pool straight back to Final,
+      // so the ones that have passed are cleared (kept in prevDates for the owner to copy).
+      // Dates the owner already set for the new season stay.
+      const old = g.poolDates[pid] || {}, prev = {};
+      for (const k of ["openDate", "lockDate", "endDate", "nextOpenDate"]) {
+        const t = etParse(old[k]);
+        if (old[k] && (!t || t <= NOW)) { prev[k] = old[k]; pd[k] = ""; }
+      }
+      if (Object.keys(prev).length) pd.prevDates = prev;
+    }
     await write(`globalSettings/poolDates/${pid}`, pd);
     if (!def.season) await write("globalSettings/statuses", { [pid]: "coming-soon" });
     health.rolled += n;
@@ -261,9 +379,18 @@ async function main() {
       }
     }
   }
+  // 3. Deadpools whose year is over (the quarter-hour sweep)
+  if (FULL) {
+    for (const gid of gids) {
+      const pools = (await val(`groups/${gid}/pools`)) || [];
+      if ((Array.isArray(pools) ? pools : Object.values(pools)).indexOf(DP_NODE) < 0) continue;
+      try { const r = await renewDeadpool(gid); if (r) { health.deadpools++; console.log(`deadpool: ${gid} ${r}`); } }
+      catch (e) { health.errors.push(`deathpool/${gid}: ${e.message}`); console.log(`::warning title=Deadpool new season::${gid}: ${e.message}`); }
+    }
+  }
   health.errors = health.errors.slice(0, 10);
   if (!DRY) await db.ref("ops/health/seasons").set(health);
-  console.log(`seasons: ${health.saved} saved, ${health.updated} updated, ${health.rolled} new-season groups, ${health.errors.length} errors`);
+  console.log(`seasons: ${health.saved} saved, ${health.updated} updated, ${health.rolled} new-season groups, ${renewed.length} renewed on their own, ${health.deadpools} Deadpools renewed, ${health.errors.length} errors`);
 }
 await main();
 process.exit(0);
