@@ -62,8 +62,10 @@
       "#sc-past-bar b{flex:1;min-width:0}#sc-past-bar small{display:block;font-weight:700;opacity:.75;font-size:11px}"+
       "#sc-past-bar a,#sc-past-bar select{color:#1e293b;background:#fff;border:0;border-radius:8px;padding:7px 10px;font:900 12px var(--font-sans);text-decoration:none;white-space:nowrap}"+
       "html.sc-past body{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))!important}html.sc-past #sc-signin-note{display:none!important}"+
-      "#sc-past-row{margin:18px auto calc(24px + env(safe-area-inset-bottom,0px));max-width:560px;padding:0 14px;font:800 12px/1.6 var(--font-sans);color:#64748b;text-align:center}"+
-      "#sc-past-row a{color:inherit;font-weight:900;margin:0 6px;white-space:nowrap}";
+      "#sc-past-row{margin:18px auto calc(24px + env(safe-area-inset-bottom,0px));max-width:560px;padding:0 14px;font:800 12px/1.6 var(--font-sans);color:#64748b;text-align:center;box-sizing:border-box}"+
+      // The years wrap onto as many lines as they need, so none run off the side of a phone.
+      "#sc-past-row .scp-yrs{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin-top:6px}"+
+      "#sc-past-row a{color:var(--text,#111);background:var(--card,#fff);font:900 12px/1 var(--font-sans);white-space:nowrap;text-decoration:none;border:2px solid var(--border,#111);border-radius:999px;padding:6px 11px;box-shadow:2px 2px 0 var(--border,#111)}";
     document.head.appendChild(s);
   }
   function bar(idx){
@@ -83,7 +85,7 @@
     addCss();
     var r=document.getElementById("sc-past-row");
     if(!r){ r=document.createElement("div"); r.id="sc-past-row"; document.body.appendChild(r); }
-    r.innerHTML='&#128337; Past seasons:'+ys.map(function(y){ return '<a href="'+link(y)+'">'+label(idx,y)+'</a>'; }).join("");
+    r.innerHTML='<div>&#128337; Past seasons</div><div class="scp-yrs">'+ys.map(function(y){ return '<a href="'+link(y)+'">'+label(idx,y)+'</a>'; }).join("")+'</div>';
   }
   window.scSeasons=function(root){
     if(YEAR){ function show(){ if(document.body) bar(null); else setTimeout(show,50); } show(); }
