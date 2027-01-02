@@ -646,7 +646,7 @@ function renderBoard(){
     h+='<div style="grid-column:1/-1;font-size:11px;font-weight:900;color:var(--muted,#777);border-top:2px dashed var(--border2,#ccc);padding:4px 2px 0">Draft</div>'; }
   for(var r=1;r<=RB;r++){
     if(r===R+1) h+='<div style="grid-column:1/-1;font-size:11px;font-weight:900;color:var(--muted,#777);border-top:2px dashed var(--border2,#ccc);padding:4px 2px 0">Bench</div>';
-    o.forEach(function(u){ var n2=cols[u+"|"+r], p=ST.picks[n2], cur=n2===np, lbl=(r>R?'B'+(r-R):r)+'.'+(n2%k+1), bn=r>R, prm=bn&&p&&promoOf(n2);
+    o.forEach(function(u){ var n2=cols[u+"|"+r], p=ST.picks[n2], cur=!ST._histBoard&&n2===np, lbl=(r>R?'B'+(r-R):r)+'.'+(n2%k+1), bn=r>R, prm=bn&&p&&promoOf(n2);
       if(!p){ h+='<div class="bd-tile" style="height:66px;border-radius:9px;border:2px '+(cur?'solid #b91c1c':'dashed var(--border2,#ccc)')+';background:'+(cur?'#fee2e2':'transparent')+';padding:5px 7px;position:relative">'+
         '<span style="position:absolute;top:4px;right:6px;font-size:10px;font-weight:900;color:var(--muted,#888)">'+lbl+'</span>'+(cur?'<div style="margin-top:20px;font-size:11px;font-weight:900;color:#b91c1c">On the clock</div>':'')+'</div>'; return; }
       var kd=pickKind(p), a=draftAge(p), sc=scoreOf(n2), parts=String(p.name).trim().split(/\s+/), last=parts.length>1?parts.pop():parts[0], first=parts.length&&last!==parts[0]?parts.join(' '):(parts.length>0&&parts[0]!==last?parts[0]:'');
@@ -1235,7 +1235,7 @@ function renderAdmin(){
   var h='<div class="adm-wrap"><div class="row" style="margin:0 2px 8px"><b class="grow" style="font-size:16px">Admin</b></div>';
   var p=renderPending(); if(p) h+=p;
   if(window.scPool&&scPool.nameCard&&!PAST) h+=scPool.nameCard((ST.group&&ST.group.name)||"",{card:"adm-card",input:"in",btn:"btn gold sm"});
-  h+=renderSeats()+renderPastImport()+renderImport();
+  h+=renderSeats()+renderPastImport()+histMergeAdmin()+renderImport();
   h+=renderSetup();
   if(keepN()){ loadPrevRoster(); h+=renderKeepers(); }
   h+='<div class="adm-card"><div class="adm-game-title">Deaths</div><div class="note" style="margin-top:6px">To enter or fix a death by hand, open Scores and tap the pick.</div></div>';
@@ -1437,6 +1437,20 @@ function renderHistory(){
 function histYearChips(S){ var cur=String(HIST.year||"");
   return '<div class="seg dp-yrs">'+[["","All"]].concat(S.map(function(s){ return [String(s.year), String(s.year)]; })).map(function(o){
     return '<button class="'+(cur===o[0]?'on':'')+'" data-hjump="'+o[0]+'" aria-pressed="'+(cur===o[0])+'">'+o[1]+'</button>'; }).join('')+'</div>'; }
+// A season's draft board in History: the same grid as the Draft tab, read only, with that season's names.
+function histBoardFor(s){
+  var v=s.cur?HIST.cur:(HIST.past||{})[s.year]; if(!v||!v.picks) return '';
+  var keep={meta:ST.meta, picks:ST.picks, deaths:ST.deaths, promos:ST.promos, players:ST.players, admin:ST.admin, names:ST.names}, h='';
+  try{
+    ST.meta=v.meta||{}; ST.picks={}; Object.keys(v.picks).forEach(function(k){ if(v.picks[k]) ST.picks[+k]=v.picks[k]; });
+    ST.deaths=v.deaths||{}; ST.promos=v.promos||{}; if(v.players&&v.players.length) ST.players=v.players; ST.admin=false;
+    var nm=Object.assign({}, keep.names||{}), se=(v.meta&&v.meta.seats)||{}; Object.keys(v.names||{}).forEach(function(k){ nm[k]=v.names[k]; }); Object.keys(se).forEach(function(k){ if(se[k]&&se[k].name) nm[k]=String(se[k].name); });
+    ST.names=nm; ST._histBoard=true;
+    if(order().length&&Object.keys(ST.picks).length) h=renderBoard();
+  } catch(e){ h=''; }
+  finally { ST.meta=keep.meta; ST.picks=keep.picks; ST.deaths=keep.deaths; ST.promos=keep.promos; ST.players=keep.players; ST.admin=keep.admin; ST.names=keep.names; ST._histBoard=false; }
+  return h?'<div class="section-label dp-sh">Draft board</div>'+h:'';
+}
 function histOneSeason(H, s){
   var w=s.rows.filter(function(r){ return r.rank===1&&r.deaths; }), dn=s.rows.reduce(function(a,r){ return a+r.deaths; },0);
   var h='<div class="card" style="padding:12px 14px"><div class="nm" style="font-size:17px">'+s.year+(s.live?' <span class="chip">Leading</span>':'')+'</div>'+
@@ -1445,7 +1459,7 @@ function histOneSeason(H, s){
   h+='<div class="section-label dp-sh">'+(s.live?'Standings so far':'Final standings')+'</div><div class="list">';
   s.rows.forEach(function(r){ h+='<div class="stand" data-hp="'+x(r.key)+'" style="cursor:pointer"><span class="rk">'+r.rank+'</span><div class="grow"><div class="nm">'+x(H.name(r.key))+(r.rank===1&&r.deaths?' <span class="chip ok">'+(s.live?'Leading':'Champion')+'</span>':'')+'</div>'+
     '<div class="sub">'+r.deaths+' death'+(r.deaths===1?'':'s')+'</div></div><div class="pts">'+r.pts+'<small>pts</small></div></div>'; });
-  return h+'</div>';
+  return h+'</div>'+histBoardFor(s);
 }
 function histSeasons(H){
   var h='<div class="list">';
@@ -1481,19 +1495,25 @@ function histPlayers(H){
   h+='<div class="list dp-tbl"><table class="dp-hist dp-all"><thead><tr><th></th><th>Player</th>'+th("titles","Titles")+'<th>Seasons</th><th>Deaths</th>'+th("pts","Points")+'</tr></thead><tbody>';
   rows.forEach(function(r){ var o=r.o;
     h+='<tr data-hp="'+x(r.k)+'"><td class="dp-rk">'+r.rank+'</td><td class="dp-nm">'+x(H.name(r.k))+'</td><td>'+(o.titles?'<span class="dp-cup">'+o.titles+'</span>':'')+'</td><td>'+o.seasons+'</td><td>'+o.deaths+'</td><td class="dp-pts">'+o.pts+'</td></tr>'; });
-  return h+'</tbody></table></div>'+histMergeTool(H, ks);
+  return h+'</tbody></table></div>';
 }
 // The commissioner can combine two names that are one person (say, a team that changed hands).
+function histMergeAdmin(){
+  if(!ST.admin||PAST) return ''; loadHistory(); if(!HIST.loaded) return '';
+  var H=histCalc(), ks=Object.keys(H.players).sort(function(a,b){ return H.name(a).localeCompare(H.name(b)); });
+  if(ks.length<2&&!Object.keys(H.merges||{}).length) return '';
+  return histMergeTool(H, ks);
+}
 function histMergeTool(H, ks){
   if(!ST.admin||PAST) return '';
   var M=H.merges||{}, fr=Object.keys(M);
   var opt=function(sel){ return ks.map(function(k){ return '<option value="'+x(k)+'"'+(sel===k?' selected':'')+'>'+x(H.name(k))+'</option>'; }).join(''); };
-  var h='<div class="section-label dp-sh">Combine players</div><div class="card" style="padding:10px 12px">';
+  var h='<div class="adm-card"><div class="adm-game-title">Combine players in History</div><div style="margin-top:8px">';
   if(fr.length) h+='<div class="list" style="margin-bottom:8px">'+fr.map(function(f){ return '<div class="li"><div class="grow">'+x(H.rawName(f))+' counts as '+x(H.name(M[f]))+'</div><button class="btn sm" data-hsplit="'+x(f)+'">Split</button></div>'; }).join('')+'</div>';
   h+='<div class="note" style="margin-bottom:6px">Two names for one person? Pick the name to fold in, then the player it belongs to. Their seasons, points and picks add up under one name.</div>'+
     '<div class="row" style="gap:6px;flex-wrap:wrap"><select class="in" id="hm-from" style="flex:1;min-width:120px" aria-label="Name to fold in"><option value="">Fold in</option>'+opt("")+'</select>'+
     '<select class="in" id="hm-into" style="flex:1;min-width:120px" aria-label="Player it belongs to"><option value="">Into</option>'+opt("")+'</select>'+
-    '<button class="btn gold sm" data-hmerge="1">Combine</button></div><div class="sub" id="hm-err" style="margin-top:4px"></div></div>';
+    '<button class="btn gold sm" data-hmerge="1">Combine</button></div><div class="sub" id="hm-err" style="margin-top:4px"></div></div></div>';
   return h;
 }
 function histSetMerge(from, into){
