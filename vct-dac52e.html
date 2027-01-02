@@ -920,7 +920,8 @@ var DP_SHEETS={"2026":{file:"dp-2026.json", label:"2026 Ventry Court Deathpool",
 // Earlier seasons of a pool that's already on Scorecery: saved to the group's past seasons only, and the
 // board itself isn't touched. Shown to the commissioner of the pool these sheets belong to.
 var DP_PAST={"vct":{files:["dp-vct-2021.json","dp-vct-2022.json","dp-vct-2023.json","dp-vct-2024.json","dp-vct-2025.json"], years:["2021","2022","2023","2024","2025"], label:"2021 to 2025 Ventry Court seasons",
-  board:"2026 Ventry Court Deathpool", seats:["seat_watson","seat_benton","seat_trom"]}};
+  board:"2026 Ventry Court Deathpool", seats:["seat_watson","seat_benton","seat_trom"],
+  merge:{"seat_hounshell":"seat_benton"}}};   // Hounshell's 2022 team is Benton's
 function dpPastFits(k){ var S=DP_PAST[k], im=ST.meta&&ST.meta.imported, se=seats()||{}; if(!S) return false;
   return !!((im&&typeof im.from==="string"&&im.from===S.board)||S.seats.every(function(id){ return !!se[id]; })); }
 function dpPastIdx(){ if(ST._pastIdx||ST._pastIdxLoading||!DB) return ST._pastIdx||null; ST._pastIdxLoading=true;
@@ -1383,6 +1384,10 @@ function histSeason(yr, v, isCur){
   } finally { ST.meta=keep.meta; ST.picks=keep.picks; ST.deaths=keep.deaths; ST.promos=keep.promos; ST.players=keep.players; }
   return out;
 }
+// Combined players in History: meta.histMerge/<from> = <into> (false takes back a built-in one).
+function histMerges(){ var m={}; Object.keys(DP_PAST).forEach(function(k){ if(dpPastFits(k)&&DP_PAST[k].merge) Object.assign(m, DP_PAST[k].merge); });
+  var hm=ST.meta&&ST.meta.histMerge; if(hm&&typeof hm==="object") Object.keys(hm).forEach(function(f){ if(hm[f]===false||hm[f]==null||hm[f]==="") delete m[f]; else m[f]=String(hm[f]); });
+  return m; }
 function histCalc(){
   if(HIST._calc) return HIST._calc;
   var S=[], P=HIST.past||{}, C=HIST.cur||{}, curYr=C.meta&&C.meta.season;
@@ -1391,16 +1396,17 @@ function histCalc(){
   S.sort(function(a,b){ return b.year-a.year; });
   // Who is who across seasons: a seat, or the account it's paired with, counts as one player.
   var acct={}; S.forEach(function(s){ var se=s.meta.seats||{}; Object.keys(se).forEach(function(k){ if(se[k]&&se[k].uid) acct[se[k].uid]=k; }); });
-  var nm={};
-  function key(u){ return acct[u]||u; }
-  S.slice().reverse().forEach(function(s){ var se=s.meta.seats||{}; s.rows.forEach(function(r){ var k=key(r.uid);
-    nm[k]=(se[k]&&se[k].name)||s.names[r.uid]||ST.names[r.uid]||nm[k]||"Player"; }); });
+  var nm={}, raw={}, MG=histMerges();
+  function key0(u){ return acct[u]||u; }
+  function key(u){ var k=key0(u), g=0; while(MG[k]&&MG[k]!==k&&g++<6) k=key0(MG[k]); return k; }
+  S.slice().reverse().forEach(function(s){ var se=s.meta.seats||{}; s.rows.forEach(function(r){ var k0=key0(r.uid), k=key(r.uid), n0=(se[k0]&&se[k0].name)||s.names[r.uid]||ST.names[r.uid];
+    if(n0) raw[k0]=n0; nm[k]=(se[k]&&se[k].name)||(k===k0?n0:nm[k])||n0||nm[k]||"Player"; }); });
   Object.keys(acct).forEach(function(u){ if(ST.names[u]) nm[acct[u]]=nm[acct[u]]||ST.names[u]; });
   var players={}, people={}, byQid={};
   function pl(k){ return players[k]=players[k]||{k:k, seasons:0, titles:0, second:0, pts:0, deaths:0, best:null, years:[], picks:0}; }
   S.forEach(function(s){
     var rk=0; s.rows.forEach(function(r,i){ if(i===0||r.pts!==s.rows[i-1].pts||r.tb!==s.rows[i-1].tb) rk=i+1; r.rank=rk; r.key=key(r.uid);
-      var o=pl(r.key); o.seasons++; o.pts+=r.pts; o.deaths+=r.deaths; o.picks+=r.picks; if(rk===1&&r.deaths&&!s.live) o.titles++; if(rk===2&&!s.live) o.second++;
+      var o=pl(r.key); if(!o._ys) o._ys={}; if(!o._ys[s.year]){ o._ys[s.year]=1; o.seasons++; } o.pts+=r.pts; o.deaths+=r.deaths; o.picks+=r.picks; if(rk===1&&r.deaths&&!s.live) o.titles++; if(rk===2&&!s.live) o.second++;
       if(!o.best||r.pts>o.best.pts) o.best={pts:r.pts, year:s.year}; o.years.push({year:s.year, rank:rk, pts:r.pts, deaths:r.deaths, of:s.rows.length, live:s.live}); });
     // One person, however the sheet spelled them: by name, joined up by Wikidata id where a pick has one.
     s.picks.forEach(function(p){ var nn=normName(p.name), id=(p.qid&&byQid[p.qid])||nn; if(!id) return; if(p.qid&&!byQid[p.qid]) byQid[p.qid]=id; var e=people[id]=people[id]||{id:id, names:{}, picks:[]};
@@ -1409,7 +1415,7 @@ function histCalc(){
   Object.keys(people).forEach(function(id){ var e=people[id]; e.name=Object.keys(e.names).sort(function(a,b){ return e.names[b]-e.names[a]; })[0];
     e.times=e.picks.length; e.by={}; e.picks.forEach(function(q){ e.by[q.key]=1; }); e.nBy=Object.keys(e.by).length;
     var d=e.picks.filter(function(q){ return q.died; })[0]; e.diedYear=d?d.year:null; });
-  return HIST._calc={seasons:S, players:players, people:people, name:function(k){ return nm[k]||"Player"; }};
+  return HIST._calc={seasons:S, players:players, people:people, merges:MG, rawName:function(k){ return raw[k]||nm[k]||"Player"; }, name:function(k){ return nm[k]||"Player"; }};
 }
 function histYearLink(s){ return s.cur?'':'<a class="sub" style="text-decoration:underline;white-space:nowrap" href="'+x(location.pathname+location.search.replace(/([?&])past=\d{4}(&|$)/,"$1").replace(/[?&]$/,"")+(location.search.replace(/([?&])past=\d{4}(&|$)/,"$1").replace(/[?&]$/,"")?"&":"?")+"past="+s.year)+'">Open the board</a>'; }
 function renderHistory(){
@@ -1475,7 +1481,25 @@ function histPlayers(H){
   h+='<div class="list dp-tbl"><table class="dp-hist dp-all"><thead><tr><th></th><th>Player</th>'+th("titles","Titles")+'<th>Seasons</th><th>Deaths</th>'+th("pts","Points")+'</tr></thead><tbody>';
   rows.forEach(function(r){ var o=r.o;
     h+='<tr data-hp="'+x(r.k)+'"><td class="dp-rk">'+r.rank+'</td><td class="dp-nm">'+x(H.name(r.k))+'</td><td>'+(o.titles?'<span class="dp-cup">'+o.titles+'</span>':'')+'</td><td>'+o.seasons+'</td><td>'+o.deaths+'</td><td class="dp-pts">'+o.pts+'</td></tr>'; });
-  return h+'</tbody></table></div>';
+  return h+'</tbody></table></div>'+histMergeTool(H, ks);
+}
+// The commissioner can combine two names that are one person (say, a team that changed hands).
+function histMergeTool(H, ks){
+  if(!ST.admin||PAST) return '';
+  var M=H.merges||{}, fr=Object.keys(M);
+  var opt=function(sel){ return ks.map(function(k){ return '<option value="'+x(k)+'"'+(sel===k?' selected':'')+'>'+x(H.name(k))+'</option>'; }).join(''); };
+  var h='<div class="section-label dp-sh">Combine players</div><div class="card" style="padding:10px 12px">';
+  if(fr.length) h+='<div class="list" style="margin-bottom:8px">'+fr.map(function(f){ return '<div class="li"><div class="grow">'+x(H.rawName(f))+' counts as '+x(H.name(M[f]))+'</div><button class="btn sm" data-hsplit="'+x(f)+'">Split</button></div>'; }).join('')+'</div>';
+  h+='<div class="note" style="margin-bottom:6px">Two names for one person? Pick the name to fold in, then the player it belongs to. Their seasons, points and picks add up under one name.</div>'+
+    '<div class="row" style="gap:6px;flex-wrap:wrap"><select class="in" id="hm-from" style="flex:1;min-width:120px" aria-label="Name to fold in"><option value="">Fold in</option>'+opt("")+'</select>'+
+    '<select class="in" id="hm-into" style="flex:1;min-width:120px" aria-label="Player it belongs to"><option value="">Into</option>'+opt("")+'</select>'+
+    '<button class="btn gold sm" data-hmerge="1">Combine</button></div><div class="sub" id="hm-err" style="margin-top:4px"></div></div>';
+  return h;
+}
+function histSetMerge(from, into){
+  var d=BASE+"/meta/histMerge/"+from, hm=Object.assign({}, (ST.meta.histMerge&&typeof ST.meta.histMerge==="object")?ST.meta.histMerge:{});
+  hm[from]=into; ST.meta.histMerge=hm; HIST._calc=null; draw();
+  DB.ref(d).set(into).catch(function(){ toast("Only the commissioner can change that"); });
 }
 // One player across every season: a headline sentence, a bar for each season (gold when they won it),
 // and that season's picks when a bar is tapped.
@@ -1634,6 +1658,15 @@ document.addEventListener("click",function(e){
     else if(confirm("Undo this promotion?")) unpromote(+pmb.getAttribute("data-unpromote")); return; }
   var pfo=e.target&&e.target.closest?e.target.closest("[data-pfo]"):null;
   if(pfo){ var pn2=+pfo.getAttribute("data-pfo"); ST.pfoOpen=ST.pfoOpen===pn2?null:pn2; draw(); if(ST.pfoOpen!=null){ var pi=document.getElementById("pk-name"); if(pi) try{ pi.focus(); }catch(_){} } return; }
+  var hmb=e.target&&e.target.closest?e.target.closest("[data-hmerge],[data-hsplit]"):null;
+  if(hmb&&ST.admin&&!PAST){
+    if(hmb.hasAttribute("data-hsplit")){ var sf=hmb.getAttribute("data-hsplit"), H0=histCalc(), builtIn=Object.keys(DP_PAST).some(function(k){ return dpPastFits(k)&&DP_PAST[k].merge&&DP_PAST[k].merge[sf]; });
+      if(confirm("Split "+H0.rawName(sf)+" back out as their own player?")){ histSetMerge(sf, builtIn?false:null); toast("Split back out"); } return; }
+    var f1=(document.getElementById("hm-from")||{}).value||"", t1=(document.getElementById("hm-into")||{}).value||"", er=document.getElementById("hm-err");
+    if(!f1||!t1){ if(er) er.textContent="Pick both names first."; return; }
+    if(f1===t1){ if(er) er.textContent="Pick two different names."; return; }
+    var H1=histCalc(); if(confirm("Count "+H1.name(f1)+" as "+H1.name(t1)+" in History?")){ histSetMerge(f1,t1); toast("&#10003; "+x(H1.name(f1))+" now counts as "+x(H1.name(t1))); }
+    return; }
   var dpp=e.target&&e.target.closest?e.target.closest("[data-dp-past]"):null;
   if(dpp){ dpPastImport(dpp.getAttribute("data-dp-past")); return; }
   var fab=e.target&&e.target.closest?e.target.closest("[data-force-auto]"):null;
